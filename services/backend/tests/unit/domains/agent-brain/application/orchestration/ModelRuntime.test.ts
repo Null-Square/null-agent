@@ -50,26 +50,29 @@ const createUsageRecorder = () => ({
 });
 
 describe('ModelRuntime', () => {
-  it('does not escape the subscription category allowlist when no candidate exists', async () => {
+  it('falls back from an unconfigured default to the first model that can run, and to none', async () => {
+    const configured = {
+      modelName: 'configured-model',
+      provider: 'openai',
+      apiKey: 'secret',
+      selectionCategory: 'high',
+      isActive: true,
+    };
+    const unconfiguredDefault = {
+      modelName: 'default-without-key',
+      provider: 'openai',
+      selectionCategory: 'extra_high',
+    };
     const port = {
       getModel: vi.fn(),
-      getDefaultModel: vi.fn(async () => ({
-        modelName: 'premium-model',
-        provider: 'openai',
-        selectionCategory: 'extra_high',
-      })),
-      listModelsForCategory: vi.fn(async () => []),
+      getDefaultModel: vi.fn(async () => unconfiguredDefault),
+      listModelsForCategory: vi.fn(async (category: string) => (category === 'high' ? [configured] : [])),
     } as any;
 
-    await expect(new ModelRuntime().resolveSessionModel({
-      modelConfigPort: port,
-      allowedCategories: ['low'],
-    })).resolves.toBeNull();
-    await expect(new ModelRuntime().resolveSessionModel({
-      modelConfigPort: port,
-      requestedCategory: 'high',
-      allowedCategories: ['low'],
-    })).resolves.toBeNull();
+    await expect(new ModelRuntime().resolveSessionModel({ modelConfigPort: port })).resolves.toBe(configured);
+
+    port.listModelsForCategory = vi.fn(async () => []);
+    await expect(new ModelRuntime().resolveSessionModel({ modelConfigPort: port })).resolves.toBeNull();
   });
 
   it('skips an unconfigured automatic candidate instead of failing the whole lane', async () => {

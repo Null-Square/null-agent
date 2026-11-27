@@ -90,26 +90,12 @@ describe('HTTP contracts - profile', () => {
     );
   });
 
-  it('GET /profile/subscription returns the local plan: every feature, no limits, no credits', async () => {
+  it('GET /profile/subscription is gone: there is no plan to report', async () => {
     const { server, close } = createTestServer();
     const res = await request(server).get('/api/profile/subscription');
     await close();
 
-    expect(res.status).toBe(200);
-    expect(res.body.subscription.plan).toMatchObject({
-      slug: 'local',
-      name: 'Local',
-      experienceProfile: 'workbench',
-      limits: {
-        maxConcurrentRuns: null,
-        maxActiveScopes: null,
-        maxAutomations: null,
-        maxOrganizationUsers: null,
-      },
-    });
-    expect(Object.values(res.body.subscription.plan.features).every((enabled) => enabled === true)).toBe(true);
-    expect(res.body.subscription).not.toHaveProperty('creditsCurrent');
-    expect(res.body.subscription).not.toHaveProperty('billing');
+    expect(res.status).toBe(404);
   });
 
   it('PUT /profile accepts a validated onboarding checkpoint', async () => {

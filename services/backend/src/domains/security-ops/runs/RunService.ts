@@ -24,7 +24,7 @@ import type { MissionEnvelopeNode } from '@/domains/agent-brain/domain/workers/m
 import {
   UsageRecordRepository,
   type UsageSummaryRow,
-} from '@/domains/platform/subscriptions/infrastructure/UsageRecordRepository';
+} from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import {
   CodeReviewMemoryService,
@@ -458,10 +458,6 @@ export class RunService {
     workflowDiscipline: RunWorkflowDiscipline = 'pentest',
   ): Promise<void> {
     return this.runCreationService.enforceScopeConcurrencyLimit(orgId, scopeId, workflowDiscipline);
-  }
-
-  async countPlanConcurrentRuns(orgId: string): Promise<number> {
-    return this.runCreationService.countPlanConcurrentRuns(orgId);
   }
 
   /**

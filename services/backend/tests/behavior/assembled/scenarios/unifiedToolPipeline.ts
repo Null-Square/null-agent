@@ -33,7 +33,7 @@ import {
 } from '../../../../src/domains/agent-brain/infrastructure/telemetry/TraceIntegrity';
 import { UsageRecorder } from '../../../../src/domains/agent-brain/infrastructure/usage/UsageRecorder';
 import type { ModelAttemptRecord, WorkspaceManager } from '../../../../src/domains/agent-brain/ports';
-import { InMemoryUsageStore } from '../../../../src/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '../../../../src/domains/platform/usage/infrastructure/usageStores';
 import {
   E8BehaviorModelRequestStore,
   E8BehaviorToolExecutionStore,

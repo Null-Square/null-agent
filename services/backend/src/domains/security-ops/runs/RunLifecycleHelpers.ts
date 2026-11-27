@@ -8,7 +8,7 @@ import {
   evaluateScopeVerification,
   scopeVerificationMessage,
 } from '@/domains/security-ops/scopes/scopeVerificationGate';
-import type { UsageSummaryRow } from '@/domains/platform/subscriptions/infrastructure/UsageRecordRepository';
+import type { UsageSummaryRow } from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import type { RunWorkflowDiscipline } from '@/db/schema';
 import type { ModelCategory } from '@null-ai/contracts';

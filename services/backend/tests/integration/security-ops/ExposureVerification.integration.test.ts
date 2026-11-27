@@ -216,7 +216,6 @@ maybeDescribe('Exposure verification lifecycle (integration)', () => {
 
   const startVerification = async (ctx: Awaited<ReturnType<typeof seed>>, runId: string) => {
     const service = new ExposureVerificationService(ctx.db, {
-      enforceVerificationAdmission: vi.fn().mockResolvedValue(undefined),
       startVerificationRun: vi.fn().mockResolvedValue({ runId }),
     });
     return service.startVerification({

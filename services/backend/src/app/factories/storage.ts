@@ -10,8 +10,8 @@ import {
   CheckpointRepository,
   SessionEventJournalRepository,
 } from '@/domains/agent-brain/adapters/persistence';
-import { UsageRecordRepository } from '@/domains/platform/subscriptions/infrastructure/UsageRecordRepository';
-import { DbUsageStore } from '@/domains/platform/subscriptions/infrastructure/usageStores';
+import { UsageRecordRepository } from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
+import { DbUsageStore } from '@/domains/platform/usage/infrastructure/usageStores';
 import { S3StorageService } from '@/shared/storage/S3StorageService';
 import { logger } from '@/shared/logger';
 import type { DIContainer } from '../container';

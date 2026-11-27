@@ -23,7 +23,7 @@ import {
   getHostedRunModelRequestLifecycle,
   registerHostedRunPersistencePort,
 } from '../../../../src/domains/security-ops/runs/HostedRunPersistencePort';
-import { InMemoryUsageStore } from '../../../../src/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '../../../../src/domains/platform/usage/infrastructure/usageStores';
 import type {
   AssembledBehaviorScenario,
   AssembledScenarioEvidence,

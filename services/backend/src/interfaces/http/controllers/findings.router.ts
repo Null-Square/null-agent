@@ -42,11 +42,9 @@ import {
 } from '@/domains/security-ops/findings/findingContracts';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
-import { createSubscriptionPort, createModelConfigPort } from '@/app/adapters/portFactories';
-import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
-import { schedulingClassForPlan } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
+import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
-import type { SubscriptionPort, ModelConfigPort } from '@/domains/agent-brain/ports';
+import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import type { ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
 import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
@@ -147,10 +145,7 @@ type FindingsRouterDeps = {
   repositories?: AgentRepositories;
   sessionRepository?: AgentRepositories['sessionRepository'];
   policyRepository?: AgentRepositories['policyRepository'];
-  accessControl?: PlatformKernel['accessControl'];
-  subscriptionPort?: SubscriptionPort;
   modelConfigPort?: ModelConfigPort;
-  kernel?: PlatformKernel;
   skillContextService?: RunServiceSkillContextPort;
   appRole?: string;
   enableWorkers?: boolean;
@@ -163,7 +158,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
   const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const failedEventService = new FailedEventService(db);
-  const kernel = deps.kernel ?? createPlatformKernel();
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
   const skillContextService = deps.skillContextService ?? securityOpsRunSkillContextService;
@@ -173,8 +167,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
   });
   const workspaceProjectionService = new WorkspaceProjectionService(db);
   const automationService = new AutomationService({ db });
-  const accessControl = deps.accessControl ?? kernel.accessControl;
-  const subscriptionPort = deps.subscriptionPort ?? createSubscriptionPort(accessControl);
   const modelConfigPort = deps.modelConfigPort ?? createModelConfigPort();
   const dispositionVerificationService = new FindingDispositionVerificationService(db);
 
@@ -184,11 +176,9 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         deps.services.sandboxProfileRegistry,
         deps.services.ports,
         deps.services.agentEngine,
-        subscriptionPort,
         deps.services.policyResolver,
         modelConfigPort,
         deps.services.traceRecorder,
-        sessionRepository,
         deps.services.policyFacade,
       )
     : undefined;
@@ -764,12 +754,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         ...lifecycleVars,
         ...(reqBody.vars ?? {}),
       };
-      const subscription = await accessControl.enforceRunCreation({
-        userId,
-        organizationId: orgId,
-        activeRunCount: await runService.countPlanConcurrentRuns(orgId),
-        deferConcurrencyToAdmission: startRunService.usesQueuedCloudAdmission('cloud'),
-      });
       const startResult = await startRunService.startPlannerRun({
         orgId,
         userId,
@@ -783,8 +767,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           findingId: findingRow.id,
           findingLifecycleMode: mode,
         },
-        maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-        schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       });
       const run = startResult.run;
 

@@ -30,7 +30,6 @@ describe('SessionTraceRecorder v3 context envelope', () => {
       workerTaskId: 'task-1',
       context: {
         userId: 'user-1',
-        tier: 'control',
         model: 'model-from-context',
         imageId: 'image-1',
       },
@@ -64,7 +63,6 @@ describe('SessionTraceRecorder v3 context envelope', () => {
       phaseId: 'phase-1',
       workerTaskId: 'task-1',
       userId: 'user-1',
-      tier: 'control',
       model: 'model-from-context',
       imageId: 'image-1',
     }));

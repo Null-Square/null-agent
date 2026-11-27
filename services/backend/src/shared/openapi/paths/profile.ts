@@ -4,7 +4,6 @@
 
 import { registry, z } from '../registry';
 import { ErrorResponseSchema } from '../schemas';
-import { MODEL_CATEGORIES } from '@null-ai/contracts';
 
 // ============================================================================
 // Profile Schema
@@ -36,32 +35,6 @@ const ProfileSchema = z.object({
     }).optional(),
     created_at: z.string().optional(),
     updated_at: z.string().optional(),
-});
-
-const SubscriptionSchema = z.object({
-    plan: z.object({
-        id: z.string().optional(),
-        slug: z.string(),
-        name: z.string(),
-        experienceProfile: z.enum(['inactive', 'results', 'workbench']),
-        features: z.object({
-            accessAutomations: z.boolean().optional(),
-            accessPrivateRunners: z.boolean().optional(),
-            accessGitHubIntegrations: z.boolean().optional(),
-            accessCompliance: z.boolean().optional(),
-            accessCodeReview: z.boolean().optional(),
-            accessRunObservability: z.boolean().optional(),
-            accessThreatWatch: z.boolean().optional(),
-            accessPublicTrustBadge: z.boolean().optional(),
-        }).optional(),
-        limits: z.object({
-            maxConcurrentRuns: z.number().nullable().optional(),
-            maxActiveScopes: z.number().nullable().optional(),
-            maxAutomations: z.number().nullable().optional(),
-            maxOrganizationUsers: z.number().nullable().optional(),
-            allowedModelCategories: z.array(z.enum(MODEL_CATEGORIES)).nullable().optional(),
-        }).optional(),
-    }),
 });
 
 // ============================================================================
@@ -207,30 +180,6 @@ registry.registerPath({
                     schema: z.object({
                         message: z.string(),
                         profile: ProfileSchema,
-                    }),
-                },
-            },
-        },
-    },
-});
-
-// ============================================================================
-// GET /profile/subscription - Get subscription
-// ============================================================================
-
-registry.registerPath({
-    method: 'get',
-    path: '/api/profile/subscription',
-    tags: ['Profile'],
-    summary: 'Get subscription info',
-    description: 'Returns the plan this computer runs on: the local plan, every feature and no limits.',
-    responses: {
-        200: {
-            description: 'Subscription info',
-            content: {
-                'application/json': {
-                    schema: z.object({
-                        subscription: SubscriptionSchema,
                     }),
                 },
             },

@@ -8,7 +8,6 @@ import { sessionsRouter } from '@/interfaces/http/controllers/ai-agent/routes/se
 import { streamRouter } from '@/interfaces/http/controllers/ai-agent/routes/stream.router';
 import { StreamBroker } from '@/domains/agent-brain/application/core/StreamBroker';
 import { PolicyResolver } from '@/domains/agent-brain/domain/policy';
-import { AccessControlService } from '@/app/services/platform/subscriptions/accessControlAppService';
 import type { AgentBrainPorts } from '@/domains/agent-brain/application/core/AgentBrainPorts';
 import type { PolicyRepositoryPort } from '@/domains/agent-brain/ports';
 import type { SessionStore } from '@/domains/agent-brain/application/core/SessionStore';
@@ -99,14 +98,6 @@ const buildKernel = (): AgentApiServices & SessionsRouterDeps => {
     artifactRepository: {} as any,
     policyRepository: {} as any,
   };
-  const subscriptionRecord = {
-    userId: 'anon',
-    plan: { slug: 'local', features: {}, limits: {} },
-  };
-  const accessControl = new AccessControlService({
-    resolveOrganizationSubscription: vi.fn().mockResolvedValue(subscriptionRecord),
-    resolveAnonymousSubscription: vi.fn().mockReturnValue(subscriptionRecord),
-  });
 
   const services = {
     streamBroker: new StreamBroker(),
@@ -136,11 +127,6 @@ const buildKernel = (): AgentApiServices & SessionsRouterDeps => {
     messageRepository: repositories.messageRepository,
     artifactRepository: repositories.artifactRepository,
     policyRepository: repositories.policyRepository,
-    accessControl,
-    subscriptionPort: {
-      resolveOrganizationSubscription: vi.fn().mockResolvedValue(subscriptionRecord),
-      enforceSessionCreation: vi.fn().mockResolvedValue(subscriptionRecord),
-    },
     modelConfigPort: {
       getDefaultModel: vi.fn().mockResolvedValue({
         modelName: 'test-model',

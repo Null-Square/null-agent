@@ -6,7 +6,6 @@ import { db } from '@/db/client';
 import type { CodeReviewContext } from '@/db/schema';
 import type { SessionRepository } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
-import type { SubscriptionPort } from '@/domains/agent-brain/ports';
 import { CodeReviewFindingService } from '@/domains/security-ops/code-review/CodeReviewFindingService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
@@ -22,7 +21,6 @@ import { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeA
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
-import { schedulingClassForPlan } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 
 export type StandaloneCodeReviewStartInput = {
   orgId: string;
@@ -51,15 +49,10 @@ export class StandaloneCodeReviewRunRuntime {
   private readonly sessionRepository: SessionRepository;
   private readonly services: AgentApiServices;
   private readonly app: AppContext;
-  private readonly subscriptionPort: SubscriptionPort;
 
-  constructor(
-    app: AppContext,
-    subscriptionPort: SubscriptionPort,
-  ) {
+  constructor(app: AppContext) {
     const repositories = createAgentRepositories();
     this.app = app;
-    this.subscriptionPort = subscriptionPort;
     this.services = app.agentServices;
     this.sessionRepository = repositories.sessionRepository;
     const scopeService = new ScopeService(db);
@@ -77,11 +70,9 @@ export class StandaloneCodeReviewRunRuntime {
       app.agentServices.sandboxProfileRegistry,
       app.agentServices.ports,
       app.agentServices.agentEngine,
-      subscriptionPort,
       app.agentServices.policyResolver,
       createModelConfigPort(),
       app.agentServices.traceRecorder,
-      repositories.sessionRepository,
       app.agentServices.policyFacade,
     );
     this.startRunService = new StartRunService({
@@ -97,10 +88,6 @@ export class StandaloneCodeReviewRunRuntime {
   }
 
   async startRepositoryReview(input: StandaloneCodeReviewStartInput): Promise<StartPlannerRunResult> {
-    const subscription = await this.subscriptionPort.resolveOrganizationSubscription({
-      organizationId: input.orgId,
-      userId: input.userId,
-    });
     return this.startRunService.startPlannerRun({
       orgId: input.orgId,
       userId: input.userId,
@@ -120,8 +107,6 @@ export class StandaloneCodeReviewRunRuntime {
       codeReviewRepositoryBrief: input.repositoryBrief,
       plannerPromptProfile: 'code-review-planner',
       autoApproveOnPlanning: input.autoApproveOnPlanning,
-      maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-      schedulingClass: schedulingClassForPlan(subscription.plan.slug),
     });
   }
 
@@ -264,8 +249,5 @@ export class StandaloneCodeReviewRunRuntime {
   }
 }
 
-export const createStandaloneCodeReviewRunRuntime = (
-  app: AppContext,
-  subscriptionPort: SubscriptionPort,
-): StandaloneCodeReviewRunRuntime =>
-  new StandaloneCodeReviewRunRuntime(app, subscriptionPort);
+export const createStandaloneCodeReviewRunRuntime = (app: AppContext): StandaloneCodeReviewRunRuntime =>
+  new StandaloneCodeReviewRunRuntime(app);

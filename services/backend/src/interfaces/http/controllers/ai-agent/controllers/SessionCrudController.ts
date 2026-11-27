@@ -20,12 +20,10 @@ import {
   type SessionState,
 } from './types';
 import {
-  assertRunObservabilityAccess,
   ensureSessionAccess,
   ensureSessionExists,
-  resolveRunObservabilityContext,
 } from '../routes/helpers/sessionAccess';
-import { ErrorFactory, isAppError, toAppError, getErrorMessage, ERROR_CODES } from '@/shared/errors';
+import { ErrorFactory, isAppError, toAppError, getErrorMessage } from '@/shared/errors';
 import type { SessionUsageDTO, UsageHistoryEntryDTO } from '@/shared/types/dtos';
 import {
   SCOPE_AWARE_CHAT_CONTEXT_SCHEMA,
@@ -175,35 +173,6 @@ export class SessionCrudController extends BaseSessionController {
     super(context);
   }
 
-  private async canExposeRunObservability(params: {
-    session?: SessionState;
-    metadata?: unknown;
-    req: AuthenticatedRequest;
-  }): Promise<boolean> {
-    if (!resolveRunObservabilityContext(params.session, params.metadata)) {
-      return true;
-    }
-
-    try {
-      await assertRunObservabilityAccess({
-        session: params.session,
-        metadata: params.metadata,
-        req: params.req,
-        accessControl: this.ctx.accessControl,
-      });
-      return true;
-    } catch (error) {
-      const appError = toAppError(error);
-      if (
-        appError.code === ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE &&
-        (appError.context as { feature?: unknown } | undefined)?.feature === 'accessRunObservability'
-      ) {
-        return false;
-      }
-      throw error;
-    }
-  }
-
   /**
    * GET /sessions - List sessions for authenticated user
    */
@@ -341,11 +310,6 @@ export class SessionCrudController extends BaseSessionController {
       const visibleMessages = this.responseBuilder.filterVisibleMessages(liveSession.messages ?? []);
       const execution = resolveExecutionMetadata(liveSession, persistedRow?.metadata);
       const workerMetadata = resolveWorkerMetadata(liveSession, persistedRow?.metadata);
-      const includeRunObservability = await this.canExposeRunObservability({
-        session: liveSession,
-        metadata: persistedRow?.metadata,
-        req: authedReq,
-      });
       const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
 
       res.status(200).json({
@@ -368,22 +332,20 @@ export class SessionCrudController extends BaseSessionController {
           turn: liveSession.turn,
           summary: summaryContent ?? liveSession.summary,
           report: reportContent ?? null,
-          messages: includeRunObservability
-            ? visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m))
-            : [],
-          plan: includeRunObservability ? liveSession.plan ?? [] : [],
+          messages: visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m)),
+          plan: liveSession.plan ?? [],
           usage: this.responseBuilder.resolveUsage(liveSession),
-          usageHistory: includeRunObservability ? this.responseBuilder.resolveUsageHistory(liveSession) : [],
+          usageHistory: this.responseBuilder.resolveUsageHistory(liveSession),
           artifacts: [],
-          liveToolStreams: includeRunObservability ? liveSession.liveToolStreams ?? {} : {},
-          timeline: includeRunObservability ? liveSession.timeline ?? [] : [],
+          liveToolStreams: liveSession.liveToolStreams ?? {},
+          timeline: liveSession.timeline ?? [],
           task: liveSession.task ? { id: liveSession.task.id, title: liveSession.task.title } : undefined,
           executionTarget: execution.executionTarget,
           runnerId: execution.runnerId,
           runnerName: execution.runnerName,
-          coordination: includeRunObservability ? workerMetadata.coordination : undefined,
-          workerTasks: includeRunObservability ? workerMetadata.workerTasks ?? [] : [],
-          workerResult: includeRunObservability ? workerMetadata.workerResult ?? null : null,
+          coordination: workerMetadata.coordination,
+          workerTasks: workerMetadata.workerTasks ?? [],
+          workerResult: workerMetadata.workerResult ?? null,
         },
       });
       return;
@@ -424,10 +386,6 @@ export class SessionCrudController extends BaseSessionController {
       metadata,
     });
     const visibleMessages = this.responseBuilder.filterVisibleMessages(messages);
-    const includeRunObservability = await this.canExposeRunObservability({
-      metadata,
-      req: authedReq,
-    });
     const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
 
     res.status(200).json({
@@ -450,21 +408,19 @@ export class SessionCrudController extends BaseSessionController {
         lastActive: row.lastActiveAt instanceof Date ? row.lastActiveAt.getTime() : row.lastActiveAt,
         summary: summaryContent ?? row.summary,
         report: reportContent ?? null,
-        messages: includeRunObservability
-          ? visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m))
-          : [],
-        plan: includeRunObservability ? row.plan ?? [] : [],
+        messages: visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m)),
+        plan: row.plan ?? [],
         artifacts: [],
         usage,
-        usageHistory: includeRunObservability ? usageHistory : [],
-        liveToolStreams: includeRunObservability ? liveToolStreams : {},
-        timeline: includeRunObservability ? timeline : [],
+        usageHistory: usageHistory,
+        liveToolStreams: liveToolStreams,
+        timeline: timeline,
         executionTarget: execution.executionTarget,
         runnerId: execution.runnerId,
         runnerName: execution.runnerName,
-        coordination: includeRunObservability ? workerMetadata.coordination : undefined,
-        workerTasks: includeRunObservability ? workerMetadata.workerTasks ?? [] : [],
-        workerResult: includeRunObservability ? workerMetadata.workerResult ?? null : null,
+        coordination: workerMetadata.coordination,
+        workerTasks: workerMetadata.workerTasks ?? [],
+        workerResult: workerMetadata.workerResult ?? null,
       },
     });
   }
@@ -504,12 +460,6 @@ export class SessionCrudController extends BaseSessionController {
       const execution = resolveExecutionMetadata(liveSession, persistedRow?.metadata);
       const workerMetadata = resolveWorkerMetadata(liveSession, persistedRow?.metadata);
       const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
-      await assertRunObservabilityAccess({
-        session: liveSession,
-        metadata: persistedRow?.metadata,
-        req: authedReq,
-        accessControl: this.ctx.accessControl,
-      });
 
       res.status(200).json({
         session: {
@@ -544,11 +494,6 @@ export class SessionCrudController extends BaseSessionController {
     }
 
     const metadata = row.metadata;
-    await assertRunObservabilityAccess({
-      metadata,
-      req: authedReq,
-      accessControl: this.ctx.accessControl,
-    });
     const execution = resolveExecutionMetadata(undefined, metadata);
     const workerMetadata = resolveWorkerMetadata(undefined, metadata);
     const taskTitle = getStringProp(isRecord(metadata) ? metadata : undefined, 'taskTitle');
@@ -630,13 +575,6 @@ export class SessionCrudController extends BaseSessionController {
         scopeContextMetadata = scopeContext.metadata;
       }
 
-      await this.ctx.accessControl.enforceSessionCreation({
-        userId: authedReq.user?.id,
-        organizationId: scopeContextMetadata?.organizationId,
-        mode,
-        sessionStore: this.services.sessionStore,
-        sessionRepository: this.sessionRepository,
-      });
 
       const sessionService = this.ctx.sessionService as {
         createSession(opts: {
@@ -777,13 +715,6 @@ export class SessionCrudController extends BaseSessionController {
     const authedReq = req as AuthenticatedRequest;
     ensureSessionExists(session, sessionId);
     ensureSessionAccess(session, authedReq);
-    const persistedRow = await this.sessionRepository.findById(sessionId).catch(() => null);
-    await assertRunObservabilityAccess({
-      session,
-      metadata: persistedRow?.metadata,
-      req: authedReq,
-      accessControl: this.ctx.accessControl,
-    });
     res.status(200).json(session.plan ?? []);
   }
 
@@ -796,12 +727,9 @@ export class SessionCrudController extends BaseSessionController {
     
     // Resolve session owner (validate access)
     const session = this.services.sessionStore.get(sessionId);
-    let metadata: unknown | undefined;
     if (session) {
       ensureSessionExists(session, sessionId);
       ensureSessionAccess(session, authedReq);
-      const row = await this.sessionRepository.findById(sessionId).catch(() => null);
-      metadata = row?.metadata;
     } else {
       const row = await this.sessionRepository.findById(sessionId);
       if (!row) {
@@ -811,15 +739,8 @@ export class SessionCrudController extends BaseSessionController {
       if (row.userId && requester && row.userId !== requester) {
         throw ErrorFactory.auth.insufficientPermissions('session', { context: { sessionId, userId: requester } });
       }
-      metadata = row.metadata;
     }
 
-    await assertRunObservabilityAccess({
-      session,
-      metadata,
-      req: authedReq,
-      accessControl: this.ctx.accessControl,
-    });
 
     const { limit, cursor, direction } = req.query as {
       limit?: number;

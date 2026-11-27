@@ -13,7 +13,6 @@ import type { SessionService } from '@/domains/agent-brain/application/services/
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import type { SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
 import type { Logger } from 'pino';
-import type { PlatformKernel } from '@/app/platform/kernel';
 import type { ScopeAwareChatContextService } from '@/domains/security-ops/chat/ScopeAwareChatContextService';
 import type { ScopeVerificationGate } from '@/domains/security-ops/scopes/scopeVerificationGate';
 
@@ -37,7 +36,6 @@ export interface SessionControllerContext {
   scopeAwareChatContextService?: ScopeAwareChatContextService;
   /** Defaults to the process-wide gate; injectable for tests. */
   scopeVerificationGate?: Pick<ScopeVerificationGate, 'check'>;
-  accessControl: PlatformKernel['accessControl'];
   
   // Response utilities
   responseBuilder: SessionResponseBuilder;

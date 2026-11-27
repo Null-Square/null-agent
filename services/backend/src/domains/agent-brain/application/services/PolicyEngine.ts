@@ -43,7 +43,7 @@ export class PolicyEngine implements PolicyResolverPort {
   }
 
   async resolveBrainPolicy(
-    args: { profile?: string | null; planSlug?: string | null } = {},
+    args: { profile?: string | null } = {},
   ): Promise<ResolvedBrainPolicy | null> {
     const result = await this.brainRuntime.resolvePolicy(args);
     if (result) {
@@ -54,9 +54,7 @@ export class PolicyEngine implements PolicyResolverPort {
   }
 
   async resolve(session: SessionState, profileKey?: string): Promise<SessionState> {
-    const planSlug = this.extractPlanSlug(session);
     const resolvedPolicy = await this.resolveBrainPolicy({
-      planSlug,
       profile: profileKey,
     });
 
@@ -96,14 +94,6 @@ export class PolicyEngine implements PolicyResolverPort {
       logger.warn({ profile }, '[PolicyEngine] sandbox capability resolution returned empty result');
     }
     return resolved;
-  }
-
-  private extractPlanSlug(session: SessionState): string | undefined {
-    const subscription = session.flags?.subscription as Record<string, unknown> | undefined;
-    const planSlug = subscription?.planSlug ?? subscription?.plan_slug;
-    return typeof planSlug === 'string' && planSlug.trim().length > 0
-      ? planSlug.trim()
-      : undefined;
   }
 
   private extractBaseToolPolicy(session: SessionState): ToolAccessPolicy | undefined {

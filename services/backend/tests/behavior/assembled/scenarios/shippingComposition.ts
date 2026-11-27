@@ -31,7 +31,7 @@ import { canonicalizeModelRequestEnvelope } from '../../../../src/domains/agent-
 import { projectOpenAiCompatibleCacheSurface } from '../../../../src/domains/agent-brain/domain/cache';
 import { SessionTraceRecorder } from '../../../../src/domains/agent-brain/infrastructure/telemetry/SessionTraceRecorder';
 import { UsageRecorder } from '../../../../src/domains/agent-brain/infrastructure/usage/UsageRecorder';
-import { InMemoryUsageStore } from '../../../../src/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '../../../../src/domains/platform/usage/infrastructure/usageStores';
 import type {
   AssembledBehaviorScenario,
   AssembledScenarioResult,

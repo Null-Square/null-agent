@@ -1,4 +1,3 @@
-import type { SubscriptionPort, SessionGateParams, SubscriptionRecord } from '@/domains/agent-brain/ports';
 import type { ModelConfigPort, ModelConfig } from '@/domains/agent-brain/ports';
 import type { ScopeVerificationPort, ScopeVerificationResult } from '@/domains/agent-brain/ports';
 import {
@@ -7,7 +6,6 @@ import {
 } from '@/domains/security-ops/scopes/scopeVerificationGate';
 import { scopeVerificationGate } from '@/domains/security-ops/scopes/securityOpsScopeVerificationGate';
 import type { ModelCategory } from '@null-ai/contracts';
-import { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
 import { ModelRepository } from '@/domains/platform/models/ModelRepository';
 import { decryptModelApiKey } from '@/domains/platform/models/modelApiKeyCipher';
 import { runsOnOwnServer } from '@/domains/platform/models/modelProviders';
@@ -76,18 +74,6 @@ export const createScopeVerificationPort = (
       message: scopeVerificationMessage(reason, 'assistant'),
     };
   },
-});
-
-export const createSubscriptionPort = (
-  accessControl: AccessControlService = new AccessControlService(),
-): SubscriptionPort => ({
-  resolveOrganizationSubscription: (params: {
-    organizationId?: string | null;
-    userId?: string;
-  }): Promise<SubscriptionRecord> =>
-    accessControl.resolveOrganizationSubscription(params),
-  enforceSessionCreation: (params: SessionGateParams): Promise<SubscriptionRecord> =>
-    accessControl.enforceSessionCreation(params),
 });
 
 export const createModelConfigPort = (

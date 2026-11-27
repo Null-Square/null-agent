@@ -1,5 +1,4 @@
 import { Router, type Response } from 'express';
-import { createPlatformKernel } from '@/app/platform/kernel';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { db } from '@/db/client';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
@@ -76,7 +75,6 @@ export function createRunnersRouter(): Router {
   const orgService = new OrganizationService(db);
   const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
-  const accessControl = createPlatformKernel().accessControl;
 
   router.use(authMiddleware);
 
@@ -102,17 +100,8 @@ export function createRunnersRouter(): Router {
     return org.id;
   }
 
-  async function enforceRunnerAccess(req: { user?: { id: string }; organizationId?: string }): Promise<void> {
-    const organizationId = await getOrgId(req);
-    await accessControl.enforcePrivateRunnerAccess({
-      userId: req.user?.id,
-      organizationId,
-    });
-  }
-
   router.get('/', async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const { status, type } = req.query as Record<string, string | undefined>;
       const rows = await runnerService.listRunners(orgId, { status, type });
@@ -130,7 +119,6 @@ export function createRunnersRouter(): Router {
 
   router.post('/', requirePrimaryOrgContext, requireCapability('runners.admin'), async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const { name, type, platform, architecture } = req.body as {
@@ -206,7 +194,6 @@ export function createRunnersRouter(): Router {
 
   router.get('/:id([0-9a-fA-F-]{36})', async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const detail = await runnerService.getRunner(orgId, req.params.id);
       res.json(serializeRunnerDetail(detail));
@@ -227,7 +214,6 @@ export function createRunnersRouter(): Router {
     requireCapability('runners.admin'),
     async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const existing = await runnerService.getRunner(orgId, req.params.id);
@@ -277,7 +263,6 @@ export function createRunnersRouter(): Router {
     requireCapability('runners.manage'),
     async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const { scopeIds } = req.body as { scopeIds?: string[] };
@@ -331,7 +316,6 @@ export function createRunnersRouter(): Router {
     requireCapability('runners.admin'),
     async (req, res) => {
     try {
-      await enforceRunnerAccess(req);
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const apiUrl = resolveRunnerApiUrl(req);

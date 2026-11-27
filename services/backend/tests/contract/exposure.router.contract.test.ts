@@ -73,12 +73,7 @@ const buildApp = () => {
   });
   app.use(
     '/api/app/exposure',
-    createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn().mockResolvedValue(undefined),
-        enforceRunCreation: vi.fn().mockResolvedValue(undefined),
-      } as never,
-    }),
+    createExposureRouter({}),
   );
   return app;
 };

@@ -75,7 +75,6 @@ vi.mock('@/app/services/agent/agentRepositories', () => ({
 }));
 
 vi.mock('@/app/adapters/portFactories', () => ({
-  createSubscriptionPort: () => ({}),
   createModelConfigPort: () => ({}),
 }));
 

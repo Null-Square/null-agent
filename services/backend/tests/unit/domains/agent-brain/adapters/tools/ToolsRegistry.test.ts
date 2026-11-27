@@ -10,7 +10,7 @@ import {
   createResearchLabRuntimeHostCapabilities,
 } from '@/domains/agent-brain/domain/runtime/RuntimeHostCapabilities';
 import { registerHostedRunPersistencePort } from '@/domains/security-ops/runs/HostedRunPersistencePort';
-import { InMemoryUsageStore } from '@/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '@/domains/platform/usage/infrastructure/usageStores';
 
 // Use vi.hoisted() for mocks that need to be available in vi.mock factories
 const mocks = vi.hoisted(() => ({

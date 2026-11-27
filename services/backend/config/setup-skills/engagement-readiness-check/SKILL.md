@@ -27,7 +27,6 @@ Use this for audit-intent setup questions.
 1. Call `read_setup_state`.
 2. Summarize required blockers first: missing targets, unverified targets, missing mission/RoE.
 3. Summarize recommended improvements second: repository context, authenticated access, documents, automations, compliance context.
-4. Respect the entitlement snapshot. If a feature is unavailable on the current plan, explain it as unavailable rather than suggesting it as a normal next action.
-5. Offer to help with one specific next step, but do not call write tools unless the user chooses a change.
+4. Offer to help with one specific next step, but do not call write tools unless the user chooses a change.
 
 Keep the answer short and action-oriented.

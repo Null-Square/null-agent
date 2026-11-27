@@ -3,7 +3,6 @@
  */
 
 import { registry, z } from './registry';
-import { MODEL_CATEGORIES } from '@null-ai/contracts';
 
 // ============================================================================
 // Common Parameter Schemas
@@ -96,44 +95,6 @@ export const SessionUsageSchema = z.object({
 });
 
 // ============================================================================
-// Subscription/Tier Schemas
-// ============================================================================
-
-export const TierFeaturesSchema = z.object({
-    accessAutomations: z.boolean().optional(),
-    accessPrivateRunners: z.boolean().optional(),
-    accessGitHubIntegrations: z.boolean().optional(),
-    accessCompliance: z.boolean().optional(),
-    accessCodeReview: z.boolean().optional(),
-    accessThreatWatch: z.boolean().optional(),
-    accessRunObservability: z.boolean().optional(),
-    accessPublicTrustBadge: z.boolean().optional(),
-});
-
-export const TierLimitsSchema = z.object({
-    maxConcurrentRuns: z.number().nullable().optional(),
-    maxActiveScopes: z.number().nullable().optional(),
-    maxAutomations: z.number().nullable().optional(),
-    maxOrganizationUsers: z.number().nullable().optional(),
-    allowedModelCategories: z.array(z.enum(MODEL_CATEGORIES)).nullable().optional(),
-});
-
-export const SubscriptionPlanSchema = z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    experienceProfile: z.enum(['inactive', 'results', 'workbench']).default('workbench'),
-    features: TierFeaturesSchema.optional(),
-    limits: TierLimitsSchema.optional(),
-});
-
-export const SubscriptionRecordSchema = z.object({
-    userId: z.string().optional(),
-    organizationId: z.string().uuid().optional(),
-    plan: SubscriptionPlanSchema,
-});
-
-// ============================================================================
 // Sandbox Images
 // ============================================================================
 
@@ -156,8 +117,4 @@ registry.register('SuccessResponse', SuccessResponseSchema);
 registry.register('Message', MessageSchema);
 registry.register('PlanItem', PlanItemSchema);
 registry.register('SessionUsage', SessionUsageSchema);
-registry.register('TierFeatures', TierFeaturesSchema);
-registry.register('TierLimits', TierLimitsSchema);
-registry.register('SubscriptionPlan', SubscriptionPlanSchema);
-registry.register('SubscriptionRecord', SubscriptionRecordSchema);
 registry.register('SandboxImage', SandboxImageSchema);

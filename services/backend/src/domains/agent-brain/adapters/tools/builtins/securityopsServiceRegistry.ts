@@ -11,7 +11,6 @@ import { OrganizationService } from '@/domains/security-ops/organization/Organiz
 import { SetupReadinessService } from '@/domains/security-ops/setup/SetupReadinessService';
 import { WebsitePlatformDetectionService } from '@/domains/security-ops/setup/WebsitePlatformDetectionService';
 import { ScopeDocumentService } from '@/domains/security-ops/setup/ScopeDocumentService';
-import { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
 
 // Marker for ToolManifestRegistry: this is a helper module, not a tool module definition.
 export const __skipToolManifest = true as const;
@@ -22,8 +21,7 @@ const personaService = new PersonaService(db);
 const organizationService = new OrganizationService(db);
 const websitePlatformDetectionService = new WebsitePlatformDetectionService();
 const scopeDocumentService = new ScopeDocumentService(db);
-const accessControlService = new AccessControlService();
-const setupReadinessService = new SetupReadinessService(db, organizationService, scopeService, accessControlService);
+const setupReadinessService = new SetupReadinessService(db, organizationService, scopeService);
 const modelConfigPort = createModelConfigPort();
 const fallbackService = new SecurityOpsToolService({
   db,
@@ -59,5 +57,4 @@ export const getAutomationService = (): AutomationService => automationService;
 export const getSetupReadinessService = (): SetupReadinessService => setupReadinessService;
 export const getWebsitePlatformDetectionService = (): WebsitePlatformDetectionService => websitePlatformDetectionService;
 export const getScopeDocumentService = (): ScopeDocumentService => scopeDocumentService;
-export const getAccessControlService = (): AccessControlService => accessControlService;
 export const getModelConfigPort = () => modelConfigPort;

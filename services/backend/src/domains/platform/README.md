@@ -13,6 +13,6 @@ using Null AI on their own computer.
 | `sandbox/` | Runtime sandbox image registry |
 | `sessions/` | Session metadata resolution for product views |
 | `settings/` | DB-backed runtime settings |
-| `subscriptions/` | The local plan (one constant) and usage recording |
+| `usage/` | Recording what each model call used and cost |
 
 Platform seeding is app-level infrastructure. See `src/app/seeding/`.

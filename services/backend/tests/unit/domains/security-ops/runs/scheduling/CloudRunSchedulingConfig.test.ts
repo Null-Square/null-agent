@@ -1,23 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  loadCloudRunSchedulingConfig,
-  schedulingClassForPlan,
-} from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
+import { loadCloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 
 describe('CloudRunSchedulingConfig', () => {
-  it.each([
-    [undefined, 'free'],
-    ['inactive', 'free'],
-    ['watch', 'free'],
-    ['control', 'paid'],
-    ['customize', 'pro'],
-    ['internal', 'internal'],
-    ['unknown', 'free'],
-  ] as const)('maps plan %s to scheduling class %s', (plan, expected) => {
-    expect(schedulingClassForPlan(plan)).toBe(expected);
-  });
-
   it('loads separate backlog ceilings and honors the legacy starvation setting', () => {
     const config = loadCloudRunSchedulingConfig({
       CLOUD_RUN_FREE_BACKLOG: '2',

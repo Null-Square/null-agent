@@ -4,8 +4,8 @@ import type { CheckpointManager } from '@/domains/agent-brain/application/core/C
 import type { ToolsRegistry } from '@/domains/agent-brain/adapters/tools/ToolsRegistry';
 import type { OrchestratorAdapter } from '@/domains/agent-brain/application/orchestration/OrchestratorAdapter';
 import type { SessionTraceRecorder } from '@/domains/agent-brain/infrastructure/telemetry';
-import type { UsageTracker } from '@/domains/platform/subscriptions/infrastructure/usageTracker';
-import type { UsageStore } from '@/domains/platform/subscriptions/usageStore';
+import type { UsageTracker } from '@/domains/platform/usage/infrastructure/usageTracker';
+import type { UsageStore } from '@/domains/platform/usage/usageStore';
 import type { AgentBrainPorts } from '@/domains/agent-brain/application/core/AgentBrainPorts';
 import type { AgentEngine } from '@/domains/agent-brain/application/orchestration/AgentEngine';
 import type { ArtifactServicePort } from '@/domains/agent-brain/ports';

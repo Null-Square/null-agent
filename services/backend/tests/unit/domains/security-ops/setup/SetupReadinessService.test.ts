@@ -4,7 +4,6 @@ import {
   buildSetupReadiness,
   type SetupReadinessCounts,
 } from '@/domains/security-ops/setup/SetupReadinessService';
-import { buildPlanEntitlementSnapshot } from '@/domains/platform/subscriptions/entitlementSnapshot';
 import type { ScopeDetail } from '@/domains/security-ops/scopes/ScopeService';
 
 const baseCounts: SetupReadinessCounts = {
@@ -178,50 +177,5 @@ describe('buildSetupReadiness', () => {
     expect(automationAction?.priority).toBe(80);
     expect(state.nextBestActions.map((item) => item.id)).not.toContain('add_access_material');
     expect(state.nextBestActions.map((item) => item.id)).not.toContain('connect_repository');
-  });
-
-  it('does not suggest setup actions for unavailable plan features', () => {
-    const entitlements = buildPlanEntitlementSnapshot({
-      userId: 'user-1',
-      organizationId: 'org-1',
-      plan: {
-        id: 'plan-free',
-        name: 'Starter',
-        slug: 'inactive',
-        features: {
-          accessAutomations: false,
-          accessGitHubIntegrations: false,
-          accessCompliance: false,
-        },
-        limits: {
-          maxConcurrentRuns: 1,
-          maxActiveScopes: 1,
-          maxAutomations: null,
-          maxOrganizationUsers: 1,
-          allowedModelCategories: ['low'],
-        },
-      },
-    });
-
-    const state = buildSetupReadiness({
-      organization: { id: 'org-1', name: 'Acme' },
-      scopeDetail: scopeDetail({
-        mission: 'Assess public app',
-        targetCount: 1,
-        verifiedTargetCount: 1,
-      }),
-      counts: {
-        ...baseCounts,
-        targetCount: 1,
-        verifiedTargetCount: 1,
-      },
-      entitlements,
-    });
-
-    expect(state.entitlements?.features.automations.available).toBe(false);
-    expect(state.nextBestActions.map((item) => item.id)).not.toContain('create_automation');
-    expect(state.nextBestActions.map((item) => item.id)).not.toContain('connect_repository');
-    expect(state.nextBestActions.map((item) => item.id)).not.toContain('add_access_material');
-    expect(state.gates.find((gate) => gate.id === 'automation')?.description).toContain('not available');
   });
 });
