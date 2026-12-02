@@ -6,10 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
+
 ## [3.2.2] - 2026-12-02
 
 ### Added
-- `npx null-ai`: one command starts Null AI and opens it in your browser, signed in. `link`, `stop`, `logs` and `status` do the rest; settings live in `~/.null-ai/app/.env`.
+- The `null-ai` command (`packages/cli`): one command starts Null AI from the ready-made images and opens it in your browser, signed in. `link`, `stop`, `logs` and `status` do the rest; settings live in `~/.null-ai/app/.env`. It is not on npm yet, so `npx null-ai` does not work yet.
 - Ready-made backend and app images on GitHub's container registry, for amd64 and arm64, published by the release workflow when a version is tagged. The sandbox image is still built on your computer.
 - GitHub Actions CI: typecheck, lint, build and tests on every push and pull request, and a build and smoke test of the sandbox image when it changes.
 - `docker compose exec backend npm run link` prints your sign-in link again from the running container.
