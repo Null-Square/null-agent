@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-02
+
 ### Added
 - `npx null-ai`: one command starts Null AI and opens it in your browser, signed in. `link`, `stop`, `logs` and `status` do the rest; settings live in `~/.null-ai/app/.env`.
 - Ready-made backend and app images on GitHub's container registry, for amd64 and arm64, published by the release workflow when a version is tagged. The sandbox image is still built on your computer.
@@ -33,5 +35,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Removed
 - The hosted product: accounts, billing, credits, admin, partners, email, push and marketing.
 
-[Unreleased]: https://github.com/Null-Square/null-agent/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/Null-Square/null-agent/compare/v3.2.1...HEAD
+[3.2.1]: https://github.com/Null-Square/null-agent/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/Null-Square/null-agent/releases/tag/v3.2.0
