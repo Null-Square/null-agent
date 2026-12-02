@@ -85,6 +85,8 @@ jobs:
     timeout-minutes: 10
     env:
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # setup-node puts a placeholder in NODE_AUTH_TOKEN when there is no secret, so ask the secret.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -99,9 +101,9 @@ jobs:
         run: npm test -w packages/cli
 
       - name: Publish null-ai
-        if: env.NODE_AUTH_TOKEN != ''
+        if: env.HAS_NPM_TOKEN == 'true'
         run: npm publish -w packages/cli --access public
 
       - name: No npm token
-        if: env.NODE_AUTH_TOKEN == ''
+        if: env.HAS_NPM_TOKEN != 'true'
         run: echo "::warning::NPM_TOKEN is not set, so null-ai was not published. Publish it with npm publish -w packages/cli --access public."
