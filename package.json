@@ -4,6 +4,24 @@
   "private": true,
   "license": "Apache-2.0",
   "description": "Null AI, the open-source AI pentester: it plans the test, runs real tools in a sealed sandbox, proves what it finds and writes the report.",
+  "homepage": "https://github.com/Null-Square/null-agent#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Null-Square/null-agent.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Null-Square/null-agent/issues"
+  },
+  "keywords": [
+    "pentesting",
+    "security",
+    "ai-agent",
+    "appsec",
+    "code-review",
+    "compliance",
+    "vulnerability-scanner",
+    "open-source"
+  ],
   "workspaces": [
     "packages/contracts",
     "packages/design-tokens",
@@ -16,6 +34,7 @@
     "dev": "turbo run dev --filter=backend-service --filter=frontend-service",
     "dev:backend": "turbo run dev --filter=backend-service",
     "dev:frontend": "turbo run dev --filter=frontend-service",
+    "link": "npm run link -w services/backend",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "npm run test -w services/backend && npm run test -w services/frontend",
