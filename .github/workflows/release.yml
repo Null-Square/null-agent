@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a version tag (v3.2.1) publishes that release:
-# - the backend and app images to GitHub's container registry, for amd64 and arm64;
+# - the backend (null-ai-server) and app (null-ai-app) images to GitHub's container registry, for amd64 and arm64;
 # - the null-ai CLI to npm, when the repository has an NPM_TOKEN secret.
 # The tag must match the version in package.json. The sandbox image is not published: every user
 # builds it on their own computer (see packages/cli/compose/release.yml).
@@ -23,10 +23,13 @@ jobs:
       fail-fast: true
       matrix:
         include:
+          # null-ai-backend is the private platform's package, so the open-source backend is null-ai-server.
           - name: backend
+            image: null-ai-server
             dockerfile: services/backend/Dockerfile
             target: production
           - name: app
+            image: null-ai-app
             dockerfile: services/frontend/Dockerfile
             target: ""
     steps:
@@ -66,8 +69,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/null-square/null-ai-${{ matrix.name }}:${{ steps.version.outputs.version }}
-            ghcr.io/null-square/null-ai-${{ matrix.name }}:latest
+            ghcr.io/null-square/${{ matrix.image }}:${{ steps.version.outputs.version }}
+            ghcr.io/null-square/${{ matrix.image }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/Null-Square/null-agent
             org.opencontainers.image.version=${{ steps.version.outputs.version }}

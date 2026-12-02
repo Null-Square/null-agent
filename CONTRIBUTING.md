@@ -40,6 +40,6 @@ Keep fixtures synthetic and credentials out of the tree, and never commit a `.en
 
 1. Set the version everywhere at once: `npm version 3.2.1 --workspaces --include-workspace-root --no-git-tag-version`, and move the CHANGELOG's Unreleased section under it.
 2. Merge to `main`, then tag it: `git tag -a v3.2.1 -m "Null AI 3.2.1"` and `git push origin v3.2.1`.
-3. The Release workflow builds and pushes `ghcr.io/null-square/null-ai-backend` and `null-ai-app` for that version, then publishes the `null-ai` CLI to npm when the repository has an `NPM_TOKEN` secret.
+3. The Release workflow builds and pushes `ghcr.io/null-square/null-ai-server` (the backend) and `null-ai-app` for that version, then publishes the `null-ai` CLI to npm when the repository has an `NPM_TOKEN` secret.
 
-The first time a package appears on GitHub's container registry it is private: make `null-ai-backend` and `null-ai-app` public in the organization's package settings, or `npx null-ai` cannot pull them.
+Packages pushed from this public repository start public. If one shows as private in the organization's package settings, make it public, or `npx null-ai` cannot pull it. Never push to `null-ai-backend` or the other `null-ai-*` packages of the private platform.

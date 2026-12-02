@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [3.2.1] - 2026-12-02
+## [3.2.2] - 2026-12-02
 
 ### Added
 - `npx null-ai`: one command starts Null AI and opens it in your browser, signed in. `link`, `stop`, `logs` and `status` do the rest; settings live in `~/.null-ai/app/.env`.
@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Removed
 - The plan layer that 3.2.0 still carried: one built-in plan that allowed everything, its checks, and `GET /api/profile/subscription`. Nothing was ever limited by it; now the code no longer asks.
+
+## [3.2.1] - 2026-12-02
+
+Tagged, not published: its backend image name belonged to a private package, so the release stopped. 3.2.2 is the same release with the backend image named `null-ai-server`.
 
 ## [3.2.0] - 2026-11-26
 
@@ -35,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Removed
 - The hosted product: accounts, billing, credits, admin, partners, email, push and marketing.
 
-[Unreleased]: https://github.com/Null-Square/null-agent/compare/v3.2.1...HEAD
+[Unreleased]: https://github.com/Null-Square/null-agent/compare/v3.2.2...HEAD
+[3.2.2]: https://github.com/Null-Square/null-agent/compare/v3.2.0...v3.2.2
 [3.2.1]: https://github.com/Null-Square/null-agent/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/Null-Square/null-agent/releases/tag/v3.2.0

@@ -62,7 +62,8 @@ test('compose runs the repository file with the release layer, as project null-a
 
 test('the release layer pulls this version and builds the sandbox from the same tag', () => {
   const release = fs.readFileSync(path.join(__dirname, '..', 'compose', 'release.yml'), 'utf8');
-  assert.match(release, /ghcr\.io\/null-square\/null-ai-backend:\$\{NULL_AI_VERSION/);
+  assert.match(release, /ghcr\.io\/null-square\/null-ai-server:\$\{NULL_AI_VERSION/);
+  assert.doesNotMatch(release, /null-ai-backend/); // the private platform's package
   assert.match(release, /ghcr\.io\/null-square\/null-ai-app:\$\{NULL_AI_VERSION/);
   assert.match(release, /null-ai-sandbox:\$\{NULL_AI_VERSION/);
   assert.match(release, /SANDBOX_IMAGE: null-ai-sandbox:\$\{NULL_AI_VERSION/);

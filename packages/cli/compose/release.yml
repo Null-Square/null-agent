@@ -8,7 +8,7 @@
 # The CLI sets NULL_AI_VERSION and NULL_AI_SOURCE; `!reset` needs Docker Compose 2.24 or later.
 services:
   backend:
-    image: ghcr.io/null-square/null-ai-backend:${NULL_AI_VERSION:?set by the null-ai CLI}
+    image: ghcr.io/null-square/null-ai-server:${NULL_AI_VERSION:?set by the null-ai CLI}
     build: !reset null
     environment:
       SANDBOX_IMAGE: null-ai-sandbox:${NULL_AI_VERSION:?set by the null-ai CLI}

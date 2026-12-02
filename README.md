@@ -12,7 +12,7 @@
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F5D13A?style=flat&labelColor=111111" alt="License: Apache-2.0" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-3.2.1-F5D13A?style=flat&labelColor=111111" alt="Version 3.2.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-3.2.2-F5D13A?style=flat&labelColor=111111" alt="Version 3.2.2" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Null-Square/null-agent/ci.yml?style=flat&label=CI&labelColor=111111" alt="CI Status" /></a>
   <img src="https://img.shields.io/badge/docker-compose%2028.1%2B-111111?style=flat&logo=docker&logoColor=F5D13A" alt="Docker Compose 28.1+" />
   <img src="https://img.shields.io/badge/node-22%2B-111111?style=flat&logo=node.js&logoColor=F5D13A" alt="Node.js 22+" />
