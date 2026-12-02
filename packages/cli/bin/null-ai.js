@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+'use strict';
+
+require('../lib/cli')
+  .main(process.argv.slice(2))
+  .then((code) => { process.exitCode = code; })
+  .catch((error) => {
+    console.error(error && error.message ? error.message : error);
+    process.exitCode = 1;
+  });

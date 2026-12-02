@@ -52,3 +52,6 @@ jobs:
 
       - name: Run shell-server tests
         run: npm test -w services/shell-server
+
+      - name: Run CLI tests
+        run: npm test -w packages/cli
