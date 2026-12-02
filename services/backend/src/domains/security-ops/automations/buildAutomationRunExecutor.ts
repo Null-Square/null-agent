@@ -3,17 +3,12 @@ import {
   DEFAULT_PLANNER_TOOL_POLICY,
   type StartRunService,
 } from '@/domains/security-ops/runs/StartRunService';
-import type { RunService } from '@/domains/security-ops/runs/RunService';
-import type { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import type { AutomationRunExecutor } from './AutomationService';
-import { schedulingClassForPlan } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 
 type RunExecutorDeps = {
   startRunService: StartRunService;
   scopeService: ScopeService;
-  runService: Pick<RunService, 'countPlanConcurrentRuns'>;
-  accessControl: Pick<AccessControlService, 'enforceAutomationFeature' | 'enforceRunCreation' | 'enforceComplianceAccess'>;
   allowExecution?: boolean;
 };
 
@@ -44,19 +39,6 @@ export const createAutomationRunExecutor = (deps: RunExecutorDeps): AutomationRu
       throw new AppError(ERROR_CODES.VALIDATION_MISSING_REQUIRED, 'goal is required');
     }
 
-    await deps.accessControl.enforceAutomationFeature({ userId, organizationId: orgId });
-    if (workflowDiscipline === 'compliance') {
-      await deps.accessControl.enforceComplianceAccess({ userId, organizationId: orgId });
-    }
-    const activeRunCount = await deps.runService.countPlanConcurrentRuns(orgId);
-    const subscription = await deps.accessControl.enforceRunCreation({
-      userId,
-      organizationId: orgId,
-      activeRunCount,
-    requestedModelCategory: modelCategory ?? null,
-      deferConcurrencyToAdmission: deps.startRunService.usesQueuedCloudAdmission(executionTarget),
-    });
-
     await deps.scopeService.getById(orgId, effectiveScopeId);
     // Automation triggers (scheduled / event / webhook) always run unattended,
     // so they auto-approve the planner output. Safe Mode applies to manual runs
@@ -84,8 +66,6 @@ export const createAutomationRunExecutor = (deps: RunExecutorDeps): AutomationRu
         automationTriggered: true,
       },
       autoApproveOnPlanning,
-      maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-      schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       executionSelection,
     });
 

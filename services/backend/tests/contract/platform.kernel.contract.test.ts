@@ -11,13 +11,11 @@ describe('platform kernel contract', () => {
     expect(notificationsRouter).toBeDefined();
   });
 
-  it('holds only what the local product uses: the plan, notifications, models, the profile and access control', () => {
+  it('holds only what the local product uses: notifications, models and the profile', () => {
     expect(Object.keys(createPlatformKernel()).sort()).toEqual([
-      'accessControl',
       'models',
       'notifications',
       'profiles',
-      'subscriptions',
     ]);
   });
 });

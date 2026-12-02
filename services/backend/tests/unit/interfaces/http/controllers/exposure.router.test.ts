@@ -16,12 +16,7 @@ describe('exposure router', () => {
   });
 
   it('does not restore the retired customer exposure-count route', () => {
-    const router = createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn(),
-        enforceRunCreation: vi.fn(),
-      },
-    });
+    const router = createExposureRouter({});
 
     const paths = router.stack
       .map((layer) => layer.route?.path)
@@ -32,12 +27,7 @@ describe('exposure router', () => {
   });
 
   it('registers explicit create and remove routes for component corrections', () => {
-    const router = createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn(),
-        enforceRunCreation: vi.fn(),
-      },
-    });
+    const router = createExposureRouter({});
 
     const overrideRoutes = router.stack
       .filter((layer) => layer.route?.path === '/:id/override')
@@ -76,12 +66,7 @@ describe('exposure router', () => {
     chain.limit = vi.fn(async () => [row]);
     dbMock.select.mockReturnValue(chain);
 
-    const router = createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn(),
-        enforceRunCreation: vi.fn(),
-      },
-    });
+    const router = createExposureRouter({});
     const layer = router.stack.find((candidate) => candidate.route?.path === '/');
     const handler = layer?.route?.stack.at(-1)?.handle as unknown as (
       req: object,
@@ -103,12 +88,7 @@ describe('exposure router', () => {
   });
 
   it('rejects an invalid scope before querying exposure rows', async () => {
-    const router = createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn(),
-        enforceRunCreation: vi.fn(),
-      },
-    });
+    const router = createExposureRouter({});
     const layer = router.stack.find((candidate) => candidate.route?.path === '/');
     const handler = layer?.route?.stack.at(-1)?.handle as unknown as (
       req: object,
@@ -137,12 +117,7 @@ describe('exposure router', () => {
     chain.limit = vi.fn(async () => []);
     dbMock.select.mockReturnValue(chain);
     const scopeId = '77215a67-bfdd-4df1-ab69-42a838c2ce91';
-    const router = createExposureRouter({
-      accessControl: {
-        enforceThreatWatchAccess: vi.fn(),
-        enforceRunCreation: vi.fn(),
-      },
-    });
+    const router = createExposureRouter({});
     const layer = router.stack.find((candidate) => candidate.route?.path === '/');
     const handler = layer?.route?.stack.at(-1)?.handle as unknown as (
       req: object,

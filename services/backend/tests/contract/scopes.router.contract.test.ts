@@ -34,7 +34,6 @@ const orgServiceMocks = vi.hoisted(() => ({
 const scopeServiceMocks = vi.hoisted(() => ({
   list: vi.fn(),
   getById: vi.fn(),
-  countActive: vi.fn(),
   create: vi.fn(),
   addTarget: vi.fn(),
   autoVerifyTarget: vi.fn(),
@@ -45,10 +44,6 @@ const accessMaterialServiceMocks = vi.hoisted(() => ({
   createForScope: vi.fn(),
   updateForScope: vi.fn(),
   deleteForScope: vi.fn(),
-}));
-
-const accessControlMocks = vi.hoisted(() => ({
-  enforceScopeCreation: vi.fn(),
 }));
 
 const scopeAuthorizationMocks = vi.hoisted(() => ({
@@ -97,7 +92,6 @@ vi.mock('@/domains/security-ops/scopes/ScopeService', () => ({
   ScopeService: class MockScopeService {
     list = scopeServiceMocks.list;
     getById = scopeServiceMocks.getById;
-    countActive = scopeServiceMocks.countActive;
     create = scopeServiceMocks.create;
     addTarget = scopeServiceMocks.addTarget;
     autoVerifyTarget = scopeServiceMocks.autoVerifyTarget;
@@ -119,14 +113,6 @@ vi.mock('@/domains/security-ops/scopes/ScopeAuthorizationRecorder', () => ({
     assertStatementCoversChange = scopeAuthorizationMocks.assertStatementCoversChange;
     record = scopeAuthorizationMocks.record;
   },
-}));
-
-vi.mock('@/app/platform/kernel', () => ({
-  createPlatformKernel: () => ({
-    accessControl: {
-      enforceScopeCreation: accessControlMocks.enforceScopeCreation,
-    },
-  }),
 }));
 
 vi.mock('@/domains/security-ops/audit/AuditService', () => ({
@@ -171,7 +157,6 @@ describe('scopes.router contract', () => {
     });
     scopeAuthorizationMocks.assertStatementCoversChange.mockResolvedValue(undefined);
     scopeAuthorizationMocks.record.mockResolvedValue(undefined);
-    scopeServiceMocks.countActive.mockResolvedValue(0);
     scopeServiceMocks.create.mockResolvedValue({
       id: 'scope-new',
       name: 'New Scope',
@@ -222,7 +207,6 @@ describe('scopes.router contract', () => {
       updatedAt: new Date('2026-04-03T11:00:00.000Z'),
     });
     accessMaterialServiceMocks.deleteForScope.mockResolvedValue(undefined);
-    accessControlMocks.enforceScopeCreation.mockResolvedValue(undefined);
     dbMocks.selectLimitRows.current = [];
   });
 
@@ -282,40 +266,6 @@ describe('scopes.router contract', () => {
 
     expect(response.status).toBe(404);
     expect(dbMocks.db.select).not.toHaveBeenCalled();
-  });
-
-  it('preserves subscription gate errors when scope creation is blocked', async () => {
-    accessControlMocks.enforceScopeCreation.mockRejectedValue(
-      new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, 'Active scope limit reached for your plan', {
-        httpStatus: 403,
-        context: {
-          feature: 'maxActiveScopes',
-          limit: 1,
-          activeScopes: 1,
-        },
-      }),
-    );
-
-    const app = express();
-    app.locals.isDev = true;
-    app.use(express.json());
-    app.use('/api/app/scopes', createScopesRouter());
-
-    const response = await request(app).post('/api/app/scopes').send({
-      name: 'Blocked Scope',
-      executionNetwork: 'external',
-      safeMode: true,
-    });
-
-    expect(response.status).toBe(403);
-    expect(response.body.code).toBe(ERROR_CODES.RESOURCE_LIMIT_REACHED);
-    expect(response.body.message).toBe('Active scope limit reached for your plan');
-    expect(response.body.context.feature).toBe('maxActiveScopes');
-    expect(accessControlMocks.enforceScopeCreation).toHaveBeenCalledWith({
-      userId: 'user-1',
-      organizationId: 'org-1',
-      activeScopeCount: 0,
-    });
   });
 
   it('allows auto verification in test mode by default', async () => {

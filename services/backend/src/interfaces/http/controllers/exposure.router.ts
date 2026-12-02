@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import {
@@ -11,7 +11,6 @@ import {
   exposureMatchEvents,
   exposureMatches,
   inventoryComponents,
-  runs,
   type ExposureMatchState,
 } from '@/db/schema';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
@@ -19,7 +18,6 @@ import { ExposureVerificationService } from '@/domains/security-ops/exposure/Exp
 import { ExposureMatchService } from '@/domains/security-ops/exposure/ExposureMatchService';
 import { assetInScopeClause } from '@/domains/security-ops/assets/assetScopeFilter';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
-import type { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
 import { AppError, ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import type { ExecutionSelection } from '@/domains/agent-brain/domain/runtime/ExecutionRuntimeRegistry';
@@ -29,11 +27,7 @@ const COMPONENT_CORRECTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * Threat Watch exposure API.
  *
- * The verification endpoint is the reason this file needs care. `StartRunService`
- * applies no access control of its own — the runs router does it before calling —
- * so a second entry point that starts runs inherits nothing. Entitlement, RBAC,
- * credits and concurrency are therefore applied explicitly here, and the
- * capability split is deliberate: seeing an exposure and paying agent credits to
+ * The capability split is deliberate: seeing an exposure and starting a run to
  * test it are different rights.
  */
 
@@ -44,11 +38,6 @@ const OPEN_STATES: ExposureMatchState[] = ['candidate', 'notified', 'verifying',
 const CORRECTABLE_STATES: ExposureMatchState[] = ['candidate', 'notified', 'inconclusive', 'stale'];
 
 export function createExposureRouter(deps: {
-  /**
-   * Structurally the platform `AccessControlService`; narrowed to the two gates
-   * this route needs so the dependency is legible at the call site.
-   */
-  accessControl: Pick<AccessControlService, 'enforceThreatWatchAccess' | 'enforceRunCreation'>;
   /**
    * Optional, mirroring `allowExecution` on the automation run executor: not
    * every node can start runs. When absent the read surface still works and
@@ -69,17 +58,6 @@ export function createExposureRouter(deps: {
   const matchService = new ExposureMatchService(db);
 
   const verificationService = new ExposureVerificationService(db, {
-    /**
-     * Both gates, in order. Entitlement decides whether the organization may use
-     * the feature at all; run creation decides whether it can afford this run
-     * right now. Skipping either would let this route spend an organization's
-     * credits through a door the runs router guards.
-     */
-    enforceVerificationAdmission: async ({ organizationId, userId }) => {
-      await deps.accessControl.enforceThreatWatchAccess({ userId, organizationId });
-      const activeRunCount = await countActivePlanRuns(organizationId);
-      await deps.accessControl.enforceRunCreation({ userId, organizationId, activeRunCount });
-    },
     startVerificationRun: async (params) => {
       if (!deps.startVerificationRun) {
         throw new AppError(
@@ -103,49 +81,12 @@ export function createExposureRouter(deps: {
     return org.id;
   };
 
-  /**
-   * Organization plus plan entitlement, for every endpoint.
-   *
-   * A role capability says the *user* may look; the entitlement says the
-   * *organization* is paying for the feature. Checking only the capability let a
-   * Free or Plus organization read exposure data as soon as any existed, which
-   * is both a billing hole and a way to leak a feature before it is launched.
-   */
-  const requireEntitledOrg = async (req: {
-    user?: { id: string };
-    organizationId?: string;
-  }): Promise<string> => {
-    const orgId = await getOrgId(req);
-    await deps.accessControl.enforceThreatWatchAccess({ userId: req.user?.id, organizationId: orgId });
-    return orgId;
-  };
-
-  /**
-   * Runs that currently count against the plan's concurrency limit.
-   *
-   * Queried here rather than taken as a dependency: the gate only needs the
-   * number, and assembling a RunService for it would be a second place for the
-   * definition of "active" to drift from the runs router's.
-   */
-  const countActivePlanRuns = async (orgId: string): Promise<number> => {
-    const [row] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.organizationId, orgId),
-          inArray(runs.status, ['queued', 'running', 'awaiting_approval']),
-        ),
-      );
-    return Number(row?.count ?? 0);
-  };
-
   const toIso = (value: Date | string | null | undefined): string | null =>
     value instanceof Date ? value.toISOString() : (value ?? null);
 
   router.get('/', requireCapability('threatwatch.read'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
       const { state, severity, scopeId } = req.query as Record<string, string | undefined>;
 
       if (scopeId && !UUID_RE.test(scopeId)) {
@@ -210,7 +151,7 @@ export function createExposureRouter(deps: {
 
   router.get('/:id', requireCapability('threatwatch.read'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
 
       const [match] = await db
         .select({
@@ -342,7 +283,7 @@ export function createExposureRouter(deps: {
    */
   router.post('/:id/verify', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
       const userId = req.user?.id;
       if (!userId) {
         return sendApiError(res, {
@@ -376,7 +317,7 @@ export function createExposureRouter(deps: {
    */
   router.put('/:id/override', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
       const userId = req.user?.id;
       if (!userId) {
         return sendApiError(res, {
@@ -495,7 +436,7 @@ export function createExposureRouter(deps: {
   /** Remove a component correction and re-evaluate its advisory matches. */
   router.delete('/:id/override', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
 
       const [context] = await db
         .select({
@@ -553,7 +494,7 @@ export function createExposureRouter(deps: {
   /** Close only this advisory match; the underlying inventory remains unchanged. */
   router.post('/:id/dismiss', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await requireEntitledOrg(req as never);
+      const orgId = await getOrgId(req as never);
       const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
       if (reason.length < 3 || reason.length > 500) {

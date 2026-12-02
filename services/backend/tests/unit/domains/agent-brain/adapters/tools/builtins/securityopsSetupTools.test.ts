@@ -17,11 +17,7 @@ const mocks = vi.hoisted(() => ({
   updateOrganization: vi.fn(),
   getOrgContext: vi.fn(),
   addTarget: vi.fn(),
-  countAutomations: vi.fn(),
   createAutomation: vi.fn(),
-  enforceAutomationCreation: vi.fn(),
-  enforcePrivateRunnerAccess: vi.fn(),
-  enforceModelCategoryAccess: vi.fn(),
   getModel: vi.fn(),
   listModelsForCategory: vi.fn(),
   detectPlatform: vi.fn(),
@@ -41,13 +37,7 @@ vi.mock('@/domains/agent-brain/adapters/tools/builtins/securityopsServiceRegistr
     update: mocks.updateOrganization,
   }),
   getAutomationService: () => ({
-    countAutomations: mocks.countAutomations,
     createAutomation: mocks.createAutomation,
-  }),
-  getAccessControlService: () => ({
-    enforceAutomationCreation: mocks.enforceAutomationCreation,
-    enforcePrivateRunnerAccess: mocks.enforcePrivateRunnerAccess,
-    enforceModelCategoryAccess: mocks.enforceModelCategoryAccess,
   }),
   getModelConfigPort: () => ({
     getModel: mocks.getModel,
@@ -137,10 +127,6 @@ describe('securityops setup tools', () => {
       name: 'Acme',
       context: 'SaaS company with production app.',
     });
-    mocks.countAutomations.mockResolvedValue(0);
-    mocks.enforceAutomationCreation.mockResolvedValue(undefined);
-    mocks.enforcePrivateRunnerAccess.mockResolvedValue(undefined);
-    mocks.enforceModelCategoryAccess.mockResolvedValue(undefined);
     mocks.getModel.mockResolvedValue({
       id: '11111111-1111-4111-8111-111111111111',
       modelName: 'test-model',
@@ -373,17 +359,6 @@ describe('securityops setup tools', () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(mocks.countAutomations).toHaveBeenCalledWith('org-1');
-    expect(mocks.enforceAutomationCreation).toHaveBeenCalledWith({
-      userId: 'user-1',
-      organizationId: 'org-1',
-      existingAutomationCount: 0,
-    });
-    expect(mocks.enforceModelCategoryAccess).toHaveBeenCalledWith({
-      userId: 'user-1',
-      organizationId: 'org-1',
-      requestedModelCategory: null,
-    });
     expect(mocks.createAutomation).toHaveBeenCalledWith(
       'org-1',
       'user-1',
@@ -392,25 +367,5 @@ describe('securityops setup tools', () => {
         isActive: false,
       }),
     );
-  });
-
-  it('blocks chat-created automations when the subscription gate denies access', async () => {
-    mocks.enforceAutomationCreation.mockRejectedValue(new Error('Automations are not available on your plan'));
-
-    const result = await CreateScopeAutomation.run(
-      {
-        name: 'Weekly readiness review',
-        goal: 'Review scope readiness.',
-        triggerType: 'scheduled',
-        triggerConfig: { cron: '0 9 * * 1', timezone: 'UTC' },
-      },
-      makeCtx(),
-    );
-
-    expect(result.ok).toBe(false);
-    expect(result.data).toMatchObject({
-      error: expect.stringContaining('Automations are not available on your plan'),
-    });
-    expect(mocks.createAutomation).not.toHaveBeenCalled();
   });
 });

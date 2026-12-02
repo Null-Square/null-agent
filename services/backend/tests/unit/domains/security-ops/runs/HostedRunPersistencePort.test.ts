@@ -9,7 +9,7 @@ import {
   createResearchLabRuntimeHostCapabilities,
   RuntimeHostCapabilityRegistrationError,
 } from '@/domains/agent-brain/domain/runtime/RuntimeHostCapabilities';
-import { InMemoryUsageStore } from '@/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '@/domains/platform/usage/infrastructure/usageStores';
 
 describe('HostedRunPersistencePort capability registration', () => {
   const lifecycle = () => ({

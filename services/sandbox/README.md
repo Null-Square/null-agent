@@ -134,13 +134,13 @@ If a tool fails, the test prints the failed check and invocation so the Dockerfi
 
 ## CI
 
-CI runs the same smoke test automatically on every push to `main` that touches:
+CI runs the same local build and smoke test automatically via [`.github/workflows/sandbox.yml`](../../.github/workflows/sandbox.yml) on pushes to `main` and pull requests that touch:
 
 - `services/sandbox/**`
 - `services/shell-server/**`
-- `.github/workflows/agent-images.yml`
+- `.github/workflows/sandbox.yml`
 
-The image is only pushed to GHCR if the smoke test exits `0`.
+No image is pushed to a registry — every user builds `null-ai-sandbox:local` on their own machine.
 
 ## Add a Tool
 

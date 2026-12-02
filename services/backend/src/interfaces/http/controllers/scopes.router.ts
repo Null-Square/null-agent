@@ -1,7 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
-import { createPlatformKernel } from '@/app/platform/kernel';
 import { db } from '@/db/client';
 import { inventoryNotes } from '@/db/schema';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
@@ -232,7 +231,6 @@ const buildScopeDocumentAuditSnapshot = (document: {
 
 export function createScopesRouter(): Router {
   const router = Router();
-  const accessControl = createPlatformKernel().accessControl;
 
   router.use(authMiddleware);
 
@@ -351,12 +349,6 @@ export function createScopesRouter(): Router {
       if (!brief.valid) {
         return sendApiError(res, { code: brief.code, message: brief.message });
       }
-      const activeScopeCount = await scopeService.countActive(orgId);
-      await accessControl.enforceScopeCreation({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-        activeScopeCount,
-      });
 
       /* Create the scope, its targets and the customer's statement in one
          transaction. Onboarding previously issued create-then-addTarget as two

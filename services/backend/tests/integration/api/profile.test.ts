@@ -9,9 +9,6 @@ type Mocks = {
     getProfile: Mock;
     upsertProfile: Mock;
   };
-  subscriptionService: {
-    resolveOrganizationSubscription: Mock;
-  };
   authMiddleware: Mock;
 };
 
@@ -21,9 +18,6 @@ const mockProfileService = vi.hoisted(() => ({
   upsertProfile: vi.fn(),
 }));
 
-const mockSubscriptionService = {
-  resolveOrganizationSubscription: vi.fn(),
-};
 const mockResolvePrimaryOrganizationMembership = vi.fn();
 
 let mockUser: any = { id: 'u1', email: 'u@test.com' };
@@ -40,9 +34,6 @@ vi.mock('@/domains/platform/profiles/profileService', () => ({
   default: mockProfileService,
 }));
 
-vi.mock('@/app/services/platform/subscriptions/subscriptionAppService', () => ({
-  subscriptionAppService: mockSubscriptionService,
-}));
 
 
 vi.mock('@/shared/middleware/auth.middleware', () => ({
@@ -80,7 +71,6 @@ const buildApp = async (opts: { user?: any } = {}): Promise<{ app: express.Expre
     app,
     mocks: {
       profileService: mockProfileService,
-      subscriptionService: mockSubscriptionService,
       authMiddleware: mockAuthMiddleware
     }
   };
@@ -139,22 +129,5 @@ describe('profile controller', () => {
       expect.objectContaining({ full_name: 'Ok', user_id: 'u1' }),
     );
     expect(res.body.profile).toMatchObject({ user_id: 'u1', full_name: 'Ok' });
-  });
-
-  it('returns subscription snapshot', async () => {
-    const { app, mocks } = await buildApp();
-    mocks.subscriptionService.resolveOrganizationSubscription.mockResolvedValue({
-      plan: { slug: 'control' },
-      creditsCurrent: 5,
-      periodStart: 's',
-      periodEnd: 'e',
-    });
-
-    const res = await request(app).get('/profile/subscription').expect(200);
-
-    expect(res.body.subscription.plan.slug).toBe('control');
-    expect(mocks.subscriptionService.resolveOrganizationSubscription).toHaveBeenCalledWith('org-profile', {
-      billingContactUserId: 'u1',
-    });
   });
 });

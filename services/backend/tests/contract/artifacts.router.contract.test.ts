@@ -28,13 +28,6 @@ vi.mock('@/domains/agent-brain/adapters/persistence', () => {
 // Import sessionsRouter - will be initialized in beforeAll
 let sessionsRouter: typeof import('@/interfaces/http/controllers/ai-agent/routes/sessions.router').sessionsRouter;
 
-vi.mock('@/domains/platform/subscriptions/subscriptionService', () => ({
-  __esModule: true,
-  default: {
-    resolveSubscription: vi.fn(async () => ({ plan: { slug: 'control' }, limits: {} })),
-  },
-}));
-
 const buildServices = (session: any, overrides: { artifactStorageRoot?: string } = {}): AgentApiServices =>
   ({
     sessionStore: {

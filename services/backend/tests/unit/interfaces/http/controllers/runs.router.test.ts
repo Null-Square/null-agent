@@ -113,9 +113,6 @@ const makeApp = () => {
     createRunsRouter({
       services: {} as never,
       repositories: { sessionRepository: {}, policyRepository: {} } as never,
-      kernel: {} as never,
-      accessControl: accessControl as never,
-      subscriptionPort: {} as never,
       modelConfigPort: { getModel: vi.fn(), getByModelName: vi.fn() } as never,
       runActivityService: {} as never,
       runPhaseRepository: { listByRunId: vi.fn() },

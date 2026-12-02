@@ -108,7 +108,7 @@ registry.registerPath({
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
     403: {
-      description: 'Code Review entitlement or repository access denied',
+      description: 'Repository access denied',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },

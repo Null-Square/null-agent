@@ -126,13 +126,6 @@ maybeDescribe('SessionService.createSession (integration)', () => {
     const policyResolver = new PolicyResolver(policyRepository);
     const policyEngine = new PolicyEngine(undefined, policyResolver);
     const registry = new SandboxProfileRegistry({ sandboxProfiles: { default: imageTag, [policySlug]: imageTag } });
-    const subscriptionPort = {
-      enforceSessionCreation: vi.fn(async () => ({
-        userId: 'user-1',
-        plan: { slug: 'local' },
-      })),
-      resolveOrganizationSubscription: vi.fn(),
-    };
     const modelConfigPort = {
       getDefaultModel: vi.fn(async () => ({ modelName: 'gpt-test', provider: 'OPENAI', apiKey: 'test-api-key' })),
       getModel: vi.fn(),
@@ -144,10 +137,8 @@ maybeDescribe('SessionService.createSession (integration)', () => {
       registry,
       ports,
       agentEngine,
-      subscriptionPort as any,
       policyResolver,
       modelConfigPort as any,
-      undefined,
       undefined,
       policyEngine,
     );
@@ -163,7 +154,6 @@ maybeDescribe('SessionService.createSession (integration)', () => {
     expect(session.sandboxProfile).toBe(policySlug);
     expect(session.sandboxImage).toBe(imageTag);
     expect(session.flags.brain_policy).toEqual({ profile: policySlug, source: 'explicit' });
-    expect(session.flags.subscription?.planSlug).toBe('local');
     expect(agentEngine.initializeSession).toHaveBeenCalledWith(
       expect.objectContaining({ session, sandboxImage: imageTag }),
     );

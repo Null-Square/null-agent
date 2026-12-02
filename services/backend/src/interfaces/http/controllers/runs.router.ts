@@ -36,10 +36,9 @@ import { securityOpsRunSkillContextService } from '@/domains/security-ops/runs/R
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
-import { createSubscriptionPort, createModelConfigPort } from '@/app/adapters/portFactories';
-import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
+import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
-import type { SubscriptionPort, ModelConfigPort } from '@/domains/agent-brain/ports';
+import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import { AppError, sendApiError, ERROR_CODES } from '@/shared/errors';
 import { toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -47,7 +46,6 @@ import type { ModelCategory } from '@null-ai/contracts';
 import type { CodeReviewContext } from '@/db/schema';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import type { ResolvedConfig } from '@/config/configTypes';
-import { schedulingClassForPlan } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 import { CodeReviewFindingService } from '@/domains/security-ops/code-review/CodeReviewFindingService';
 import { CodeSourceService } from '@/domains/security-ops/code-sources/CodeSourceService';
 import {
@@ -225,10 +223,7 @@ type RunsRouterDeps = {
   repositories?: AgentRepositories;
   sessionRepository?: AgentRepositories['sessionRepository'];
   policyRepository?: AgentRepositories['policyRepository'];
-  accessControl?: PlatformKernel['accessControl'];
-  subscriptionPort?: SubscriptionPort;
   modelConfigPort?: ModelConfigPort;
-  kernel?: PlatformKernel;
   skillContextService?: RunServiceSkillContextPort;
   runActivityService?: RunActivityService;
   runPhaseRepository?: Pick<RunPhaseRepository, 'listByRunId'>;
@@ -249,7 +244,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   const scopeService = new ScopeService(db);
   const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
-  const kernel = deps.kernel ?? createPlatformKernel();
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
   const skillContextService = deps.skillContextService ?? securityOpsRunSkillContextService;
@@ -264,8 +258,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     skillContextService,
   });
   const workspaceProjectionService = deps.workspaceProjectionService ?? new WorkspaceProjectionService(db);
-  const accessControl = deps.accessControl ?? kernel.accessControl;
-  const subscriptionPort = deps.subscriptionPort ?? createSubscriptionPort(accessControl);
   const modelConfigPort = deps.modelConfigPort ?? createModelConfigPort();
   const timelineService = new TimelineService({
     traceRoot: deps.traceRoot ?? 'storage/object-store/traces',
@@ -288,11 +280,9 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         deps.services.sandboxProfileRegistry,
         deps.services.ports,
         deps.services.agentEngine,
-        subscriptionPort,
         deps.services.policyResolver,
         modelConfigPort,
         deps.services.traceRecorder,
-        sessionRepository,
         deps.services.policyFacade,
       )
     : undefined;
@@ -325,15 +315,13 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     return orgId;
   }
 
-  async function resolveRequestedModelCategory(
+  /** A model picked by id must still be connected and active. */
+  async function ensureSelectedModelAvailable(
     modelId?: string,
     modelCategory?: ModelCategory,
-  ): Promise<ModelCategory | null> {
-    if (modelCategory) {
-      return modelCategory;
-    }
-    if (!modelId) {
-      return null;
+  ): Promise<void> {
+    if (modelCategory || !modelId) {
+      return;
     }
     const model = await modelConfigPort.getModel(modelId);
     if (!model || model.isActive === false) {
@@ -341,7 +329,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         httpStatus: 400,
       });
     }
-    return model.selectionCategory ?? null;
   }
 
   // GET /api/app/runs — list runs (enriched with computed fields)
@@ -442,21 +429,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         trigger = 'manual',
         vars,
       } = parsedBody.data;
-      const requestedModelCategory = await resolveRequestedModelCategory(modelId, modelCategory);
-      const activeRunCount = await runService.countPlanConcurrentRuns(orgId);
-      const subscription = await accessControl.enforceRunCreation({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-        activeRunCount,
-        requestedModelCategory,
-        deferConcurrencyToAdmission: startRunService.usesQueuedCloudAdmission(executionTarget),
-      });
-      if (executionTarget === 'scope_runner') {
-        await accessControl.enforcePrivateRunnerAccess({
-          userId: actorId ?? undefined,
-          organizationId: orgId,
-        });
-      }
+      await ensureSelectedModelAvailable(modelId, modelCategory);
       await scopeService.getById(orgId, scopeId);
       const effectiveAutoApprove = true;
 
@@ -472,8 +445,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         vars,
         toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
         autoApproveOnPlanning: effectiveAutoApprove,
-        maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-        schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       });
 
       if (startResult.idempotentReplay) {
@@ -612,23 +583,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
           { httpStatus: 400 },
         );
       }
-      const requestedModelCategory = await resolveRequestedModelCategory(modelId, modelCategory);
-      const activeRunCount = await runService.countPlanConcurrentRuns(orgId);
-      const subscription = await accessControl.enforceRunCreation({
-        userId: actorId,
-        organizationId: orgId,
-        activeRunCount,
-        requestedModelCategory,
-        deferConcurrencyToAdmission: startRunService.usesQueuedCloudAdmission('cloud'),
-      });
-      await accessControl.enforceCodeReviewAccess({
-        userId: actorId,
-        organizationId: orgId,
-      });
-      await accessControl.enforceGitHubIntegrationAccess({
-        userId: actorId,
-        organizationId: orgId,
-      });
+      await ensureSelectedModelAvailable(modelId, modelCategory);
 
       const snapshot = await codeSourceService.resolveCodeReviewRepositorySnapshot({
         orgId,
@@ -702,8 +657,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         codeReviewRepositoryBrief: snapshot.reviewBrief,
         plannerPromptProfile: 'code-review-planner',
         autoApproveOnPlanning: effectiveAutoApprove,
-        maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-        schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       });
 
       if (!startResult.idempotentReplay) {
@@ -810,25 +763,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         trigger = 'manual',
       } = parsedBody.data;
 
-      await accessControl.enforceComplianceAccess({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-      });
-      const requestedModelCategory = await resolveRequestedModelCategory(modelId, modelCategory);
-      if (executionTarget === 'scope_runner') {
-        await accessControl.enforcePrivateRunnerAccess({
-          userId: actorId ?? undefined,
-          organizationId: orgId,
-        });
-      }
-      const activeRunCount = await runService.countPlanConcurrentRuns(orgId);
-      const subscription = await accessControl.enforceRunCreation({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-        activeRunCount,
-        requestedModelCategory,
-        deferConcurrencyToAdmission: startRunService.usesQueuedCloudAdmission(executionTarget),
-      });
+      await ensureSelectedModelAvailable(modelId, modelCategory);
       await scopeService.getById(orgId, scopeId);
 
       const readiness = await complianceReadinessService.getScopeReadiness({
@@ -913,8 +848,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             sourceRunId,
           },
         },
-        maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-        schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       });
 
       if (actorId) {
@@ -1041,25 +974,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const explicitControlIds = controlIds ? Array.from(new Set(controlIds)) : [];
       const plannerSelectsControls = explicitControlIds.length === 0;
 
-      await accessControl.enforceComplianceAccess({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-      });
-      const requestedModelCategory = await resolveRequestedModelCategory(modelId, modelCategory);
-      if (executionTarget === 'scope_runner') {
-        await accessControl.enforcePrivateRunnerAccess({
-          userId: actorId ?? undefined,
-          organizationId: orgId,
-        });
-      }
-      const activeRunCount = await runService.countPlanConcurrentRuns(orgId);
-      const subscription = await accessControl.enforceRunCreation({
-        userId: actorId ?? undefined,
-        organizationId: orgId,
-        activeRunCount,
-        requestedModelCategory,
-        deferConcurrencyToAdmission: startRunService.usesQueuedCloudAdmission(executionTarget),
-      });
+      await ensureSelectedModelAvailable(modelId, modelCategory);
       const scopeDetail = await scopeService.getById(orgId, scopeId);
       const readiness = await complianceReadinessService.getScopeReadiness({
         organizationId: orgId,
@@ -1218,8 +1133,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         planningSkillSlugs: ['compliance-planning'],
         toolPolicy: COMPLIANCE_PLANNER_TOOL_POLICY,
         autoApproveOnPlanning: effectiveAutoApprove,
-        maxConcurrentRuns: subscription.plan.limits?.maxConcurrentRuns ?? null,
-        schedulingClass: schedulingClassForPlan(subscription.plan.slug),
       });
 
       if (actorId) {
@@ -1660,10 +1573,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const detail = await runService.getById(orgId, req.params.id);
-      await accessControl.enforceRunObservabilityAccess({
-        userId: req.user?.id,
-        organizationId: orgId,
-      });
       const rows = await runPhaseRepository.listByRunId(detail.id);
       res.json(projectRunPhaseRows(rows, detail.status));
     } catch (error) {
@@ -1698,10 +1607,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const detail = await runService.getById(orgId, req.params.id);
-      await accessControl.enforceRunObservabilityAccess({
-        userId: req.user?.id,
-        organizationId: orgId,
-      });
       const activity = await runActivityService.getSummaryForRun(detail);
       res.json(activity);
     } catch (error) {
@@ -1735,10 +1640,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   router.get('/:id/compliance-readiness', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      await accessControl.enforceComplianceAccess({
-        userId: req.user?.id,
-        organizationId: orgId,
-      });
       const detail = await runService.getById(orgId, req.params.id);
       const readiness = await complianceReadinessService.getRunReadiness({
         organizationId: orgId,
@@ -1789,10 +1690,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         });
       }
       const orgId = await ensureRunOwned(req, req.params.id);
-      await accessControl.enforceCodeReviewAccess({
-        userId: actorId,
-        organizationId: orgId,
-      });
       const bundle = await codeReviewFindingService.getBundle({
         organizationId: orgId,
         runId: req.params.id,
@@ -1821,10 +1718,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         });
       }
       const orgId = await ensureRunOwned(req, req.params.id);
-      await accessControl.enforceCodeReviewAccess({
-        userId: actorId,
-        organizationId: orgId,
-      });
       const parsedBody = CodeReviewFixRequestBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
         return sendApiError(res, {

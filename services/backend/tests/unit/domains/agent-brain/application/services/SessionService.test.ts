@@ -53,21 +53,14 @@ describe('SessionService.createSession', () => {
   const policyResolver = {} as any;
   const policyFacade = { resolveBrainPolicy: vi.fn() } as any;
 
-  const subscriptionPort = {
-    enforceSessionCreation: vi.fn(),
-    resolveOrganizationSubscription: vi.fn(),
-  } as any;
-
   const makeService = () =>
     new SessionService(
       sessionStore as any,
       sandboxProfileRegistry,
       ports,
       agentEngine,
-      subscriptionPort,
       policyResolver,
       modelConfigPort,
-      undefined,
       undefined,
       policyFacade,
       sandboxSelection as any,
@@ -77,11 +70,6 @@ describe('SessionService.createSession', () => {
     vi.clearAllMocks();
     sessionStore.create.mockResolvedValue(session);
     sandboxSelection.resolve.mockResolvedValue({ sandboxProfile: 'default', sandboxImage: 'sandbox:img' });
-    const subscription = {
-      plan: { slug: 'local', features: {}, limits: {}, id: 'local', name: 'Local' },
-    };
-    subscriptionPort.resolveOrganizationSubscription.mockResolvedValue(subscription);
-    subscriptionPort.enforceSessionCreation.mockResolvedValue(subscription);
     policyFacade.resolveBrainPolicy.mockResolvedValue(resolvedPolicy);
     modelConfigPort.getDefaultModel.mockResolvedValue({
       modelName: 'test-model',
@@ -94,7 +82,7 @@ describe('SessionService.createSession', () => {
 
   afterEach(() => __resetExecutionRuntimeForTests());
 
-  it('creates a session with merged policy/tool settings and subscription flags', async () => {
+  it('creates a session with merged policy/tool settings', async () => {
     const service = makeService();
 
     const result = await service.createSession({
@@ -106,12 +94,6 @@ describe('SessionService.createSession', () => {
       agentType: 'planner',
     });
 
-    expect(subscriptionPort.enforceSessionCreation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 'u1',
-        mode: 'automated',
-      }),
-    );
     expect(sessionStore.create).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'u1',
@@ -124,7 +106,7 @@ describe('SessionService.createSession', () => {
         modelName: 'test-model',
       }),
     );
-    expect(result.session.flags?.subscription?.planSlug).toBe('local');
+    expect(result.session.flags).not.toHaveProperty('subscription');
     expect(result.session.flags?.brain_policy).toEqual({ profile: 'default', source: 'default' });
     expect(result.session.flags?.policy_base?.toolPolicy).toEqual({ allow: ['file_read'] });
   });
@@ -154,12 +136,6 @@ describe('SessionService.createSession', () => {
       },
     });
 
-    expect(subscriptionPort.enforceSessionCreation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 'evaluation-user',
-        organizationId: 'evaluation-organization',
-      }),
-    );
     expect(sessionStore.create).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'evaluation-user',
@@ -226,19 +202,6 @@ describe('SessionService.createSession', () => {
       httpStatus: 404,
     });
     expect(sessionStore.remove).toHaveBeenCalledWith('s1', 'explicit');
-  });
-
-  it('rethrows access control AppError during session creation', async () => {
-    const service = makeService();
-    subscriptionPort.enforceSessionCreation.mockRejectedValue(
-      new AppError(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE, 'Not available', { httpStatus: 403 }),
-    );
-
-    await expect(service.createSession({ userId: 'u1' })).rejects.toMatchObject({
-      code: ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE,
-      httpStatus: 403,
-    });
-    expect(sessionStore.create).not.toHaveBeenCalled();
   });
 
   it('returns a validation error when an explicitly selected model is missing', async () => {

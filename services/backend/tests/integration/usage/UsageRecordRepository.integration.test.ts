@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } 
 import { setupTestDb } from '../../helpers/testDb';
 import { insertAgentSession, newId } from '../../helpers/agentSessionDb';
 import type { PoolClient } from 'pg';
-import type { UsageRecordRepository as UsageRecordRepositoryClass } from '@/domains/platform/subscriptions/infrastructure/UsageRecordRepository';
+import type { UsageRecordRepository as UsageRecordRepositoryClass } from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
 
 const maybeDescribe = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -83,7 +83,7 @@ maybeDescribe('UsageRecordRepository (integration)', () => {
       vi.doMock('@/db/client', () => ({
         db: harness!.db,
       }));
-      ({ UsageRecordRepository } = await import('@/domains/platform/subscriptions/infrastructure/UsageRecordRepository'));
+      ({ UsageRecordRepository } = await import('@/domains/platform/usage/infrastructure/UsageRecordRepository'));
       repo = new UsageRecordRepository(harness.db as any);
     } catch {
       skip = true;

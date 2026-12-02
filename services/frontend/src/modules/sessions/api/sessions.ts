@@ -187,7 +187,6 @@ export const useDeleteSessionMutation = () => {
       if (sessionId) {
         queryClient.removeQueries({ queryKey: ['ai-agent-session', sessionId] });
       }
-      queryClient.invalidateQueries({ queryKey: ['subscription'] });
     },
   });
 };

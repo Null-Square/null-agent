@@ -177,6 +177,10 @@ services:
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
       MOONSHOT_API_KEY: "${MOONSHOT_API_KEY:-}"
       QWEN_API_KEY: "${QWEN_API_KEY:-}"
+    extra_hosts:
+      # A model server on this computer (Ollama and the like) as host.docker.internal, on Linux the
+      # same as on Docker Desktop. The backend only: the sandboxes it starts never get this name.
+      - "host.docker.internal:host-gateway"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - backend-secrets:/var/lib/null-ai/secrets

@@ -11,7 +11,6 @@ import { FeatureFlagsProvider } from '@shared/contexts/FeatureFlagsContext';
 import { ThemeProvider } from '@shared/contexts/ThemeContext';
 import { metrics } from '@shared/lib/metrics';
 import { AuthProvider, ProtectedRoute, useAuth } from '@modules/auth';
-import { SubscriptionProvider, useSubscription } from '@modules/billing';
 import { SessionEventBusProvider } from '@modules/sessions';
 import { SidebarLayout } from '@modules/layout';
 import { ScopeProvider } from '@shared/contexts/ScopeContext';
@@ -25,9 +24,6 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
   const navStartRef = useRef<number>(performance.now());
   const meta = getRouteMeta(location.pathname);
   const routeLayout = meta?.layout ?? (meta?.public ? 'blank' : 'sidebar');
-  const { loading: subscriptionLoading } = useSubscription();
-  const booting = !meta?.public && subscriptionLoading;
-  useBootScreen(booting, 'subscription');
 
   useEffect(() => {
     const start = performance.now();
@@ -37,8 +33,6 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
     });
     return () => window.cancelAnimationFrame(handle);
   }, [location.pathname]);
-
-  if (booting) return null;
 
   return (
     <>
@@ -78,17 +72,15 @@ const UserDataProviders = ({ children }: { children: ReactNode }) => {
 
   return (
     <PermissionsProvider>
-      <SubscriptionProvider enabled={enabled}>
-        <SessionEventBusProvider>
-          <ScopeProvider enabled={enabled}>
-            <NavigationProvider navGroups={navGroups}>
-              <FeatureFlagsProvider>
-                <TooltipProvider>{children}</TooltipProvider>
-              </FeatureFlagsProvider>
-            </NavigationProvider>
-          </ScopeProvider>
-        </SessionEventBusProvider>
-      </SubscriptionProvider>
+      <SessionEventBusProvider>
+        <ScopeProvider enabled={enabled}>
+          <NavigationProvider navGroups={navGroups}>
+            <FeatureFlagsProvider>
+              <TooltipProvider>{children}</TooltipProvider>
+            </FeatureFlagsProvider>
+          </NavigationProvider>
+        </ScopeProvider>
+      </SessionEventBusProvider>
     </PermissionsProvider>
   );
 };

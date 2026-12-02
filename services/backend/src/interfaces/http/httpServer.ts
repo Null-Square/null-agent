@@ -330,16 +330,13 @@ export const createHttpApp = (appContext: AppContext): Application => {
   app.use(
     '/api/app/risks',
     authMiddleware,
-    createRisksRouter({
-      accessControl: platformKernel.accessControl,
-    }),
+    createRisksRouter(),
   );
   app.use('/api/app/assets', authMiddleware, createAssetsRouter());
   app.use(
     '/api/app/exposure',
     authMiddleware,
     createExposureRouter({
-      accessControl: platformKernel.accessControl,
       // Absent on nodes without workers, which the router surfaces as
       // "verification is not available here" rather than failing deeper.
       startVerificationRun: appContext.startRunService

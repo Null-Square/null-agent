@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { AppError } from '@/shared/errors';
-import { ERROR_CODES } from '@null-ai/contracts';
 
 const orgServiceMocks = vi.hoisted(() => ({
   getForUser: vi.fn(),
@@ -11,10 +9,6 @@ const orgServiceMocks = vi.hoisted(() => ({
 const runnerServiceMocks = vi.hoisted(() => ({
   listRunners: vi.fn(),
   deployRunner: vi.fn(),
-}));
-
-const accessControlMocks = vi.hoisted(() => ({
-  enforcePrivateRunnerAccess: vi.fn(),
 }));
 
 vi.mock('@/db/client', () => ({
@@ -76,14 +70,6 @@ vi.mock('@/domains/security-ops/audit/AuditService', () => ({
   },
 }));
 
-vi.mock('@/app/platform/kernel', () => ({
-  createPlatformKernel: () => ({
-    accessControl: {
-      enforcePrivateRunnerAccess: accessControlMocks.enforcePrivateRunnerAccess,
-    },
-  }),
-}));
-
 import { createRunnersRouter } from '@/interfaces/http/controllers/runners.router';
 
 describe('runners.router contract', () => {
@@ -109,59 +95,6 @@ describe('runners.router contract', () => {
       token: 'runner-token',
       installCommand: 'docker run ...',
     });
-    accessControlMocks.enforcePrivateRunnerAccess.mockResolvedValue(undefined);
-  });
-
-  it('preserves entitlement errors when runner fleet access is blocked', async () => {
-    accessControlMocks.enforcePrivateRunnerAccess.mockRejectedValue(
-      new AppError(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE, 'Private runners are not available on your plan', {
-        httpStatus: 403,
-        context: {
-          feature: 'accessPrivateRunners',
-          currentPlan: 'inactive',
-        },
-      }),
-    );
-
-    const app = express();
-    app.locals.isDev = true;
-    app.use(express.json());
-    app.use('/api/app/runners', createRunnersRouter());
-
-    const response = await request(app).get('/api/app/runners');
-
-    expect(response.status).toBe(403);
-    expect(response.body.code).toBe(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE);
-    expect(response.body.message).toBe('Private runners are not available on your plan');
-    expect(response.body.context.feature).toBe('accessPrivateRunners');
-    expect(runnerServiceMocks.listRunners).not.toHaveBeenCalled();
-  });
-
-  it('blocks runner deployment when runner fleet access is unavailable', async () => {
-    accessControlMocks.enforcePrivateRunnerAccess.mockRejectedValue(
-      new AppError(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE, 'Private runners are not available on your plan', {
-        httpStatus: 403,
-        context: {
-          feature: 'accessPrivateRunners',
-          currentPlan: 'inactive',
-        },
-      }),
-    );
-
-    const app = express();
-    app.locals.isDev = true;
-    app.use(express.json());
-    app.use('/api/app/runners', createRunnersRouter());
-
-    const response = await request(app).post('/api/app/runners').send({
-      name: 'Blocked Runner',
-      type: 'private',
-    });
-
-    expect(response.status).toBe(403);
-    expect(response.body.code).toBe(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE);
-    expect(response.body.message).toBe('Private runners are not available on your plan');
-    expect(runnerServiceMocks.deployRunner).not.toHaveBeenCalled();
   });
 
   // ---------------------------------------------------------------------------

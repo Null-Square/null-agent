@@ -16,7 +16,6 @@ import { ModelRequestAdapter } from '@/domains/agent-brain/adapters/ModelRequest
 import { HistoryTransformationAdapter } from '@/domains/agent-brain/adapters/HistoryTransformationAdapter';
 import { SandboxProfileRegistry, type SandboxAdapter } from '@/domains/agent-brain/adapters/sandbox';
 import { ToolsRegistry } from '@/domains/agent-brain/adapters/tools/ToolsRegistry';
-import { createToolEntitlementGuard } from '@/domains/agent-brain/adapters/tools/ToolEntitlementGuard';
 import type { AgentBrainPorts } from '@/domains/agent-brain/application/core/AgentBrainPorts';
 import { CheckpointManager } from '@/domains/agent-brain/application/core/CheckpointManager';
 import { SessionStore } from '@/domains/agent-brain/application/core/SessionStore';
@@ -47,10 +46,8 @@ import {
   createScopeVerificationPort,
 } from '@/app/adapters/portFactories';
 import { ModelService } from '@/domains/platform/models/ModelService';
-import { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
-import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { notifyAppEvent } from '@/domains/platform/notifications/notificationService';
-import { UsageTracker } from '@/domains/platform/subscriptions/infrastructure/usageTracker';
+import { UsageTracker } from '@/domains/platform/usage/infrastructure/usageTracker';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import { OpsPolicyTelemetry, type PolicyTelemetry } from '@/shared/telemetry/PolicyTelemetry';
 import { isVerboseSessionLoggingEnabled } from '@/shared/logging/sessionLogging';
@@ -95,11 +92,6 @@ export const createToolsRegistry = (
   runtimeHostCapabilities?: RuntimeHostCapabilities,
 ): ToolsRegistry => {
   const toolLifecycleHooks = new ToolLifecycleHookRegistry();
-  toolLifecycleHooks.register(createToolEntitlementGuard({
-    accessControl: new AccessControlService(),
-    automationService: new AutomationService({ db }),
-    modelConfigPort: createModelConfigPort(),
-  }));
 
   return new ToolsRegistry(
     streamBroker,

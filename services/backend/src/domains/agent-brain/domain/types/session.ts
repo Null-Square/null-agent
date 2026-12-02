@@ -548,10 +548,6 @@ export interface SessionFlags extends Record<string, unknown> {
   policy_lock?: {
     profileKey?: string;
   };
-  subscription?: {
-    planSlug?: string;
-    plan_slug?: string;
-  };
   brain_policy?: {
     profile?: string;
     source?: string;

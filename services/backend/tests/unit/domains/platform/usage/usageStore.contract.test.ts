@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DbUsageStore, InMemoryUsageStore } from '@/domains/platform/subscriptions/infrastructure/usageStores';
+import { DbUsageStore, InMemoryUsageStore } from '@/domains/platform/usage/infrastructure/usageStores';
 
 const attemptInput = {
   sessionId: 's1',

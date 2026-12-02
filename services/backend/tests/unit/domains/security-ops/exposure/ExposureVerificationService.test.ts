@@ -61,9 +61,8 @@ const createDb = (rows: unknown[][]) => {
 };
 
 const createDeps = () => {
-  const enforceVerificationAdmission = vi.fn().mockResolvedValue(undefined);
   const startVerificationRun = vi.fn().mockResolvedValue({ runId: 'run-1' });
-  return { enforceVerificationAdmission, startVerificationRun };
+  return { startVerificationRun };
 };
 
 describe('ExposureVerificationService.buildGoal', () => {
@@ -96,25 +95,6 @@ describe('ExposureVerificationService.buildGoal', () => {
 });
 
 describe('ExposureVerificationService.startVerification', () => {
-  it('enforces admission before spending anything', async () => {
-    // StartRunService applies no access control; a new entry point inherits
-    // nothing, so forgetting this would let anyone spend an org's credits.
-    const { db } = createDb([[matchRow()]]);
-    const deps = createDeps();
-
-    await new ExposureVerificationService(db as never, deps, () => NOW).startVerification({
-      organizationId: 'org-1',
-      userId: 'user-1',
-      matchId: 'match-1',
-    });
-
-    expect(deps.enforceVerificationAdmission).toHaveBeenCalledWith({
-      organizationId: 'org-1',
-      userId: 'user-1',
-    });
-    expect(deps.startVerificationRun).toHaveBeenCalled();
-  });
-
   it('passes the match identity through to the run', async () => {
     const { db } = createDb([[matchRow()]]);
     const deps = createDeps();
@@ -173,7 +153,6 @@ describe('ExposureVerificationService.startVerification', () => {
 
     expect(result).toMatchObject({ runId: 'run-existing', alreadyRunning: true });
     expect(deps.startVerificationRun).not.toHaveBeenCalled();
-    expect(deps.enforceVerificationAdmission).not.toHaveBeenCalled();
   });
 
   it('refuses to verify a dismissed or resolved match', async () => {

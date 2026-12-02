@@ -62,8 +62,6 @@ export type TraceHydrationMode = 'inline' | 'hydrated' | 'strict';
 export interface BusinessContext {
   /** User ID for attribution */
   userId?: string;
-  /** Subscription tier (free/pro/enterprise) */
-  tier?: string;
   /** LLM model identifier */
   model?: string;
   /** Sandbox Docker image ID */

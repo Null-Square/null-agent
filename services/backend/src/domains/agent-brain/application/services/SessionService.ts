@@ -1,5 +1,5 @@
 import { type SessionStore } from '../core/SessionStore';
-import { AppError, isAppError } from '@/domains/agent-brain/domain/errors';
+import { AppError } from '@/domains/agent-brain/domain/errors';
 import { mergeToolPolicies } from '@/domains/agent-brain/domain/policy/brainPolicyRuntimeService';
 import type { SessionState } from '../../domain/types';
 import type { SessionTraceRecorder } from '../../infrastructure/telemetry';
@@ -12,7 +12,7 @@ import { SandboxSelectionService } from './SandboxSelectionService';
 import { PolicyEngine } from './PolicyEngine';
 import { ERROR_CODES } from '@null-ai/contracts';
 import type { ModelCategory } from '@null-ai/contracts';
-import type { SubscriptionPort, ModelConfigPort, SessionGateParams } from '../../ports';
+import type { ModelConfigPort } from '../../ports';
 import type { ModelConfig } from '../../ports';
 import type { ToolAccessPolicy } from '../../domain/types';
 import type { AgentType } from '../../domain/prompts/agentPrompts';
@@ -65,11 +65,9 @@ export class SessionService {
     private readonly sandboxProfileRegistry: SandboxProfileRegistryPort,
     private readonly ports: AgentBrainPorts,
     private readonly agentEngine: AgentEngine,
-    subscriptionPort: SubscriptionPort,
     policyResolver: PolicyResolver,
     modelConfigPort?: ModelConfigPort,
     private readonly traceRecorder?: SessionTraceRecorder,
-    private readonly sessionRepository?: SessionGateParams['sessionRepository'],
     policyFacade?: PolicyEngine,
     sandboxSelection?: SandboxSelectionService,
   ) {
@@ -77,13 +75,11 @@ export class SessionService {
     this.policyFacade = effectivePolicyFacade;
     this.sandboxSelection =
       sandboxSelection ?? new SandboxSelectionService(sandboxProfileRegistry, effectivePolicyFacade, undefined);
-    this.subscriptionPort = subscriptionPort;
     this.modelConfigPort = modelConfigPort;
   }
   private readonly log = logger.child({ scope: 'SessionService' });
   private readonly policyFacade: PolicyEngine;
   private readonly sandboxSelection: SandboxSelectionService;
-  private readonly subscriptionPort: SubscriptionPort;
   private readonly modelConfigPort?: ModelConfigPort;
   private readonly modelRuntime = new ModelRuntime();
 
@@ -100,26 +96,7 @@ export class SessionService {
       toolPolicy,
       mode,
     } = params;
-    let planSlug: string | undefined;
-    let allowedModelCategories: ModelCategory[] | null | undefined;
     const normalizedMode = mode ?? 'automated';
-
-    // 1. Resolve plan before default model selection so entry tiers cannot fall onto a stronger default model.
-    if (userId) {
-      try {
-        const subscription = await this.subscriptionPort.resolveOrganizationSubscription({
-          userId,
-          organizationId,
-        });
-        planSlug = subscription.plan.slug;
-        allowedModelCategories = subscription.plan.limits?.allowedModelCategories;
-      } catch (error) {
-        if (isAppError(error)) {
-          throw error;
-        }
-        this.log.warn({ err: error, userId }, '[SessionService] Failed to resolve subscription before model selection');
-      }
-    }
 
     // Explicit request selection wins. Later run phases inherit their admitted profile. Only a
     // genuinely new root session may consult an optional composition-owned default (the normal
@@ -139,7 +116,7 @@ export class SessionService {
         )
       : inheritedExecution && inheritedExecution.routeId !== PLATFORM_API_ROUTE_ID
         ? await this.modelConfigPort?.getByModelName(inheritedExecution.effectiveModel)
-        : await this.resolveSelectedModel(params, allowedModelCategories);
+        : await this.resolveSelectedModel(params);
     const usesExternalExecution = Boolean(
       boundExecution || (inheritedExecution && inheritedExecution.routeId !== PLATFORM_API_ROUTE_ID),
     );
@@ -222,29 +199,10 @@ export class SessionService {
       );
     }
 
-    // 2. Enforce subscription gates with the resolved model category.
-    if (userId) {
-      try {
-        const subscription = await this.subscriptionPort.enforceSessionCreation({
-          userId,
-          organizationId,
-          mode,
-          requestedModelCategory: selectedModel.selectionCategory ?? params.modelCategory ?? null,
-        });
-        planSlug = subscription.plan.slug;
-      } catch (error) {
-        if (isAppError(error)) {
-          throw error;
-        }
-        this.log.warn({ err: error, userId }, '[SessionService] Failed to resolve subscription');
-      }
-    }
-
-    // 3. Resolve Policies
+    // 1. Resolve Policies
     let resolvedPolicy;
     try {
       resolvedPolicy = await this.policyFacade.resolveBrainPolicy({
-        planSlug,
         profile: profileKey,
       });
     } catch (error) {
@@ -276,7 +234,7 @@ export class SessionService {
       '[SessionService] sandbox selection',
     );
 
-    // 4. Create Session in Store
+    // 2. Create Session in Store
     const modelSelectionFlags = {
       requestedModelId: params.modelId ?? null,
       requestedCategory: params.modelCategory ?? null,
@@ -309,18 +267,12 @@ export class SessionService {
       planSeed: params.planSeed,
     });
 
-    // 5. Apply Flags
+    // 3. Apply Flags
     session.flags = session.flags ?? {};
     session.flags.policy_base = {
       ...(session.flags.policy_base ?? {}),
       toolPolicy: resolvedPolicy?.toolPolicy ?? null,
     };
-    if (planSlug) {
-      session.flags.subscription = {
-        ...(session.flags.subscription ?? {}),
-        planSlug,
-      };
-    }
     if (resolvedPolicy) {
       session.flags.brain_policy = {
         profile: resolvedPolicy.profile,
@@ -331,7 +283,7 @@ export class SessionService {
     }
     this.sessionStore.set(session.id, session);
 
-    // 6. Initialize Session Engine
+    // 4. Initialize Session Engine
     try {
       await this.agentEngine.initializeSession({
         session,
@@ -355,13 +307,11 @@ export class SessionService {
 
   private async resolveSelectedModel(
     params: CreateSessionParams,
-    allowedModelCategories?: ModelCategory[] | null,
   ): Promise<ModelConfig | null | undefined> {
     return this.modelRuntime.resolveSessionModel({
       modelConfigPort: this.modelConfigPort,
       requestedModelId: params.modelId,
       requestedCategory: params.modelCategory,
-      allowedCategories: allowedModelCategories,
     });
   }
 }

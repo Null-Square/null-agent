@@ -119,14 +119,6 @@ const buildServices = (session: any): AgentApiServices => {
       resolvePolicy: vi.fn(),
     } as any,
     policyFacade: undefined,
-    accessControl: {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      resolveSubscription: vi.fn().mockResolvedValue({
-        plan: { features: {}, limits: {} },
-        creditsCurrent: 0,
-      }),
-    } as any,
     sessionRepository: { findById: vi.fn() } as any,
     messageRepository: { listBySessionPaged: vi.fn() } as any,
     artifactRepository: { listBySession: vi.fn().mockResolvedValue([]) } as any,

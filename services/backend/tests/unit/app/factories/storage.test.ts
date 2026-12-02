@@ -45,13 +45,13 @@ describe('storage factories', () => {
         return { client, options };
       }),
     }));
-    vi.doMock('@/domains/platform/subscriptions/infrastructure/UsageRecordRepository', () => ({
+    vi.doMock('@/domains/platform/usage/infrastructure/UsageRecordRepository', () => ({
       UsageRecordRepository: vi.fn().mockImplementation(() => {
         mocks.usageRepoCtor();
         return { create: vi.fn(), summarizeSession: vi.fn() };
       }),
     }));
-    vi.doMock('@/domains/platform/subscriptions/infrastructure/usageStores', () => ({
+    vi.doMock('@/domains/platform/usage/infrastructure/usageStores', () => ({
       DbUsageStore: vi.fn().mockImplementation((repo, fallback) => {
         mocks.dbUsageCtor(repo, fallback);
         return { repo, fallback };

@@ -11,7 +11,7 @@ import type {
   CreateSessionParams,
   CreateSessionResult,
 } from '@/domains/agent-brain/application/services/SessionService';
-import type { SubscriptionPort, UsageStorePort } from '@/domains/agent-brain/ports';
+import type { UsageStorePort } from '@/domains/agent-brain/ports';
 import type { RuntimeHostCapabilities } from '@/domains/agent-brain/domain/runtime/RuntimeHostCapabilities';
 import type { Application } from 'express';
 
@@ -30,14 +30,14 @@ export const createAppContext = async (): Promise<AppContext> => {
 /**
  * Create a session through the same admission service used by product HTTP and
  * run entrypoints. Trusted sidecars must not call SessionStore.create directly
- * for billable work: that low-level API does not resolve subscription policy or
- * pin the model deployment used by provider accounting.
+ * for model work: that low-level API does not pin the model deployment used by
+ * provider accounting.
  */
 export const createAdmittedAgentSession = async (
   app: AppContext,
   input: CreateSessionParams,
 ): Promise<CreateSessionResult> => {
-  const [{ SessionService }, { createModelConfigPort, createSubscriptionPort }] =
+  const [{ SessionService }, { createModelConfigPort }] =
     await Promise.all([
       import('@/domains/agent-brain/application/services/SessionService'),
       import('@/app/adapters/portFactories'),
@@ -47,11 +47,9 @@ export const createAdmittedAgentSession = async (
     app.agentServices.sandboxProfileRegistry,
     app.agentServices.ports,
     app.agentServices.agentEngine,
-    createSubscriptionPort(),
     app.agentServices.policyResolver,
     createModelConfigPort(),
     app.agentServices.traceRecorder,
-    undefined,
     app.agentServices.policyFacade,
   );
   return service.createSession(input);
@@ -95,12 +93,9 @@ export const createHostedAgentRuntimeContext = async (
   });
 };
 
-export const createStandaloneCodeReviewRunRuntime = async (
-  app: AppContext,
-  subscriptionPort: SubscriptionPort,
-) => {
+export const createStandaloneCodeReviewRunRuntime = async (app: AppContext) => {
   const runtime = await import('./standaloneCodeReviewRunRuntime');
-  return runtime.createStandaloneCodeReviewRunRuntime(app, subscriptionPort);
+  return runtime.createStandaloneCodeReviewRunRuntime(app);
 };
 
 /**

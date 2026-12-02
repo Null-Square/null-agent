@@ -14,11 +14,6 @@ describe('StandaloneCodeReviewRunRuntime live controls', () => {
     const startPlannerRun = vi.fn().mockResolvedValue({ run: { id: 'run-1' } });
     const runtime = runtimeWith({
       startRunService: { startPlannerRun },
-      subscriptionPort: {
-        resolveOrganizationSubscription: vi.fn().mockResolvedValue({
-          plan: { slug: 'control', limits: { maxConcurrentRuns: 2 } },
-        }),
-      },
     });
 
     await runtime.startRepositoryReview({
@@ -36,10 +31,10 @@ describe('StandaloneCodeReviewRunRuntime live controls', () => {
       expect.objectContaining({
         workflowDiscipline: 'code_review',
         autoApproveOnPlanning: true,
-        maxConcurrentRuns: 2,
-        schedulingClass: 'paid',
       }),
     );
+    expect(startPlannerRun.mock.calls[0][0]).not.toHaveProperty('maxConcurrentRuns');
+    expect(startPlannerRun.mock.calls[0][0]).not.toHaveProperty('schedulingClass');
   });
 
   it('stops the active turn before marking the product run stopped', async () => {

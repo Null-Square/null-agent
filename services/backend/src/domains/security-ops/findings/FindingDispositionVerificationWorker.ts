@@ -11,13 +11,10 @@ import {
   type FindingDispositionVerificationRow,
 } from '@/db/schema';
 import type { SessionRepository } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
-import type { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
-import { parseExperienceProfile } from '@/domains/platform/subscriptions/experienceProfile';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { RUN_ACTIVE_STATUSES } from '@/domains/security-ops/runs/RunLifecycleHelpers';
 import type { RunService } from '@/domains/security-ops/runs/RunService';
 import type { StartRunService } from '@/domains/security-ops/runs/StartRunService';
-import { schedulingClassForPlan } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 import { roleHasCapability } from '@/shared/auth/capabilities';
 import { normalizeOrgRole } from '@/shared/auth/orgRoles';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
@@ -49,7 +46,6 @@ type WorkerDeps = {
   >;
   agentServices: AgentApiServices;
   sessionRepository: Pick<SessionRepository, 'listIdsByRunId' | 'setBlockedReason'>;
-  accessControl?: Pick<AccessControlService, 'resolveOrganizationSubscription'>;
   workerId?: string;
   now?: () => Date;
   random?: () => number;
@@ -413,21 +409,6 @@ export class FindingDispositionVerificationWorker {
 
     let linkedRunId: string | null = existingRun?.id ?? null;
     try {
-      const subscription = this.deps.accessControl
-        ? await this.deps.accessControl.resolveOrganizationSubscription({
-            organizationId: verification.organizationId,
-            userId: verification.requestedByUserId,
-          })
-        : null;
-      if (subscription && parseExperienceProfile(subscription.plan.experienceProfile) !== 'workbench') {
-        await this.markTerminal(
-          verification,
-          'failed',
-          'product_experience_denied',
-          'Finding verification runs require the Platform workbench experience',
-        );
-        return 'failed';
-      }
       const result = await this.deps.startRunService.startFindingDispositionVerificationRun({
         orgId: verification.organizationId,
         userId: verification.requestedByUserId,
@@ -438,8 +419,6 @@ export class FindingDispositionVerificationWorker {
         snapshot: verification.snapshot,
         launchKey: verification.launchKey,
         reason: verification.reason,
-        maxConcurrentRuns: subscription?.plan.limits?.maxConcurrentRuns ?? undefined,
-        schedulingClass: subscription ? schedulingClassForPlan(subscription.plan.slug) : undefined,
         beforeKickoff: async ({ run, sessionId }) => {
           linkedRunId = run.id;
           const now = this.now();

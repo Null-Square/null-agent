@@ -13,7 +13,7 @@ import {
   reconcileTraceIntegrity,
 } from '../../../../src/domains/agent-brain/infrastructure/telemetry/TraceIntegrity';
 import { SessionTraceRecorder } from '../../../../src/domains/agent-brain/infrastructure/telemetry/SessionTraceRecorder';
-import { InMemoryUsageStore } from '../../../../src/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '../../../../src/domains/platform/usage/infrastructure/usageStores';
 import type { ModelAttemptRecord } from '../../../../src/domains/agent-brain/ports';
 import type {
   AssembledBehaviorScenario,

@@ -131,9 +131,6 @@ export class ConfigService {
           'automation.workspaceBackupEnabled',
         ),
       },
-      accessControl: {
-        enabled: true,  // Hardcoded: always enabled
-      },
       trace: {
         traceInlineLimit: requireSetting(traceSettings.traceInlineLimit, 'trace.traceInlineLimit'),
         stdoutChunkSize: requireSetting(traceSettings.stdoutChunkSize, 'trace.stdoutChunkSize'),
@@ -226,7 +223,6 @@ export class ConfigService {
       runtime: mergeLayer(this.snapshot.runtime, overrides.runtime),
       policy: mergeLayer(this.snapshot.policy ?? {}, overrides.policy),
       automation: mergeLayer(this.snapshot.automation, overrides.automation),
-      accessControl: mergeLayer(this.snapshot.accessControl, overrides.accessControl),
       trace: mergeLayer(this.snapshot.trace, overrides.trace),
       network: mergeLayer(this.snapshot.network, overrides.network),
       workspace: mergeLayer(this.snapshot.workspace, overrides.workspace),
