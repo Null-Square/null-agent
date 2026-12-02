@@ -1,6 +1,6 @@
 {
-  "name": "null-ai",
-  "version": "3.2.0",
+  "name": "null-ai-workspace",
+  "version": "3.2.1",
   "private": true,
   "license": "Apache-2.0",
   "description": "Null AI, the open-source AI pentester: it plans the test, runs real tools in a sealed sandbox, proves what it finds and writes the report.",
@@ -23,6 +23,7 @@
     "open-source"
   ],
   "workspaces": [
+    "packages/cli",
     "packages/contracts",
     "packages/design-tokens",
     "services/backend",
