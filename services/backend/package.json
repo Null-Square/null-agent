@@ -1,6 +1,6 @@
 {
   "name": "backend-service",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "description": "Backend service for Null AI",
   "main": "dist/index.js",
   "scripts": {
