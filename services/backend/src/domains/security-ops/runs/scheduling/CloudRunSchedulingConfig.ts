@@ -99,11 +99,3 @@ export const loadCloudRunSchedulingConfig = (
     },
   };
 };
-
-export const schedulingClassForPlan = (planSlug: string | null | undefined): RunSchedulingClass => {
-  const normalized = planSlug?.trim().toLowerCase();
-  if (normalized === 'internal') return 'internal';
-  if (normalized === 'customize') return 'pro';
-  if (normalized === 'control') return 'paid';
-  return 'free';
-};

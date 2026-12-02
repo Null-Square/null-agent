@@ -1,4 +1,4 @@
-import { ERROR_CODES, type ModelCategory } from '@null-ai/contracts';
+import { ERROR_CODES, MODEL_CATEGORIES, type ModelCategory } from '@null-ai/contracts';
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type {
@@ -184,39 +184,18 @@ export class ModelRuntime {
     modelConfigPort?: ModelConfigPort;
     requestedModelId?: string;
     requestedCategory?: ModelCategory;
-    allowedCategories?: ModelCategory[] | null;
   }): Promise<ModelConfig | null | undefined> {
     const port = input.modelConfigPort;
     if (!port) return undefined;
     if (input.requestedModelId) return port.getModel(input.requestedModelId);
     if (input.requestedCategory) {
-      if (input.allowedCategories?.length && !input.allowedCategories.includes(input.requestedCategory)) {
-        return null;
-      }
       return (await port.listModelsForCategory(input.requestedCategory)).find(isConfiguredCandidate) ?? null;
     }
 
+    // The default model when it can run, otherwise the first model that can, by effort tier.
     const defaultModel = await port.getDefaultModel();
-    const allowed = input.allowedCategories;
-    if (!allowed) {
-      if (isConfiguredCandidate(defaultModel)) return defaultModel;
-      if (defaultModel?.selectionCategory) {
-        return (await port.listModelsForCategory(defaultModel.selectionCategory))
-          .find(isConfiguredCandidate) ?? null;
-      }
-      return defaultModel;
-    }
-    // An empty allowlist is handled by the subscription gate so it can return
-    // the product entitlement error instead of a misleading model-config error.
-    if (allowed.length === 0) return defaultModel;
-    if (
-      isConfiguredCandidate(defaultModel) &&
-      defaultModel?.selectionCategory &&
-      allowed.includes(defaultModel.selectionCategory)
-    ) {
-      return defaultModel;
-    }
-    for (const category of allowed) {
+    if (isConfiguredCandidate(defaultModel)) return defaultModel;
+    for (const category of MODEL_CATEGORIES) {
       const candidate = (await port.listModelsForCategory(category)).find(isConfiguredCandidate);
       if (candidate) return candidate;
     }

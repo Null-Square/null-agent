@@ -234,7 +234,6 @@ export class SessionStore {
 
   private deriveTraceContext(session: SessionState): Partial<SessionTraceSeed> {
     const securityops = isPlainRecord(session.flags?.securityops) ? session.flags.securityops : undefined;
-    const subscription = isPlainRecord(session.flags?.subscription) ? session.flags.subscription : undefined;
     const taskVars = isPlainRecord(session.task?.vars) ? session.task.vars : undefined;
     const workerTaskId =
       session.coordination?.role === 'worker'
@@ -249,7 +248,6 @@ export class SessionStore {
       agentRole: deriveTraceAgentRole(session),
       context: {
         userId: session.userId,
-        tier: readString(subscription?.planSlug) ?? readString(subscription?.plan_slug),
         model: session.modelName,
         imageId: session.sandboxImage,
       },

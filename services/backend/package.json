@@ -36,7 +36,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:reset": "node ./scripts/reset-db.js",
     "db:seed": "tsx ./scripts/seed.ts",
-    "link": "tsx ./scripts/print-owner-link.ts",
+    "link": "node -e \"const fs=require('fs'),cp=require('child_process');const p='dist/shared/auth/printOwnerLink.js';const useDist=fs.existsSync(p)&&(process.env.NODE_ENV==='production'||!fs.existsSync('scripts/print-owner-link.ts'));const r=useDist?cp.spawnSync(process.execPath,[p],{stdio:'inherit'}):cp.spawnSync('npx',['tsx','./scripts/print-owner-link.ts'],{stdio:'inherit',shell:process.platform==='win32'});process.exit(r.status??1);\"",
     "db:seed:all": "tsx ./scripts/seed.ts --include-optional",
     "db:seed:compliance-evidence": "tsx ./scripts/seed-compliance-evidence.ts",
     "skills:verify": "tsx ./scripts/verify-b1-release.ts",

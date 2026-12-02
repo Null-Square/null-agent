@@ -233,7 +233,7 @@ export type StartPlannerRunParams = {
   plannerPromptProfile?: PromptProfile;
   planningSkillSlugs?: string[];
   autoApproveOnPlanning?: boolean;
-  /** Authoritative commercial limit resolved by AccessControlService. */
+  /** The concurrent-run limit for queued cloud admission. Null AI sets none. */
   maxConcurrentRuns?: number | null;
   /** Durable backlog bound for queued, not-yet-admitted runs. */
   maxQueuedBacklog?: number | null;

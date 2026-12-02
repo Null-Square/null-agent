@@ -16,7 +16,6 @@ import type {
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { resolveSecurityOpsToolContext } from '../securityopsContext';
 import {
-  getAccessControlService,
   getAutomationService,
   getModelConfigPort,
   getOrganizationService,
@@ -178,53 +177,13 @@ const resolveActiveModelCategory = async (
   return modelCategory;
 };
 
-const resolveModelCategoryForGate = async (
-  modelId: string | null | undefined,
-  modelCategory: ModelCategory | null | undefined,
-): Promise<ModelCategory | null> => {
-  if (modelCategory) return modelCategory;
-  if (!modelId) return null;
-
-  const model = await getModelConfigPort().getModel(modelId);
-  if (!model || model.isActive === false) {
-    throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Model not found', {
-      httpStatus: 404,
-    });
-  }
-  return model.selectionCategory ?? null;
-};
-
-const enforceCreateScopeAutomationEntitlements = async (
-  setupContext: SetupContext,
+/** The automation's model, checked to exist and be active. */
+const resolveAutomationModel = async (
   parsed: ParsedAutomationInput,
-): Promise<{ modelId: string | null | undefined; modelCategory: ModelCategory | null | undefined }> => {
-  const automationService = getAutomationService();
-  const accessControl = getAccessControlService();
-  const existingAutomationCount = await automationService.countAutomations(setupContext.organizationId);
-
-  await accessControl.enforceAutomationCreation({
-    userId: setupContext.userId,
-    organizationId: setupContext.organizationId,
-    existingAutomationCount,
-  });
-
-  if (parsed.executionTarget === 'scope_runner') {
-    await accessControl.enforcePrivateRunnerAccess({
-      userId: setupContext.userId,
-      organizationId: setupContext.organizationId,
-    });
-  }
-
-  const modelId = await resolveActiveModelId(parsed.modelId);
-  const modelCategory = await resolveActiveModelCategory(parsed.modelCategory);
-  await accessControl.enforceModelCategoryAccess({
-    userId: setupContext.userId,
-    organizationId: setupContext.organizationId,
-    requestedModelCategory: await resolveModelCategoryForGate(modelId, modelCategory),
-  });
-
-  return { modelId, modelCategory };
-};
+): Promise<{ modelId: string | null | undefined; modelCategory: ModelCategory | null | undefined }> => ({
+  modelId: await resolveActiveModelId(parsed.modelId),
+  modelCategory: await resolveActiveModelCategory(parsed.modelCategory),
+});
 
 const serializeScopeBrief = (scope: ScopeWithSummary) => ({
   id: scope.id,
@@ -616,7 +575,7 @@ export const CreateScopeAutomation: ToolImpl = {
 
         try {
           const parsed = automationSchema.parse(args);
-          const resolvedModel = await enforceCreateScopeAutomationEntitlements(resolvedSetupContext, parsed);
+          const resolvedModel = await resolveAutomationModel(parsed);
           const automation = await getAutomationService().createAutomation(
             resolvedSetupContext.organizationId,
             resolvedSetupContext.userId,

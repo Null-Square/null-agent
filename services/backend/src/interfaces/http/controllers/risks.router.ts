@@ -1,6 +1,5 @@
 import { Router } from 'express';
 
-import type { AccessControlService } from '@/app/services/platform/subscriptions/accessControlAppService';
 import {
   RiskReadModelService,
   type RiskListItem,
@@ -40,13 +39,9 @@ type RiskDetailReader = {
 };
 
 export function createRisksRouter(deps: {
-  accessControl: Pick<
-    AccessControlService,
-    'resolveOrganizationSubscription' | 'enforceCodeReviewAccess'
-  >;
   reader?: RiskReader;
   detailReader?: RiskDetailReader;
-}): Router {
+} = {}): Router {
   const router = Router();
   const reader = deps.reader ?? new RiskReadModelService();
   const detailReader = deps.detailReader ?? new RiskDetailService();
@@ -70,13 +65,7 @@ export function createRisksRouter(deps: {
         });
       }
 
-      const subscription = await deps.accessControl.resolveOrganizationSubscription({
-        userId,
-        organizationId,
-      });
-      const includeExposures =
-        subscription.plan.features?.accessThreatWatch === true
-        && roleHasCapability(req.orgRole, 'threatwatch.read');
+      const includeExposures = roleHasCapability(req.orgRole, 'threatwatch.read');
 
       const result = await reader.read({
         organizationId,
@@ -111,7 +100,6 @@ export function createRisksRouter(deps: {
           message: 'Code occurrence id must be a valid UUID',
         });
       }
-      await deps.accessControl.enforceCodeReviewAccess({ userId, organizationId });
       const detail = await detailReader.readCodeOccurrence({
         organizationId,
         occurrenceId: req.params.id,
@@ -150,17 +138,11 @@ export function createRisksRouter(deps: {
           message: 'Risk id must be a valid UUID',
         });
       }
-      const subscription = await deps.accessControl.resolveOrganizationSubscription({
-        userId,
-        organizationId,
-      });
       const detail = await detailReader.read({
         organizationId,
         riskId: req.params.id,
-        includeCodeSource: subscription.plan.features?.accessCodeReview === true,
-        includeExposureSource:
-          subscription.plan.features?.accessThreatWatch === true
-          && roleHasCapability(req.orgRole, 'threatwatch.read'),
+        includeCodeSource: true,
+        includeExposureSource: roleHasCapability(req.orgRole, 'threatwatch.read'),
       });
       if (!detail) {
         return sendApiError(res, {

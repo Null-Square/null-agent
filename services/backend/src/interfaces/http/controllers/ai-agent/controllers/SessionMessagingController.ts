@@ -21,7 +21,6 @@ import {
   buildStalePhaseSessionResponse,
   writeWorkbenchActionTrace,
 } from '../routes/helpers/workbenchLifecycle';
-import { assertRunObservabilityAccess } from '../routes/helpers/sessionAccess';
 import { scopeVerificationMessage } from '@/domains/security-ops/scopes/scopeVerificationGate';
 import { scopeVerificationGate } from '@/domains/security-ops/scopes/securityOpsScopeVerificationGate';
 import { ErrorFactory, isAppError, getErrorMessage } from '@/shared/errors';
@@ -85,11 +84,6 @@ export class SessionMessagingController extends BaseSessionController {
     const authedReq = req as AuthenticatedRequest;
     ensureSessionExists(session, sessionId);
     ensureSessionAccess(session, authedReq);
-    await assertRunObservabilityAccess({
-      session,
-      req: authedReq,
-      accessControl: this.ctx.accessControl,
-    });
     const policyLock = isRecord(session.flags?.policy_lock) ? session.flags.policy_lock : undefined;
     const lockedProfileKey = typeof policyLock?.profileKey === 'string' ? policyLock.profileKey.trim() : undefined;
 

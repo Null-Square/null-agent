@@ -5,11 +5,6 @@ import { automations, scopeDocuments, setupRecommendationDismissals } from '@/db
 import type { OrganizationRow } from '@/db/schema';
 import type { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import type { ScopeDetail, ScopeService } from '@/domains/security-ops/scopes/ScopeService';
-import type { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
-import {
-  buildPlanEntitlementSnapshot,
-  type PlanEntitlementSnapshot,
-} from '@/domains/platform/subscriptions/entitlementSnapshot';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { sha256Hex } from '@/shared/utils/hash';
 
@@ -82,7 +77,6 @@ export type SetupReadinessState = {
     label: string;
   };
   counts: SetupReadinessCounts;
-  entitlements?: PlanEntitlementSnapshot;
   gates: SetupReadinessGate[];
   recommendations: SetupReadinessAction[];
   nextBestActions: SetupReadinessAction[];
@@ -100,7 +94,6 @@ export type BuildSetupReadinessParams = {
   organization: Pick<OrganizationRow, 'id' | 'name'>;
   scopeDetail: ScopeDetail;
   counts: SetupReadinessCounts;
-  entitlements?: PlanEntitlementSnapshot;
   dismissals?: SetupRecommendationDismissalSnapshot[];
   includeDismissedRecommendations?: boolean;
   generatedAt?: Date;
@@ -136,7 +129,7 @@ const completionLabel = (level: SetupReadinessLevel): string => {
 const action = (item: SetupReadinessAction): SetupReadinessAction => item;
 
 const setupSignatureInput = (
-  params: Pick<BuildSetupReadinessParams, 'scopeDetail' | 'counts' | 'entitlements'>,
+  params: Pick<BuildSetupReadinessParams, 'scopeDetail' | 'counts'>,
 ) => {
   const scope = params.scopeDetail.scope;
   return {
@@ -145,23 +138,12 @@ const setupSignatureInput = (
       status: scope.status,
       complianceFrameworks: [...(scope.complianceFrameworks ?? [])].sort(),
     },
-    entitlements: params.entitlements
-      ? {
-          plan: params.entitlements.plan.slug,
-          features: Object.fromEntries(
-            Object.entries(params.entitlements.features)
-              .sort(([left], [right]) => left.localeCompare(right))
-              .map(([key, feature]) => [key, feature.available]),
-          ),
-          limits: params.entitlements.limits,
-        }
-      : null,
   };
 };
 
 const buildRecommendationSignature = (
   item: SetupReadinessAction,
-  params: Pick<BuildSetupReadinessParams, 'scopeDetail' | 'counts' | 'entitlements'>,
+  params: Pick<BuildSetupReadinessParams, 'scopeDetail' | 'counts'>,
 ): string =>
   sha256Hex(JSON.stringify({
     actionId: item.id,
@@ -203,10 +185,6 @@ const enrichRecommendations = (
 export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupReadinessState => {
   const { organization, scopeDetail, counts } = params;
   const scope = scopeDetail.scope;
-  const entitlements = params.entitlements;
-  const automationsAvailable = entitlements?.features.automations.available !== false;
-  const repositoriesAvailable = entitlements?.features.githubIntegrations.available !== false;
-  const complianceAvailable = entitlements?.features.compliance.available !== false;
   const hasTarget = counts.targetCount > 0;
   const hasVerifiedTarget = counts.verifiedTargetCount > 0;
   const hasRepoContext = counts.connectedRepoCount > 0;
@@ -239,8 +217,6 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
       required: false,
       description: hasRepoContext
         ? 'Repository context is linked for whitebox analysis.'
-        : !repositoriesAvailable
-          ? entitlements?.features.githubIntegrations.reason ?? 'Repository context is not available on the current plan.'
         : 'Point the scope at a code folder or a public git URL when code-aware analysis is useful.',
     },
     {
@@ -250,8 +226,6 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
       required: false,
       description: hasAutomation
         ? 'At least one automation is active for this scope.'
-        : !automationsAvailable
-          ? entitlements?.features.automations.reason ?? 'Automations are not available on the current plan.'
         : 'Create a scheduled or event-based workflow after the scope is verified.',
     },
     {
@@ -261,8 +235,6 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
       required: false,
       description: hasCompliance
         ? 'Compliance frameworks are attached to the scope.'
-        : !complianceAvailable
-          ? entitlements?.features.compliance.reason ?? 'Compliance is not available on the current plan.'
         : 'Attach frameworks when readiness reporting should map to controls.',
     },
   ];
@@ -300,7 +272,7 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
       prompt: 'Explain the fastest safe way to verify the current scope target before testing begins.',
     }));
   }
-  if (!hasAutomation && automationsAvailable) {
+  if (!hasAutomation) {
     rawNextBestActions.push(action({
       id: 'create_automation',
       title: 'Schedule automated checks',
@@ -352,7 +324,6 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
       label: completionLabel(level),
     },
     counts,
-    ...(entitlements ? { entitlements } : {}),
     gates,
     recommendations: visibleActions.slice(0, 5),
     nextBestActions: visibleActions.slice(0, 5),
@@ -366,18 +337,16 @@ export class SetupReadinessService {
     private readonly db: DatabaseClient,
     private readonly orgService: OrganizationService,
     private readonly scopeService: ScopeService,
-    private readonly accessControl?: Pick<AccessControlService, 'resolveOrganizationSubscription'>,
   ) {}
 
   async buildForUser(params: BuildForUserParams): Promise<SetupReadinessState> {
-    const { organization, scopeDetail, counts, entitlements } = await this.loadBaseInputs(params);
+    const { organization, scopeDetail, counts } = await this.loadBaseInputs(params);
     const dismissals = await this.listDismissals(params.userId, organization.id, params.scopeId);
 
     return buildSetupReadiness({
       organization,
       scopeDetail,
       counts,
-      ...(entitlements ? { entitlements } : {}),
       dismissals,
     });
   }
@@ -386,12 +355,11 @@ export class SetupReadinessService {
     recommendation: SetupReadinessAction;
     state: SetupReadinessState;
   }> {
-    const { organization, scopeDetail, counts, entitlements } = await this.loadBaseInputs(params);
+    const { organization, scopeDetail, counts } = await this.loadBaseInputs(params);
     const rawState = buildSetupReadiness({
       organization,
       scopeDetail,
       counts,
-      ...(entitlements ? { entitlements } : {}),
       includeDismissedRecommendations: true,
     });
     const recommendation = rawState.recommendations.find((item) =>
@@ -451,7 +419,6 @@ export class SetupReadinessService {
       organization,
       scopeDetail,
       counts,
-      ...(entitlements ? { entitlements } : {}),
       dismissals,
     });
 
@@ -469,7 +436,6 @@ export class SetupReadinessService {
     organization: Pick<OrganizationRow, 'id' | 'name'>;
     scopeDetail: ScopeDetail;
     counts: SetupReadinessCounts;
-    entitlements?: PlanEntitlementSnapshot;
   }> {
     const organization = await this.orgService.getForUser(params.userId);
 
@@ -483,19 +449,12 @@ export class SetupReadinessService {
       });
     }
 
-    const [counts, subscription] = await Promise.all([
-      this.getCounts(organization.id, scopeDetail),
-      this.accessControl?.resolveOrganizationSubscription({
-        userId: params.userId,
-        organizationId: organization.id,
-      }),
-    ]);
+    const counts = await this.getCounts(organization.id, scopeDetail);
 
     return {
       organization,
       scopeDetail,
       counts,
-      ...(subscription ? { entitlements: buildPlanEntitlementSnapshot(subscription) } : {}),
     };
   }
 

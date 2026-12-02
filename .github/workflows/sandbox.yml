@@ -1,0 +1,35 @@
+name: Sandbox Image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/sandbox/**"
+      - "services/shell-server/**"
+      - ".github/workflows/sandbox.yml"
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - "services/sandbox/**"
+      - "services/shell-server/**"
+      - ".github/workflows/sandbox.yml"
+
+concurrency:
+  group: sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Build & Smoke-Test Sandbox Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and verify null-ai-sandbox:local
+        run: bash services/sandbox/test/verify-local.sh

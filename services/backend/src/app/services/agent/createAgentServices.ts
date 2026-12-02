@@ -2,7 +2,6 @@ import { CheckpointManager } from '@/domains/agent-brain/application/core/Checkp
 import { OrchestratorAdapter } from '@/domains/agent-brain/application/orchestration/OrchestratorAdapter';
 import { AgentEngine } from '@/domains/agent-brain/application/orchestration/AgentEngine';
 import { ToolsRegistry } from '@/domains/agent-brain/adapters/tools/ToolsRegistry';
-import { createToolEntitlementGuard } from '@/domains/agent-brain/adapters/tools/ToolEntitlementGuard';
 import {
   ContextGatewayAdapter,
   ToolsRegistryAdapter,
@@ -16,11 +15,11 @@ import { type SandboxAdapter } from '@/domains/agent-brain/adapters/sandbox';
 import type { SessionTraceRecorder } from '@/domains/agent-brain/infrastructure/telemetry';
 import type { AgentApiServices } from './types';
 import type { ResolvedConfig } from '@/config/configTypes';
-import { UsageTracker } from '@/domains/platform/subscriptions/infrastructure/usageTracker';
+import { UsageTracker } from '@/domains/platform/usage/infrastructure/usageTracker';
 import { ArtifactService } from '@/domains/agent-brain/infrastructure/artifacts/ArtifactService';
 import { ArtifactRepository, SessionRepository } from '@/domains/agent-brain/adapters/persistence';
 import type { SandboxProfileRegistryPort, ArtifactServicePort } from '@/domains/agent-brain/ports';
-import type { UsageStore } from '@/domains/platform/subscriptions/usageStore';
+import type { UsageStore } from '@/domains/platform/usage/usageStore';
 import type { AgentBrainPorts } from '@/domains/agent-brain/application/core/AgentBrainPorts';
 import { type PolicyResolver } from '@/domains/agent-brain/domain/policy';
 import { type PolicyEngine } from '@/domains/agent-brain/application/services/PolicyEngine';
@@ -33,8 +32,6 @@ import { WorkerDelegationService } from '@/domains/agent-brain/application/servi
 // SIMPLIFIED Dec 2025: Removed ApprovalRequestsAdapter - using session.pendingApproval
 import { ProviderFactoryAdapter } from '@/domains/agent-brain/adapters/providers/ProviderFactoryAdapter';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
-import { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
-import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { db } from '@/db/client';
 import { CapacityLeaseService } from '@/domains/security-ops/runs/scheduling/CapacityLeaseService';
 import { loadCloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
@@ -99,11 +96,6 @@ export const createAgentServices = ({
     providedToolsRegistry ??
     (() => {
       const toolLifecycleHooks = new ToolLifecycleHookRegistry();
-      toolLifecycleHooks.register(createToolEntitlementGuard({
-        accessControl: new AccessControlService(),
-        automationService: new AutomationService({ db }),
-        modelConfigPort: createModelConfigPort(),
-      }));
 
       return new ToolsRegistry(
         streamBroker,

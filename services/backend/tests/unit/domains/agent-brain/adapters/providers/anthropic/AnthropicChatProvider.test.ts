@@ -27,9 +27,6 @@ const makeConfig = (): ResolvedConfig => ({
     maxGuardRetries: 3,
     requireReport: true,
   },
-  accessControl: {
-    enabled: true,
-  },
   trace: {
     traceInlineLimit: 1,
     stdoutChunkSize: 1,

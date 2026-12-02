@@ -77,7 +77,7 @@ class BrainPolicyRuntimeService {
   }
 
   async resolvePolicy(
-    args: { profile?: string | null; planSlug?: string | null } = {},
+    args: { profile?: string | null } = {},
   ): Promise<ResolvedBrainPolicy | null> {
     const { profile } = args;
     const resolver = this.getResolver();

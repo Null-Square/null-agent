@@ -63,8 +63,7 @@ import { RunSkillContextService } from '@/domains/security-ops/runs/RunSkillCont
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
 import { FailedEventService } from '@/domains/security-ops/resilience/FailedEventService';
 import { createAgentRepositories } from '@/app/services/agent/agentRepositories';
-import { createSubscriptionPort, createModelConfigPort } from '@/app/adapters/portFactories';
-import { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
+import { createModelConfigPort } from '@/app/adapters/portFactories';
 import { db } from '@/db/client';
 import { withPostgresAdvisoryLock } from '@/db/postgresAdvisoryLock';
 import { runs } from '@/db/schema';
@@ -566,19 +565,15 @@ export const createAppContext = async (
           skillContextService: securityOpsRunSkillContextService,
         },
       );
-      const securityOpsAccessControl = new AccessControlService();
-      const securityOpsSubscriptionPort = createSubscriptionPort(securityOpsAccessControl);
       const securityOpsModelConfigPort = createModelConfigPort();
       const securityOpsSessionService = new SessionService(
         agentServices.sessionStore,
         agentServices.sandboxProfileRegistry,
         agentServices.ports,
         agentServices.agentEngine,
-        securityOpsSubscriptionPort,
         agentServices.policyResolver,
         securityOpsModelConfigPort,
         agentServices.traceRecorder,
-        securityOpsSessionRepository,
         agentServices.policyFacade,
       );
       const failedEventService = new FailedEventService(db);
@@ -639,7 +634,6 @@ export const createAppContext = async (
         runService: securityOpsRunService,
         agentServices,
         sessionRepository: securityOpsSessionRepository,
-        accessControl: securityOpsAccessControl,
       });
       findingDispositionWorkerHealth = findingDispositionWorker.health;
       let findingDispositionTickInFlight = false;
@@ -709,8 +703,6 @@ export const createAppContext = async (
         runExecutor: createAutomationRunExecutor({
           startRunService,
           scopeService: securityOpsScopeService,
-          runService: securityOpsRunService,
-          accessControl: securityOpsAccessControl,
           allowExecution: true,
         }),
       });

@@ -10,7 +10,6 @@ import type { AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SessionSummaryService } from '@/domains/agent-brain/application/services/SessionSummaryService';
 import {
-  assertRunObservabilityAccess,
   ensureSessionAccess,
   ensureSessionExists,
 } from './helpers/sessionAccess';
@@ -29,9 +28,9 @@ import {
 } from '../controllers';
 import { logger as appLogger } from '@/shared/logger';
 import { z } from 'zod';
-import { createSubscriptionPort, createModelConfigPort } from '@/app/adapters/portFactories';
+import { createModelConfigPort } from '@/app/adapters/portFactories';
 import { ErrorFactory, toAppError, sendApiError, ERROR_CODES } from '@/shared/errors';
-import type { SubscriptionPort, ModelConfigPort } from '@/domains/agent-brain/ports';
+import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
 import { db } from '@/db/client';
 import { runs, scopes as scopesTable, organizations } from '@/db/schema';
@@ -143,8 +142,6 @@ export type SessionsRouterDeps = AgentApiServices & {
   artifactRepository?: AgentRepositories['artifactRepository'];
   policyRepository?: AgentRepositories['policyRepository'];
   scopeAwareChatContextService?: ScopeAwareChatContextService;
-  accessControl?: PlatformKernel['accessControl'];
-  subscriptionPort?: SubscriptionPort;
   modelConfigPort?: ModelConfigPort;
   kernel?: PlatformKernel;
 };
@@ -155,25 +152,20 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
   const organizationService = new OrganizationService(db);
   const repositories = services.repositories ?? createAgentRepositories();
   const sessionRepository = services.sessionRepository ?? repositories.sessionRepository;
-  const accessControl = services.accessControl ?? kernel.accessControl;
-  const subscriptionPort = services.subscriptionPort ?? createSubscriptionPort(accessControl);
   const modelConfigPort = services.modelConfigPort ?? createModelConfigPort();
   const scopeAwareChatContextService = services.scopeAwareChatContextService ?? new ScopeAwareChatContextService(
     db,
     organizationService,
     new ScopeService(db),
-    accessControl,
   );
   const sessionService = new SessionService(
     services.sessionStore,
     services.sandboxProfileRegistry,
     services.ports,
     services.agentEngine,
-    subscriptionPort,
     services.policyResolver,
     modelConfigPort,
     services.traceRecorder,
-    services.sessionRepository ?? sessionRepository,
     services.policyFacade,
   );
   const sessionSummaryService = new SessionSummaryService(services.artifactService);
@@ -206,7 +198,6 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
     sessionService,
     sessionSummaryService,
     scopeAwareChatContextService,
-    accessControl,
     responseBuilder,
     artifactStorageRoot,
     s3Artifacts,
@@ -573,11 +564,6 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       const { session } = await resolveSessionOwner(sessionId, authedReq);
       ensureSessionExists(session, sessionId);
       ensureSessionAccess(session, authedReq);
-      await assertRunObservabilityAccess({
-        session,
-        req: authedReq,
-        accessControl,
-      });
 
       // Check durable blocked reason first, then fall back to in-memory state for
       // races where the turn was stopped locally before persistence completed.
@@ -689,11 +675,6 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       const { session } = await resolveSessionOwner(sessionId, authedReq);
       ensureSessionExists(session, sessionId);
       ensureSessionAccess(session, authedReq);
-      await assertRunObservabilityAccess({
-        session,
-        req: authedReq,
-        accessControl,
-      });
 
       const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
       const reason = rawReason || 'Stopped by operator.';

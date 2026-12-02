@@ -10,15 +10,10 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { confirmedAssetClause } from '@/domains/security-ops/assets/assetConfirmation';
 import { AppError, ERROR_CODES } from '@/shared/errors';
-import type { AccessControlService } from '@/domains/platform/subscriptions/accessControlService';
-import {
-  buildPlanEntitlementSnapshot,
-  type PlanEntitlementSnapshot,
-} from '@/domains/platform/subscriptions/entitlementSnapshot';
 
 export const SCOPE_AWARE_CHAT_CONTEXT_START_MARKER = '=== NULLSQUARE SCOPE-AWARE CHAT CONTEXT ===';
 export const SCOPE_AWARE_CHAT_CONTEXT_END_MARKER = '=== END NULLSQUARE SCOPE-AWARE CHAT CONTEXT ===';
-export const SCOPE_AWARE_CHAT_CONTEXT_SCHEMA = 'nullsquare.scope-aware-chat.v5';
+export const SCOPE_AWARE_CHAT_CONTEXT_SCHEMA = 'nullsquare.scope-aware-chat.v6';
 export const SCOPE_AWARE_CHAT_CONTEXT_SECTIONS = [
   'organization',
   'scope',
@@ -26,7 +21,6 @@ export const SCOPE_AWARE_CHAT_CONTEXT_SECTIONS = [
   'targets',
   'operator_notes',
   'priority_assets',
-  'entitlements',
 ] as const;
 
 export type ScopeAwareChatContextSection = (typeof SCOPE_AWARE_CHAT_CONTEXT_SECTIONS)[number];
@@ -52,7 +46,6 @@ export type ScopeAwareChatContextEnvelope = {
   };
   targets: Array<{ type: string; value: string; verified: boolean }>;
   priorityAssets: Array<{ assetId: string; value: string; label: string; reasons: string[] }>;
-  entitlements?: PlanEntitlementSnapshot;
 };
 
 export type ScopeAwareChatContextMetadata = {
@@ -97,7 +90,6 @@ const toEnvelope = async (
   orgContext: OrgContext,
   scopeDetail: ScopeDetail,
   scopeContext: ScopeContext,
-  entitlements?: PlanEntitlementSnapshot,
 ): Promise<ScopeAwareChatContextEnvelope> => {
   const assetRows = await db
     .select({
@@ -152,7 +144,6 @@ const toEnvelope = async (
     },
     targets: scopeContext.targets,
     priorityAssets,
-    ...(entitlements ? { entitlements } : {}),
   };
 };
 
@@ -168,7 +159,6 @@ export class ScopeAwareChatContextService {
     private readonly db: DatabaseClient,
     private readonly orgService: OrganizationService,
     private readonly scopeService: ScopeService,
-    private readonly accessControl?: Pick<AccessControlService, 'resolveOrganizationSubscription'>,
   ) {}
 
   async buildForUser(params: BuildScopeAwareChatContextParams): Promise<BuildScopeAwareChatContextResult> {
@@ -184,13 +174,9 @@ export class ScopeAwareChatContextService {
       });
     }
 
-    const [orgContext, scopeContext, subscription] = await Promise.all([
+    const [orgContext, scopeContext] = await Promise.all([
       this.orgService.getOrgContext(organization.id),
       this.scopeService.getScopeContext(scopeDetail.scope.id),
-      this.accessControl?.resolveOrganizationSubscription({
-        userId: params.userId,
-        organizationId: organization.id,
-      }),
     ]);
 
     const envelope = await toEnvelope(
@@ -199,7 +185,6 @@ export class ScopeAwareChatContextService {
       orgContext,
       scopeDetail,
       scopeContext,
-      subscription ? buildPlanEntitlementSnapshot(subscription) : undefined,
     );
     const metadata = toMetadata(organization.id, scopeDetail.scope.id);
     const renderedContext = mergeOperatorNotes(renderScopeAwareContext(envelope), params.userExtraContext);

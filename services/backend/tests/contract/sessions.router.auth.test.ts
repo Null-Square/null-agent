@@ -13,10 +13,6 @@ const mocks = vi.hoisted(() => ({
   setBlockedReasonMock: vi.fn(() => Promise.resolve(undefined)),
   updateTitleMock: vi.fn(() => Promise.resolve(true)),
   clearBlockedReasonMock: vi.fn(() => Promise.resolve(undefined)),
-  resolveSubscriptionMock: vi.fn((_userId?: string) => Promise.resolve({
-    plan: { features: {}, limits: {} },
-    creditsCurrent: 10,
-  })),
 }));
 
 // Use class-based mocks for proper ESM compatibility
@@ -43,15 +39,6 @@ vi.mock('@/domains/agent-brain/application/services/SessionService', () => ({
 vi.mock('@/domains/agent-brain/application/services/SessionSummaryService', () => ({
   SessionSummaryService: class MockSessionSummaryService {
     generateSummary = vi.fn(() => Promise.resolve('summary'));
-  },
-}));
-
-vi.mock('@/domains/platform/subscriptions/subscriptionService', () => ({
-  __esModule: true,
-  default: {
-    resolveSubscription: (userId: string) => mocks.resolveSubscriptionMock(userId),
-    listPlans: vi.fn(async () => []),
-    setSubscription: vi.fn(),
   },
 }));
 

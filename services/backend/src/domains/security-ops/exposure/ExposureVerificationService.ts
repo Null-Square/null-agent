@@ -44,28 +44,16 @@ export type SubmitVerificationParams = {
 /**
  * Verification: turning "your version looks affected" into "we tested it".
  *
- * Two things in here are load-bearing and neither is provided by the run
- * launcher:
- *
- *  1. **Admission is enforced here.** `StartRunService` contains no access
- *     control — the runs router applies it before calling. A new entry point
- *     inherits nothing, so entitlement, credits and concurrency are applied
- *     explicitly below. Forgetting would let anyone spend an organization's
- *     credits through this route.
- *  2. **A finished run means nothing by itself.** The outcome is a typed
- *     submission bound to the match, and a run that dies without one is
- *     resolved to `inconclusive` by the recovery pass rather than leaving the
- *     match stuck in `verifying` forever.
+ * One thing in here is load-bearing and not provided by the run launcher:
+ * **a finished run means nothing by itself.** The outcome is a typed submission
+ * bound to the match, and a run that dies without one is resolved to
+ * `inconclusive` by the recovery pass rather than leaving the match stuck in
+ * `verifying` forever.
  */
 export class ExposureVerificationService {
   constructor(
     private readonly db: DatabaseClient,
     private readonly deps: {
-      /** Applies entitlement, credit and concurrency gates. Must not be skipped. */
-      enforceVerificationAdmission: (params: {
-        organizationId: string;
-        userId: string;
-      }) => Promise<void>;
       startVerificationRun: (params: {
         organizationId: string;
         userId: string;
@@ -147,12 +135,6 @@ export class ExposureVerificationService {
       );
     }
 
-    // Explicitly, because nothing upstream does it for this entry point.
-    await startDeps.enforceVerificationAdmission({
-      organizationId: params.organizationId,
-      userId: params.userId,
-    });
-
     const goal = ExposureVerificationService.buildGoal({
       advisoryId: context.advisoryCanonicalId,
       assetValue: context.assetValue,
@@ -160,11 +142,11 @@ export class ExposureVerificationService {
       observedVersion: context.resolvedVersion,
     });
 
-    // Claim the match *before* starting a paid run.
+    // Claim the match *before* starting a run.
     //
     // The read, the run creation and the state write are three steps, so two
     // concurrent requests could previously both pass the state check and both
-    // spend credits. This conditional update is the claim: only one request can
+    // start a run. This conditional update is the claim: only one request can
     // move the match out of an open state, and only the winner starts a run.
     const now = this.now();
     const [claimed] = await this.db

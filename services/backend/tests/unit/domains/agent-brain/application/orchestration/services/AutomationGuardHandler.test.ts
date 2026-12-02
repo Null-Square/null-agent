@@ -11,7 +11,7 @@ import {
   registerHostedRunPersistencePort,
 } from '@/domains/security-ops/runs/HostedRunPersistencePort';
 import { createResearchLabRuntimeHostCapabilities } from '@/domains/agent-brain/domain/runtime/RuntimeHostCapabilities';
-import { InMemoryUsageStore } from '@/domains/platform/subscriptions/infrastructure/usageStores';
+import { InMemoryUsageStore } from '@/domains/platform/usage/infrastructure/usageStores';
 
 const buildGuardResult = (overrides: Partial<GuardHandlingResult> = {}): GuardHandlingResult => ({
   suppressDone: false,

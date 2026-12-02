@@ -1284,72 +1284,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/profile/subscription": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get subscription info
-         * @description Returns the plan this computer runs on: the local plan, every feature and no limits.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Subscription info */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            subscription: {
-                                plan: {
-                                    id?: string;
-                                    slug: string;
-                                    name: string;
-                                    /** @enum {string} */
-                                    experienceProfile: "inactive" | "results" | "workbench";
-                                    features?: {
-                                        accessAutomations?: boolean;
-                                        accessPrivateRunners?: boolean;
-                                        accessGitHubIntegrations?: boolean;
-                                        accessCompliance?: boolean;
-                                        accessCodeReview?: boolean;
-                                        accessRunObservability?: boolean;
-                                        accessThreatWatch?: boolean;
-                                        accessPublicTrustBadge?: boolean;
-                                    };
-                                    limits?: {
-                                        maxConcurrentRuns?: number | null;
-                                        maxActiveScopes?: number | null;
-                                        maxAutomations?: number | null;
-                                        maxOrganizationUsers?: number | null;
-                                        allowedModelCategories?: ("low" | "medium" | "high" | "extra_high")[] | null;
-                                    };
-                                };
-                            };
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/ai-agent/sessions/{sessionId}/stream": {
         parameters: {
             query?: never;
@@ -2511,7 +2445,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Code Review entitlement or repository access denied */
+                /** @description Repository access denied */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4830,82 +4764,6 @@ export interface components {
             contextRemaining?: number | null;
             cost?: number;
             model?: string;
-        };
-        TierFeatures: {
-            accessAutomations?: boolean;
-            accessPrivateRunners?: boolean;
-            accessGitHubIntegrations?: boolean;
-            accessCompliance?: boolean;
-            accessCodeReview?: boolean;
-            accessThreatWatch?: boolean;
-            accessRunObservability?: boolean;
-            accessPublicTrustBadge?: boolean;
-        };
-        TierLimits: {
-            maxConcurrentRuns?: number | null;
-            maxActiveScopes?: number | null;
-            maxAutomations?: number | null;
-            maxOrganizationUsers?: number | null;
-            allowedModelCategories?: ("low" | "medium" | "high" | "extra_high")[] | null;
-        };
-        SubscriptionPlan: {
-            id: string;
-            name: string;
-            slug: string;
-            /**
-             * @default workbench
-             * @enum {string}
-             */
-            experienceProfile: "inactive" | "results" | "workbench";
-            features?: {
-                accessAutomations?: boolean;
-                accessPrivateRunners?: boolean;
-                accessGitHubIntegrations?: boolean;
-                accessCompliance?: boolean;
-                accessCodeReview?: boolean;
-                accessThreatWatch?: boolean;
-                accessRunObservability?: boolean;
-                accessPublicTrustBadge?: boolean;
-            };
-            limits?: {
-                maxConcurrentRuns?: number | null;
-                maxActiveScopes?: number | null;
-                maxAutomations?: number | null;
-                maxOrganizationUsers?: number | null;
-                allowedModelCategories?: ("low" | "medium" | "high" | "extra_high")[] | null;
-            };
-        };
-        SubscriptionRecord: {
-            userId?: string;
-            /** Format: uuid */
-            organizationId?: string;
-            plan: {
-                id: string;
-                name: string;
-                slug: string;
-                /**
-                 * @default workbench
-                 * @enum {string}
-                 */
-                experienceProfile: "inactive" | "results" | "workbench";
-                features?: {
-                    accessAutomations?: boolean;
-                    accessPrivateRunners?: boolean;
-                    accessGitHubIntegrations?: boolean;
-                    accessCompliance?: boolean;
-                    accessCodeReview?: boolean;
-                    accessThreatWatch?: boolean;
-                    accessRunObservability?: boolean;
-                    accessPublicTrustBadge?: boolean;
-                };
-                limits?: {
-                    maxConcurrentRuns?: number | null;
-                    maxActiveScopes?: number | null;
-                    maxAutomations?: number | null;
-                    maxOrganizationUsers?: number | null;
-                    allowedModelCategories?: ("low" | "medium" | "high" | "extra_high")[] | null;
-                };
-            };
         };
         SandboxImage: {
             /** Format: uuid */

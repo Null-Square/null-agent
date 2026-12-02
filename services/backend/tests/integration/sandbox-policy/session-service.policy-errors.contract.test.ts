@@ -30,11 +30,6 @@ const buildService = (sandboxSelection: any, policyFacade: any = undefined) => {
     prepareTask: vi.fn(),
     initializeSession: vi.fn(),
   } as any;
-  const subscriptionPort = {
-    enforceSessionCreation: vi.fn(),
-    resolveSubscription: vi.fn(),
-    debitCredits: vi.fn(),
-  } as any;
   const modelConfigPort = {
     getDefaultModel: vi.fn(async () => ({ modelName: 'test-model', provider: 'OPENAI', apiKey: 'test-api-key' })),
     getByModelName: vi.fn(),
@@ -47,10 +42,8 @@ const buildService = (sandboxSelection: any, policyFacade: any = undefined) => {
     sandboxProfileRegistry,
     ports,
     agentEngine,
-    subscriptionPort,
     policyResolver,
     modelConfigPort,
-    undefined,
     undefined,
     policyFacade,
     sandboxSelection as any,

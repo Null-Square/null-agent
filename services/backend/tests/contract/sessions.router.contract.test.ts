@@ -128,7 +128,6 @@ vi.mock('@/domains/agent-brain/adapters/persistence', () => ({
 }));
 
 type ServicesOverrides = Partial<AgentApiServices> & {
-  accessControl?: any;
   traceRecorder?: any;
   scopeAwareChatContextService?: any;
   kernel?: any;
@@ -224,17 +223,8 @@ const buildServices = (session?: any, overrides: ServicesOverrides = {}) => {
     runService: {
       onSessionStatusChange: vi.fn().mockResolvedValue(undefined),
     } as any,
-    accessControl: {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      enforceRunObservabilityAccess: vi.fn().mockResolvedValue(undefined),
-      resolveSubscription: vi.fn().mockResolvedValue({
-        plan: { features: {}, limits: {} },
-        creditsCurrent: 0,
-      }),
-    } as any,
     ...overrides,
-  } as unknown as AgentApiServices & { accessControl?: any; traceRecorder?: any; runService?: any };
+  } as unknown as AgentApiServices & { traceRecorder?: any; runService?: any };
 
   return { services, sessionStore, ports };
 };
@@ -258,7 +248,7 @@ const buildApp = (
   });
   app.use(sessionsRouter(services as any, opts?.sessionsRouterOptions));
   if (opts?.stream) {
-    app.use(streamRouter(services as any, { accessControl: (services as any).accessControl }));
+    app.use(streamRouter(services as any));
   }
   if (opts?.approvals) {
     app.use(approvalsRouter(services as any));
@@ -306,11 +296,6 @@ describe('sessions.router contract', () => {
   });
 
   it('returns available model categories from GET /models', async () => {
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      resolveSubscription: vi.fn(),
-    };
     const listAvailableCategories = vi.fn().mockResolvedValue([
       {
         id: 'medium',
@@ -331,10 +316,8 @@ describe('sessions.router contract', () => {
     ]);
 
     const { services } = buildServices(undefined, {
-      accessControl,
       kernel: {
         models: { listAvailableCategories },
-        accessControl,
       },
     });
     const app = buildApp(services as any, 'user-1');
@@ -360,7 +343,6 @@ describe('sessions.router contract', () => {
         availableCount: 1,
       },
     ]);
-    expect(accessControl.resolveSubscription).not.toHaveBeenCalled();
     expect(listAvailableCategories).toHaveBeenCalledTimes(1);
   });
 
@@ -835,15 +817,7 @@ describe('sessions.router contract', () => {
       flags: {},
       artifacts: [],
     };
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      resolveSubscription: vi.fn().mockResolvedValue({
-        plan: { features: {}, limits: {} },
-        creditsCurrent: 0,
-      }),
-    };
-    const { services, sessionStore } = buildServices(session, { accessControl } as any);
+    const { services, sessionStore } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
     const res = await request(app).post('/sessions/s-allow-msg/message').send({ text: 'ping' });
@@ -1023,27 +997,12 @@ describe('sessions.router contract', () => {
       flags: {},
       artifacts: [],
     };
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn(() => {
-        throw new HttpError({
-          code: ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED,
-          message: 'Credits exhausted',
-          status: 402,
-        });
-      }),
-      resolveSubscription: vi.fn().mockResolvedValue({
-        plan: { features: {}, limits: {} },
-        creditsCurrent: 0,
-      }),
-    };
-    const { services, sessionStore } = buildServices(session, { accessControl } as any);
+    const { services, sessionStore } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
     const res = await request(app).post('/sessions/s-msg/message').send({ text: 'hello' });
 
     expect(res.status).toBe(202);
-    expect(accessControl.enforceMessage).not.toHaveBeenCalled();
     expect(sessionStore.recordInputAndStartRequestedAsync).toHaveBeenCalledWith(
       's-msg',
       expect.objectContaining({ content: 'hello', role: 'user' }),
@@ -1095,170 +1054,6 @@ describe('sessions.router contract', () => {
 
     expect(ports.events.subscribe).toHaveBeenCalledWith('s1', expect.any(Function));
   }, 1500);
-
-  it('redacts run observability fields from session details when the plan lacks access', async () => {
-    const session = {
-      id: 's-run',
-      userId: 'user-1',
-      mode: 'automated',
-      createdAt: Date.now(),
-      lastActive: Date.now(),
-      turn: 3,
-      flags: {
-        securityops: {
-          runId: 'run-1',
-          organizationId: 'org-1',
-        },
-      },
-      messages: [
-        {
-          id: 'm1',
-          role: 'assistant',
-          content: 'terminal transcript',
-          timestamp: Date.now(),
-        },
-      ],
-      plan: [{ id: 'step-1', title: 'Run step', status: 'running' }],
-      liveToolStreams: { shell: { command: 'npm test' } },
-      timeline: [{ id: 't1', label: 'Shell command' }],
-      workerTasks: [{ taskId: 'worker-1' }],
-      artifacts: [],
-    };
-    persistenceMocks.findById.mockResolvedValue({
-      id: 's-run',
-      userId: 'user-1',
-      mode: 'automated',
-      metadata: {
-        flags: {
-          securityops: {
-            runId: 'run-1',
-            organizationId: 'org-1',
-          },
-        },
-      },
-      createdAt: new Date(),
-      lastActiveAt: new Date(),
-      plan: [{ id: 'step-1', title: 'Run step', status: 'running' }],
-      completed: false,
-    });
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      enforceRunObservabilityAccess: vi.fn().mockRejectedValue(
-        new AppError(
-          ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE,
-          'Run terminal and activity details are not available on your plan',
-          {
-            httpStatus: 403,
-            context: { feature: 'accessRunObservability' },
-          },
-        ),
-      ),
-    };
-    const { services } = buildServices(session, { accessControl } as any);
-    const app = buildApp(services, 'user-1');
-
-    const res = await request(app).get('/sessions/s-run');
-
-    expect(res.status).toBe(200);
-    expect(res.body.session.messages).toEqual([]);
-    expect(res.body.session.plan).toEqual([]);
-    expect(res.body.session.liveToolStreams).toEqual({});
-    expect(res.body.session.timeline).toEqual([]);
-    expect(res.body.session.workerTasks).toEqual([]);
-    expect(accessControl.enforceRunObservabilityAccess).toHaveBeenCalledWith({
-      userId: 'user-1',
-      organizationId: 'org-1',
-    });
-  });
-
-  it('blocks direct run session messages when the plan lacks run observability', async () => {
-    const session = {
-      id: 's-run',
-      userId: 'user-1',
-      mode: 'automated',
-      flags: {
-        securityops: {
-          runId: 'run-1',
-          organizationId: 'org-1',
-        },
-      },
-      messages: [],
-      plan: [],
-      artifacts: [],
-    };
-    persistenceMocks.findById.mockResolvedValue({
-      id: 's-run',
-      userId: 'user-1',
-      metadata: {
-        flags: {
-          securityops: {
-            runId: 'run-1',
-            organizationId: 'org-1',
-          },
-        },
-      },
-    });
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      enforceRunObservabilityAccess: vi.fn().mockRejectedValue(
-        new AppError(
-          ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE,
-          'Run terminal and activity details are not available on your plan',
-          {
-            httpStatus: 403,
-            context: { feature: 'accessRunObservability' },
-          },
-        ),
-      ),
-    };
-    const { services } = buildServices(session, { accessControl } as any);
-    const app = buildApp(services, 'user-1');
-
-    const res = await request(app).get('/sessions/s-run/messages');
-
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE);
-    expect(persistenceMocks.listBySessionPaged).not.toHaveBeenCalled();
-  });
-
-  it('blocks run session streams when the plan lacks run observability', async () => {
-    const session = {
-      id: 's-run',
-      userId: 'user-1',
-      mode: 'automated',
-      flags: {
-        securityops: {
-          runId: 'run-1',
-          organizationId: 'org-1',
-        },
-      },
-      pendingApproval: undefined,
-    };
-    const accessControl = {
-      enforceSessionCreation: vi.fn().mockResolvedValue(undefined),
-      enforceMessage: vi.fn().mockResolvedValue(undefined),
-      enforceRunObservabilityAccess: vi.fn().mockRejectedValue(
-        new AppError(
-          ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE,
-          'Run terminal and activity details are not available on your plan',
-          {
-            httpStatus: 403,
-            context: { feature: 'accessRunObservability' },
-          },
-        ),
-      ),
-    };
-    const { services, ports } = buildServices(session, { accessControl } as any);
-    const app = buildApp(services, 'user-1', { stream: true });
-
-    const res = await request(app).get('/sessions/s-run/stream');
-
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe(ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE);
-    expect(ports.events.subscribe).not.toHaveBeenCalled();
-  });
 
   it('hydrates a cold durable session and emits its canonical bootstrap snapshot', async () => {
     const now = Date.now();
@@ -2404,14 +2199,7 @@ describe('sessions.router contract', () => {
       stateMachine: mockStateMachine(false),
       flags: { securityops: { organizationId: 'org-1' } },
     };
-    const accessControl = {
-      resolveOrganizationSubscription: vi.fn().mockResolvedValue({
-        creditsCurrent: 0,
-        periodEnd: 123,
-        plan: { slug: 'control' },
-      }),
-    };
-    const { services, sessionStore } = buildServices(session, { accessControl: accessControl as any });
+    const { services, sessionStore } = buildServices(session);
     sessionStore.recordStartRequestedAsync.mockResolvedValue(true);
     const app = buildApp(services, 'user-1');
 
@@ -2428,7 +2216,6 @@ describe('sessions.router contract', () => {
       'start after credits_exhausted',
       'user-1',
     );
-    expect(accessControl.resolveOrganizationSubscription).not.toHaveBeenCalled();
     expect(persistenceMocks.clearBlockedReason).not.toHaveBeenCalled();
     expect(sessionStore.setAsync).not.toHaveBeenCalled();
   });
@@ -2445,14 +2232,7 @@ describe('sessions.router contract', () => {
       },
       workspaceDir: '/workspace',
     };
-    const accessControl = {
-      resolveOrganizationSubscription: vi.fn().mockResolvedValue({
-        creditsCurrent: 12,
-        periodEnd: 999,
-        plan: { slug: 'control' },
-      }),
-    };
-    const { services, sessionStore } = buildServices(session, { accessControl: accessControl as any });
+    const { services, sessionStore } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
     sessionStore.recordStartRequestedAsync.mockResolvedValue(true);
@@ -2464,7 +2244,6 @@ describe('sessions.router contract', () => {
     expect(services.orchestrator.processMessage).not.toHaveBeenCalled();
     expect(res.body.recovery_scheduled).toBe(true);
     expect(res.body.creditsRemaining).toBeUndefined();
-    expect(accessControl.resolveOrganizationSubscription).not.toHaveBeenCalled();
   });
 
   it('starts user-stopped sessions from the durable journal', async () => {

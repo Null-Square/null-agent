@@ -6,7 +6,7 @@ import {
 } from '../schemas';
 import type { AgentApiServices } from '../types';
 import type { AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
-import { assertRunObservabilityAccess, ensureSessionAccess, ensureSessionExists } from './helpers/sessionAccess';
+import { ensureSessionAccess, ensureSessionExists } from './helpers/sessionAccess';
 import { AppError, toAppError } from '@/shared/errors';
 import { SSE_KEEPALIVE_MS } from '@/config/timeouts';
 import { ERROR_CODES } from '@null-ai/contracts';
@@ -14,24 +14,11 @@ import { deriveSessionEventState } from '@/domains/agent-brain/application/orche
 import type { Message, SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
 import { redactProviderReasoningMetadata } from '@/domains/agent-brain/domain/reasoning/providerReasoning';
 import { resolveRunnerSessionBinding } from '@/domains/security-ops/runners/runnerSession';
-import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
 
 const TOKEN_USAGE_HISTORY_FLAG = 'token_usage_history';
 
-type StreamRouterOptions = {
-  accessControl?: PlatformKernel['accessControl'];
-};
-
-export const streamRouter = (services: AgentApiServices, options: StreamRouterOptions = {}): Router => {
+export const streamRouter = (services: AgentApiServices): Router => {
   const router = Router();
-  let resolvedAccessControl = options.accessControl;
-
-  const getAccessControl = (): PlatformKernel['accessControl'] => {
-    if (!resolvedAccessControl) {
-      resolvedAccessControl = createPlatformKernel().accessControl;
-    }
-    return resolvedAccessControl;
-  };
 
   const getBlockedReason = (session: SessionState): string | null =>
     session.blockedReason ??
@@ -178,11 +165,6 @@ export const streamRouter = (services: AgentApiServices, options: StreamRouterOp
       const authedReq = req as AuthenticatedRequest;
       ensureSessionExists(session, sessionId);
       ensureSessionAccess(session, authedReq);
-      await assertRunObservabilityAccess({
-        session,
-        req: authedReq,
-        accessControl: getAccessControl(),
-      });
 
       const allowedOrigin = res.getHeader('access-control-allow-origin');
       const headers: Record<string, string> = {

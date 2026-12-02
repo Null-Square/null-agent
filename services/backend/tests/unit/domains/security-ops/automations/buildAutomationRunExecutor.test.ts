@@ -3,17 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAutomationRunExecutor } from '@/domains/security-ops/automations/buildAutomationRunExecutor';
 
 const makeBaseDeps = (overrides: { scopeService?: object; startRunService?: object } = {}) => {
-  const runService = { countPlanConcurrentRuns: vi.fn().mockResolvedValue(0) };
-  const accessControl = {
-    enforceAutomationFeature: vi.fn().mockResolvedValue(undefined),
-    enforceComplianceAccess: vi.fn().mockResolvedValue(undefined),
-    enforceRunCreation: vi.fn().mockResolvedValue({
-      plan: { slug: 'control', limits: { maxConcurrentRuns: 2 } },
-    }),
-  };
   return {
-    runService,
-    accessControl,
     ...overrides,
     startRunService: {
       usesQueuedCloudAdmission: vi.fn().mockReturnValue(false),
@@ -180,10 +170,6 @@ describe('createAutomationRunExecutor', () => {
       vars: {},
     });
 
-    expect(deps.accessControl.enforceComplianceAccess).toHaveBeenCalledWith({
-      userId: 'user-1',
-      organizationId: 'org-1',
-    });
     expect(startRunService.startPlannerRun).toHaveBeenCalledWith(
       expect.objectContaining({
         workflowDiscipline: 'compliance',

@@ -8,7 +8,6 @@ import { toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { sendApiError } from '@/shared/errors';
 import { ERROR_CODES } from '@null-ai/contracts';
-import { resolvePrimaryOrganizationMembership } from '@/shared/auth/resolveOrgMembership';
 
 const onboardingProgressSchema = z.object({
   version: z.literal(1),
@@ -184,42 +183,6 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
       sendApiError(res, {
         code: ERROR_CODES.INTERNAL_UNEXPECTED,
         message: 'Internal server error while creating/updating profile',
-      });
-    }
-  });
-
-  profileRouter.get('/subscription', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const user = req.user;
-      if (!user) {
-        return sendApiError(res, {
-          code: ERROR_CODES.AUTH_INVALID_SESSION,
-          message: 'Authentication required',
-          status: 401,
-        });
-      }
-      const { organizationId } = await resolvePrimaryOrganizationMembership(user.id);
-      const sub = await kernel.subscriptions.resolveOrganizationSubscription(organizationId, {
-        billingContactUserId: user.id,
-      });
-      res.status(200).json({
-        subscription: {
-          plan: {
-            id: sub.plan.id,
-            slug: sub.plan.slug,
-            name: sub.plan.name,
-            experienceProfile: sub.plan.experienceProfile ?? 'workbench',
-            features: sub.plan.features,
-            limits: sub.plan.limits,
-          },
-        },
-      });
-    } catch (error: unknown) {
-      const appErr = toAppError(error);
-      logger.error({ err: appErr }, 'Get subscription error');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Internal server error while fetching subscription',
       });
     }
   });

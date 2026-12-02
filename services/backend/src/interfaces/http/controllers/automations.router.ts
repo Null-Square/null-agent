@@ -2,10 +2,9 @@ import { Router } from 'express';
 
 import { db } from '@/db/client';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
-import { createSubscriptionPort, createModelConfigPort } from '@/app/adapters/portFactories';
-import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
+import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
-import type { SubscriptionPort, ModelConfigPort } from '@/domains/agent-brain/ports';
+import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
@@ -37,10 +36,7 @@ type AutomationsRouterDeps = {
   repositories?: AgentRepositories;
   sessionRepository?: AgentRepositories['sessionRepository'];
   policyRepository?: AgentRepositories['policyRepository'];
-  accessControl?: PlatformKernel['accessControl'];
-  subscriptionPort?: SubscriptionPort;
   modelConfigPort?: ModelConfigPort;
-  kernel?: PlatformKernel;
   skillContextService?: RunServiceSkillContextPort;
   appRole?: string;
   enableWorkers?: boolean;
@@ -92,7 +88,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
   const scopeService = new ScopeService(db);
   const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
-  const kernel = deps.kernel ?? createPlatformKernel();
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
   const skillContextService = deps.skillContextService ?? securityOpsRunSkillContextService;
@@ -101,8 +96,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     skillContextService,
   });
   const workspaceProjectionService = new WorkspaceProjectionService(db);
-  const accessControl = deps.accessControl ?? kernel.accessControl;
-  const subscriptionPort = deps.subscriptionPort ?? createSubscriptionPort(accessControl);
   const modelConfigPort = deps.modelConfigPort ?? createModelConfigPort();
 
   const sessionService = deps.services
@@ -111,11 +104,9 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         deps.services.sandboxProfileRegistry,
         deps.services.ports,
         deps.services.agentEngine,
-        subscriptionPort,
         deps.services.policyResolver,
         modelConfigPort,
         deps.services.traceRecorder,
-        sessionRepository,
         deps.services.policyFacade,
       )
     : undefined;
@@ -142,8 +133,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
       ? createAutomationRunExecutor({
           startRunService,
           scopeService,
-          runService,
-          accessControl,
           allowExecution,
         })
       : undefined;
@@ -208,29 +197,9 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     return parsedCategory;
   }
 
-  async function resolveModelCategoryForGate(
-    modelId: string | null | undefined,
-    modelCategory: ModelCategory | null | undefined,
-  ): Promise<ModelCategory | null> {
-    if (modelCategory) {
-      return modelCategory;
-    }
-    if (!modelId) {
-      return null;
-    }
-    const model = await modelConfigPort.getModel(modelId);
-    if (!model || model.isActive === false) {
-      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Model not found', {
-        httpStatus: 404,
-      });
-    }
-    return model.selectionCategory ?? null;
-  }
-
   router.get('/', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      await accessControl.enforceAutomationFeature({ userId: req.user?.id, organizationId: orgId });
       const { scopeId, isActive, triggerType } = req.query as Record<string, string | undefined>;
       const rows = await automationService.listAutomations(orgId, {
         scopeId,
@@ -284,25 +253,8 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         });
       }
 
-      const existingAutomationCount = await automationService.countAutomations(orgId);
-      await accessControl.enforceAutomationCreation({
-        userId,
-        organizationId: orgId,
-        existingAutomationCount,
-      });
-      if (body.workflowDiscipline === 'compliance') {
-        await accessControl.enforceComplianceAccess({ userId, organizationId: orgId });
-      }
-      if (body.executionTarget === 'scope_runner') {
-        await accessControl.enforcePrivateRunnerAccess({ userId, organizationId: orgId });
-      }
       const modelId = await resolveActiveModelId(body.modelId);
       const modelCategory = await resolveActiveModelCategory(body.modelCategory);
-      await accessControl.enforceModelCategoryAccess({
-        userId,
-        organizationId: orgId,
-        requestedModelCategory: await resolveModelCategoryForGate(modelId, modelCategory),
-      });
 
       const created = await automationService.createAutomation(orgId, userId, {
         name: body.name,
@@ -370,7 +322,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
   router.get('/:id([0-9a-fA-F-]{36})', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      await accessControl.enforceAutomationFeature({ userId: req.user?.id, organizationId: orgId });
       const detail = await automationService.getAutomation(orgId, req.params.id);
       res.json({
         ...serializeAutomation(detail),
@@ -405,7 +356,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      await accessControl.enforceAutomationFeature({ userId: actorId ?? undefined, organizationId: orgId });
       const body = req.body as Partial<{
         name: string;
         description: string;
@@ -421,15 +371,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         isActive: boolean;
       }>;
       const before = await automationService.getAutomation(orgId, req.params.id);
-      if (
-        body.workflowDiscipline === 'compliance' ||
-        (body.workflowDiscipline === undefined && before.workflowDiscipline === 'compliance')
-      ) {
-        await accessControl.enforceComplianceAccess({ userId: actorId ?? undefined, organizationId: orgId });
-      }
-      if (body.executionTarget === 'scope_runner') {
-        await accessControl.enforcePrivateRunnerAccess({ userId: actorId ?? undefined, organizationId: orgId });
-      }
       const modelId =
         body.modelId !== undefined
           ? await resolveActiveModelId(body.modelId)
@@ -438,13 +379,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         body.modelCategory !== undefined
           ? await resolveActiveModelCategory(body.modelCategory)
           : body.modelCategory;
-      if (body.modelId !== undefined || body.modelCategory !== undefined) {
-        await accessControl.enforceModelCategoryAccess({
-          userId: actorId ?? undefined,
-          organizationId: orgId,
-          requestedModelCategory: await resolveModelCategoryForGate(modelId ?? before.modelId, modelCategory ?? before.modelCategory),
-        });
-      }
       const { modelId: _rawModelId, modelCategory: _rawModelCategory, ...automationPatch } = body;
       const updated = await automationService.updateAutomation(orgId, req.params.id, {
         ...automationPatch,
@@ -526,7 +460,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      await accessControl.enforceAutomationFeature({ userId: actorId ?? undefined, organizationId: orgId });
       const before = await automationService.getAutomation(orgId, req.params.id);
       await automationService.deleteAutomation(orgId, req.params.id);
 
@@ -589,7 +522,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      await accessControl.enforceAutomationFeature({ userId: actorId ?? undefined, organizationId: orgId });
       const before = await automationService.getAutomation(orgId, req.params.id);
       const updated = await automationService.toggleActive(orgId, req.params.id);
 
@@ -641,7 +573,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      await accessControl.enforceAutomationFeature({ userId: actorId ?? undefined, organizationId: orgId });
       const result = await automationService.triggerNow(orgId, req.params.id);
 
       if (actorId) {

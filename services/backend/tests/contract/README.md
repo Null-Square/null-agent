@@ -6,7 +6,7 @@ Location: `src/__tests__/contracts/`
 Suites:
 - `health.contract.test.ts` – `/health`/`/readiness` basic responses.
 - `auth.contract.test.ts` – signup/login/me/signout happy paths + validation errors.
-- `profile.contract.test.ts` – profile CRUD, onboarding status, subscription fetch/error paths.
+- `profile.contract.test.ts` – profile CRUD and onboarding status.
 - `admin.contract.test.ts` – admin authz (403 for non-admin) and users listing happy path (mocks).
 
 Harness:

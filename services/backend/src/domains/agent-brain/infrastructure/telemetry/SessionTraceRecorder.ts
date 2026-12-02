@@ -352,7 +352,6 @@ export class SessionTraceRecorder {
         workerTaskId: context.seed.workerTaskId,
         // Business context - high-cardinality fields for analytics
         userId: ctx?.userId,
-        tier: ctx?.tier,
         model: ctx?.model ?? context.seed.model,
         imageId: ctx?.imageId ?? context.seed.container?.image,
         // Event data
@@ -756,7 +755,6 @@ export class SessionTraceRecorder {
       event: 'session.summary',
       sessionId,
       userId: ctx?.userId,
-      tier: ctx?.tier,
       model: ctx?.model ?? context.seed.model,
       imageId: ctx?.imageId ?? context.seed.container?.image,
       totalTurns: indexEntry.turns,

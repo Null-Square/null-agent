@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { UsageRecordRepository } from '@/domains/platform/subscriptions/infrastructure/UsageRecordRepository';
+import { UsageRecordRepository } from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
 
 const createSelectMock = (queue: any[]) => {
   return vi.fn(() => {

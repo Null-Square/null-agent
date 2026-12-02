@@ -192,16 +192,15 @@ export default tseslint.config(
       ],
     },
   },
-  // Boundary rules: subscriptions domain should keep runtime adapters in infrastructure
+  // Boundary rules: the usage domain keeps its runtime adapters in infrastructure
   {
-    files: ["src/domains/platform/subscriptions/**/*.ts"],
+    files: ["src/domains/platform/usage/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
             "@/db/**",
-            "stripe",
             "node:*",
             "fs",
             "path",
@@ -222,7 +221,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/domains/platform/subscriptions/infrastructure/**/*.ts"],
+    files: ["src/domains/platform/usage/infrastructure/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "warn",

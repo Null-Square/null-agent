@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, beforeEach, Mock } from 'vitest';
-import { UsageTracker } from '@/domains/platform/subscriptions/infrastructure/usageTracker';
+import { UsageTracker } from '@/domains/platform/usage/infrastructure/usageTracker';
 
 // Mock logger to capture debug emissions when log=true
 vi.mock('@/shared/logger', () => ({

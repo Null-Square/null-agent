@@ -46,10 +46,6 @@ export type AutomationConfigLayer = {
   workspaceBackupEnabled?: boolean;
 };
 
-export type AccessControlConfigLayer = {
-  enabled: boolean;
-};
-
 export type TraceConfigLayer = {
   traceInlineLimit: number;
   stdoutChunkSize: number;
@@ -157,7 +153,6 @@ export type ResolvedConfig = {
   runtime: RuntimeConfigLayer;
   policy?: PolicyConfigLayer;
   automation: AutomationConfigLayer;
-  accessControl: AccessControlConfigLayer;
   trace: TraceConfigLayer;
   network: NetworkConfigLayer;
   workspace: WorkspaceConfigLayer;

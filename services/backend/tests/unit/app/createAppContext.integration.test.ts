@@ -282,25 +282,6 @@ vi.mock('@/domains/platform/sandbox/infrastructure/SandboxImageRegistry', () => 
   })),
 }));
 
-vi.mock('@/domains/platform/subscriptions/PlanAccessPort', () => ({
-  AccessControlPlanAccess: vi.fn().mockImplementation(() => ({
-    enforceSessionCreation: vi.fn().mockResolvedValue({
-      userId: 'user-1',
-      creditsCurrent: 100,
-      periodStart: Date.now(),
-      periodEnd: Date.now(),
-      plan: { slug: 'inactive', features: {}, limits: {} },
-    }),
-    resolveSubscription: vi.fn().mockResolvedValue({
-      userId: 'user-1',
-      creditsCurrent: 100,
-      periodStart: Date.now(),
-      periodEnd: Date.now(),
-      plan: { slug: 'inactive', features: {}, limits: {} },
-    }),
-  })),
-}));
-
 vi.mock('@/domains/agent-brain/adapters/persistence/TraceIndexRepository', () => ({
   TraceIndexRepository: vi.fn().mockImplementation(() => ({
     list: vi.fn().mockResolvedValue([]),

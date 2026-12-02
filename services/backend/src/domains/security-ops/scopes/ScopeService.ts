@@ -1,4 +1,4 @@
-import { eq, and, inArray, sql } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import type { DatabaseClient } from '@/db/client';
 import {
@@ -278,15 +278,6 @@ export class ScopeService {
 
     const summaries = await this.getScopeSummaryMap(rows.map((row) => row.id));
     return rows.map((row) => this.withScopeSummary(row, summaries.get(row.id)));
-  }
-
-  async countActive(orgId: string): Promise<number> {
-    const [row] = await this.db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(scopes)
-      .where(and(eq(scopes.organizationId, orgId), eq(scopes.status, 'active')));
-
-    return Number(row?.count ?? 0);
   }
 
   async create(orgId: string, input: CreateScopeInput): Promise<ScopeWithSummary> {

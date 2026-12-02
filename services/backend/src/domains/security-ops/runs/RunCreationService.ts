@@ -81,23 +81,6 @@ export class RunCreationService {
     );
   }
 
-  async countPlanConcurrentRuns(orgId: string): Promise<number> {
-    const [row] = await this.db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.organizationId, orgId),
-          or(
-            inArray(runs.status, PLAN_CONCURRENT_RUN_STATUSES),
-            and(eq(runs.status, 'queued'), sql`${runs.admittedAt} IS NOT NULL`),
-          ),
-        ),
-      );
-
-    return Number(row?.count ?? 0);
-  }
-
   async createRunRecord(params: {
     orgId: string;
     scopeId: string;

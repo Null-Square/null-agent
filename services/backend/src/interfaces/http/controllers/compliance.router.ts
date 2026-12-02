@@ -19,7 +19,6 @@ import {
   resolveComplianceEvidenceStoragePath,
 } from '@/domains/security-ops/compliance/ComplianceEvidenceFileResolver';
 import { COMPLIANCE_FRAMEWORK_KEYS, FRAMEWORK_REGISTRY } from '@/domains/security-ops/compliance/frameworks';
-import { createPlatformKernel } from '@/app/platform/kernel';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import {
   requireComplianceEvidenceOrgContext,
@@ -277,19 +276,14 @@ async function getOrgId(req: { user?: { id: string }; organizationId?: string })
 
 export function createComplianceRouter(): Router {
   const router = Router();
-  const accessControl = createPlatformKernel().accessControl;
 
   router.use(async (req, res, next) => {
     try {
-      const orgId = await getOrgId(req);
-      await accessControl.enforceComplianceAccess({
-        userId: req.user?.id,
-        organizationId: orgId,
-      });
+      await getOrgId(req);
       next();
     } catch (error) {
       const err = toAppError(error);
-      logger.error({ err }, '[compliance] Plan gate denied compliance access');
+      logger.error({ err }, '[compliance] Could not resolve the organization');
       if (err.httpStatus >= 400 && err.httpStatus < 500) {
         sendApiError(res, {
           code: err.code,
@@ -302,7 +296,7 @@ export function createComplianceRouter(): Router {
       }
       sendApiError(res, {
         code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to authorize compliance access',
+        message: 'Failed to resolve the organization for compliance',
       });
     }
   });

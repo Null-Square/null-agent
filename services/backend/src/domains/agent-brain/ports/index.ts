@@ -40,7 +40,6 @@ export * from './ToolExecutionPort';
 export * from './ModelRequestPort';
 export * from './HistoryTransformationPort';
 export * from './NotificationPort';
-export * from './SubscriptionPort';
 export * from './ScopeVerificationPort';
 export * from './ModelConfigPort';
 export * from './UsagePort';
