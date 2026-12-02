@@ -6,7 +6,9 @@
 ![Runs with Docker](https://img.shields.io/badge/runs%20with-docker%20compose-black.svg)
 ![Node.js 22](https://img.shields.io/badge/node-22-black.svg)
 
-![Null AI home: choose Pentest, Compliance or Code Review and start a run on a verified target](docs/images/home.png)
+[![Null AI pentest demo showing the Workbench replay, the Activity timeline, and the response headers behind a finding](docs/images/null-ai-walkthrough.webp)](docs/images/null-ai-walkthrough.mp4)
+
+[Watch the full recording (MP4)](docs/images/null-ai-walkthrough.mp4) · Pentest demo with sample activity and findings. Follow the Workbench, Activity timeline, and saved evidence.
 
 [Quick start](#quick-start) · [Connect a model](#connect-a-model) · [Your first test](#your-first-test) · [How it works](#how-it-works) · [Safety](#safety)
 
