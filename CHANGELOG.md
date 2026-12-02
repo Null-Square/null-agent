@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - GitHub Actions CI: typecheck, lint, build and tests on every push and pull request, and a build and smoke test of the sandbox image when it changes.
 - `docker compose exec backend npm run link` prints your sign-in link again from the running container.
-- A walkthrough of a pentest run at the top of the README.
+- A trailer at the top of the README: the real screens, from one command to the report.
 
 ### Changed
 - The backend can reach `host.docker.internal` on Linux too, so a model server on your computer (Ollama, vLLM, LM Studio) works the same as on Docker Desktop.

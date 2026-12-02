@@ -30,12 +30,12 @@
 
 <br />
 
-<a href="docs/images/null-ai-walkthrough.mp4">
-  <img src="docs/images/null-ai-walkthrough.webp" alt="Null AI pentest demo showing the Workbench replay, the Activity timeline, and the response headers behind a finding" width="100%" />
+<a href="docs/images/null-ai-trailer.mp4">
+  <img src="docs/images/null-ai-trailer.webp" alt="Null AI trailer: docker compose up, connect a model, a verified Juice Shop scope, Start, the workbench running sqlmap in the sandbox, a confirmed SQL injection with its evidence, and the PDF report" width="100%" />
 </a>
 
 <sub>
-  <a href="docs/images/null-ai-walkthrough.mp4">Watch full-resolution walkthrough (MP4)</a> · Pentest demo with sample activity and findings. Follow the Workbench, Activity timeline, and saved evidence.
+  <a href="docs/images/null-ai-trailer.mp4">Watch in full resolution (MP4)</a> · Real screens from the app, zoomed for clarity. The run is illustrated, against OWASP Juice Shop.
 </sub>
 
 </div>
