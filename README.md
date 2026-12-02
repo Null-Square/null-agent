@@ -62,30 +62,40 @@ Null AI is a complete, local-first security testing platform built for a single 
 
 ## Quick start
 
-**Requirements:** [Docker](https://docs.docker.com/get-docker/) (Engine **28.1+** or current Docker Desktop) and `git`.
+**Requirements:** [Docker](https://docs.docker.com/get-docker/) (Engine **28.1+** or current Docker Desktop) and [Node.js](https://nodejs.org/) **18+**.
+
+```sh
+npx null-ai
+```
+
+That's it. Null AI starts on your computer and opens in your browser, already signed in as you. The backend and the app download as ready-made images; the sandbox image with its 55 tools is built on your computer the first time, which takes a while. Later starts take seconds.
+
+It also starts [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/) inside the sandbox network as a safe practice target (`juice-shop.lab`). Use `npx null-ai --no-lab` once you test your own authorized targets.
+
+| Command | What it does |
+| :--- | :--- |
+| `npx null-ai` | Start Null AI and open it, signed in |
+| `npx null-ai link` | Print your sign-in link again (it signs a browser in as you, so keep it private) |
+| `npx null-ai stop` | Stop it; your data stays |
+| `npx null-ai logs` | Follow the logs |
+| `npx null-ai status` | Show what is running |
+| `npx null-ai@latest` | Update to the newest release |
+
+Settings and model keys live in `~/.null-ai/app/.env`.
+
+<details>
+<summary><strong>Run from source with Docker Compose</strong></summary>
 
 ```sh
 git clone https://github.com/Null-Square/null-agent.git
 cd null-agent
 docker compose --profile lab up -d
-```
-
-Once the stack is healthy, print your personal sign-in link:
-
-```sh
 docker compose exec backend npm run link
 ```
 
-Open the printed URL — `http://localhost:8080/#key=…` — in your browser. The link binds that browser to your local owner key, so keep it private.
+Open the printed `http://localhost:8080/#key=…` link. This builds every image locally, so the first start takes longer.
 
-> [!NOTE]
-> The first run builds the images locally; the `sandbox-image` takes the longest because it compiles and verifies the full 55-tool security toolchain. Subsequent starts take seconds.
-
-`--profile lab` also starts [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/) inside the sandbox network as a safe practice target (`juice-shop.lab`). Omit `--profile lab` when you are ready to test your own authorized targets:
-
-```sh
-docker compose up -d
-```
+</details>
 
 First-time setup asks for four things: **your model**, **your organization**, **your target**, and **your authorization to test it**.
 
@@ -259,6 +269,7 @@ npm test
 | [`services/frontend`](services/frontend) | Web workspace (React, Vite, Tailwind) |
 | [`services/sandbox`](services/sandbox/README.md) | Reproducible Dockerfile, 55-tool manifest, version lockfile, and smoke test suite |
 | [`services/shell-server`](services/shell-server) | WebSocket private-runner bridge embedded in the sandbox image |
+| [`packages/cli`](packages/cli) | The `null-ai` command: starts the release with Docker and opens it, signed in |
 | [`packages/contracts`](packages/contracts) | Shared domain contracts and TypeScript types |
 | [`packages/design-tokens`](packages/design-tokens) | NullSquare brand tokens, assets, and shared UI primitives |
 

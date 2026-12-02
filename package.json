@@ -23,6 +23,7 @@
     "open-source"
   ],
   "workspaces": [
+    "packages/cli",
     "packages/contracts",
     "packages/design-tokens",
     "services/backend",

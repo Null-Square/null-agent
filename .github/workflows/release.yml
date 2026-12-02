@@ -1,0 +1,104 @@
+name: Release
+
+# Pushing a version tag (v3.2.1) publishes that release:
+# - the backend and app images to GitHub's container registry, for amd64 and arm64;
+# - the null-ai CLI to npm, when the repository has an NPM_TOKEN secret.
+# The tag must match the version in package.json. The sandbox image is not published: every user
+# builds it on their own computer (see packages/cli/compose/release.yml).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    name: Image · ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: backend
+            dockerfile: services/backend/Dockerfile
+            target: production
+          - name: app
+            dockerfile: services/frontend/Dockerfile
+            target: ""
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          expected="$(node -p "require('./package.json').version")"
+          if [ "$version" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $expected" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub's container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/null-square/null-ai-${{ matrix.name }}:${{ steps.version.outputs.version }}
+            ghcr.io/null-square/null-ai-${{ matrix.name }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/Null-Square/null-agent
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  npm:
+    name: CLI · npm
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+
+      - name: Test the CLI
+        run: npm test -w packages/cli
+
+      - name: Publish null-ai
+        if: env.NODE_AUTH_TOKEN != ''
+        run: npm publish -w packages/cli --access public
+
+      - name: No npm token
+        if: env.NODE_AUTH_TOKEN == ''
+        run: echo "::warning::NPM_TOKEN is not set, so null-ai was not published. Publish it with npm publish -w packages/cli --access public."

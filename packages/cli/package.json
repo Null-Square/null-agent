@@ -1,0 +1,38 @@
+{
+  "name": "null-ai",
+  "version": "3.2.0",
+  "description": "Start Null AI, the open-source AI pentester, on your computer with one command.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/Null-Square/null-agent#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Null-Square/null-agent.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/Null-Square/null-agent/issues"
+  },
+  "keywords": [
+    "pentesting",
+    "security",
+    "ai-agent",
+    "docker",
+    "cli"
+  ],
+  "bin": {
+    "null-ai": "bin/null-ai.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "compose"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepack": "node scripts/bundle-compose.js",
+    "postpack": "node scripts/bundle-compose.js --clean"
+  }
+}

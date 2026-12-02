@@ -1,0 +1,22 @@
+# The release layer over the repository's docker-compose.yml, used by `npx null-ai`.
+#
+# The backend and the app come prebuilt from GitHub's container registry at this release's version.
+# The sandbox image is built on this computer from the repository at the same tag: it bundles
+# third-party tools under their own licences (see NOTICE), so no prebuilt copy is published. It is
+# named for the version, so an upgrade builds the new one instead of reusing the old.
+#
+# The CLI sets NULL_AI_VERSION and NULL_AI_SOURCE; `!reset` needs Docker Compose 2.24 or later.
+services:
+  backend:
+    image: ghcr.io/null-square/null-ai-backend:${NULL_AI_VERSION:?set by the null-ai CLI}
+    build: !reset null
+    environment:
+      SANDBOX_IMAGE: null-ai-sandbox:${NULL_AI_VERSION:?set by the null-ai CLI}
+  app:
+    image: ghcr.io/null-square/null-ai-app:${NULL_AI_VERSION:?set by the null-ai CLI}
+    build: !reset null
+  sandbox-image:
+    image: null-ai-sandbox:${NULL_AI_VERSION:?set by the null-ai CLI}
+    build:
+      context: ${NULL_AI_SOURCE:?set by the null-ai CLI}
+      dockerfile: services/sandbox/Dockerfile
