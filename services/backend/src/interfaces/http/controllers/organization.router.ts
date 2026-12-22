@@ -1,60 +1,41 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import { requirePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
 import { db } from '@/db/client';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
-import { sendApiError, ERROR_CODES, toAppError, sendRouteError } from '@/shared/errors';
-import type { ErrorCodeValue } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, parseInput, sendApiError, sendRouteError } from '@/shared/errors';
 import { authorizationService } from '@/shared/auth/authorization/AuthorizationService';
+import { auditRequest } from './auditRequest';
 
 const orgService = new OrganizationService(db);
 const auditService = new AuditService(db);
+const MAX_ORGANIZATION_NAME_LENGTH = 120;
 /* One short paragraph about the company, not a document. It was 4,000
    characters and a six-field wizard that composed a markdown file; everything
    that wizard asked beyond "what does this company do" — sensitive data, hard
    no's, escalation — is per-scope rules of engagement and lives there. */
 const MAX_ORGANIZATION_BRIEF_LENGTH = 500;
 
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
+const OrganizationChangesSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Give the organization a name.')
+    .max(MAX_ORGANIZATION_NAME_LENGTH, `The name can have at most ${MAX_ORGANIZATION_NAME_LENGTH} characters.`)
+    .optional(),
+  operationalContext: z
+    .string()
+    .trim()
+    .max(
+      MAX_ORGANIZATION_BRIEF_LENGTH,
+      `The description can have at most ${MAX_ORGANIZATION_BRIEF_LENGTH} characters.`,
+    )
+    .transform((text) => text || null)
+    .nullish(),
 });
-
-const normalizeOptionalDocument = (
-  raw: unknown,
-  fieldName: string,
-  maxLength: number,
-): { valid: true; value: string | null | undefined } | { valid: false; code: ErrorCodeValue; message: string } => {
-  if (raw === undefined) {
-    return { valid: true, value: undefined };
-  }
-  if (raw === null) {
-    return { valid: true, value: null };
-  }
-  if (typeof raw !== 'string') {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      message: `${fieldName} must be a string or null`,
-    };
-  }
-
-  const normalized = raw.trim();
-  if (normalized.length > maxLength) {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-      message: `${fieldName} must be ${maxLength} characters or fewer`,
-    };
-  }
-
-  return { valid: true, value: normalized.length > 0 ? normalized : null };
-};
 
 export function createOrganizationRouter(): Router {
   const router = Router();
@@ -122,59 +103,29 @@ export function createOrganizationRouter(): Router {
         return sendApiError(res, { code: ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS, message: 'Not authenticated' });
       }
 
-      // First get the user's org to check ownership
+      const changes = parseInput(OrganizationChangesSchema, req.body);
       const org = await orgService.getForUser(userId);
+      const updated = await orgService.update(org.id, changes);
 
-      const {
-        name,
-        operationalContext,
-      } = req.body;
-
-      const normalizedOperationalContext = normalizeOptionalDocument(
-        operationalContext,
-        'operationalContext',
-        MAX_ORGANIZATION_BRIEF_LENGTH,
-      );
-      if (!normalizedOperationalContext.valid) {
-        return sendApiError(res, {
-          code: normalizedOperationalContext.code,
-          message: normalizedOperationalContext.message,
-        });
-      }
-      const updated = await orgService.update(org.id, {
-        ...(name !== undefined && { name }),
-        ...(normalizedOperationalContext.value !== undefined && { operationalContext: normalizedOperationalContext.value }),
-      });
-
-
-      try {
-        await auditService.log({
-          organizationId: org.id,
-          actorId: userId,
-          actorType: 'user',
-          action: 'organization.profile_updated',
-          resourceType: 'organization',
-          resourceId: org.id,
-          changes: {
-            before: {
-              name: org.name,
-              operationalContext: org.operationalContext,
-            },
-            after: {
-              name: updated.name,
-              operationalContext: updated.operationalContext,
-            },
+      await auditRequest(auditService, req, org.id, {
+        action: 'organization.profile_updated',
+        resourceType: 'organization',
+        resourceId: org.id,
+        changes: {
+          before: {
+            name: org.name,
+            operationalContext: org.operationalContext,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error({ err: auditErr }, '[organization] Failed to write audit log for org profile update');
-      }
+          after: {
+            name: updated.name,
+            operationalContext: updated.operationalContext,
+          },
+        },
+      });
 
       res.json(updated);
     } catch (error) {
-      sendRouteError(res, error, 'Failed to update org');
+      sendRouteError(res, error, 'Failed to update the organization');
     }
   });
 

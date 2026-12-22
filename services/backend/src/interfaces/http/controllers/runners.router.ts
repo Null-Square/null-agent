@@ -9,18 +9,12 @@ import {
   requirePrimaryOrgContext,
   requireRunnerOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { AppError, ERROR_CODES, sendApiError, toAppError, sendRouteError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { AppError, ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
+import { auditRequest } from './auditRequest';
 import { organizationOfRequest } from './organizationOfRequest';
 
 const toIso = (value: Date | null | undefined): string | null =>
   value instanceof Date ? value.toISOString() : (value ?? null);
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 const serializeRunner = (runner: RunnerSummary) => ({
   ...runner,
@@ -95,7 +89,6 @@ export function createRunnersRouter(): Router {
   router.post('/', requirePrimaryOrgContext, requireCapability('runners.admin'), async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const { name, type, platform, architecture } = req.body as {
         name?: string;
         type?: string;
@@ -126,31 +119,20 @@ export function createRunnersRouter(): Router {
         apiUrl,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'runner.deployed',
-            resourceType: 'runner',
-            resourceId: deployed.runner.id,
-            changes: {
-              after: {
-                name: deployed.runner.name,
-                type: deployed.runner.type,
-                platform: deployed.runner.platform,
-                architecture: deployed.runner.architecture,
-                status: deployed.runner.status,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr }, '[runners] Failed to write audit log for deploy');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'runner.deployed',
+        resourceType: 'runner',
+        resourceId: deployed.runner.id,
+        changes: {
+          after: {
+            name: deployed.runner.name,
+            type: deployed.runner.type,
+            platform: deployed.runner.platform,
+            architecture: deployed.runner.architecture,
+            status: deployed.runner.status,
+          },
+        },
+      });
 
       res.status(201).json({
         ...deployed,
@@ -178,34 +160,22 @@ export function createRunnersRouter(): Router {
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const existing = await runnerService.getRunner(orgId, req.params.id);
       await runnerService.deleteRunner(orgId, req.params.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'runner.deleted',
-            resourceType: 'runner',
-            resourceId: req.params.id,
-            changes: {
-              before: {
-                name: existing.name,
-                type: existing.type,
-                status: existing.status,
-                assignedScopes: existing.assignedScopes,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr }, '[runners] Failed to write audit log for delete');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'runner.deleted',
+        resourceType: 'runner',
+        resourceId: req.params.id,
+        changes: {
+          before: {
+            name: existing.name,
+            type: existing.type,
+            status: existing.status,
+            assignedScopes: existing.assignedScopes,
+          },
+        },
+      });
 
       res.status(204).end();
     } catch (error) {
@@ -221,7 +191,6 @@ export function createRunnersRouter(): Router {
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const { scopeIds } = req.body as { scopeIds?: string[] };
       if (!Array.isArray(scopeIds)) {
         return sendApiError(res, {
@@ -233,26 +202,15 @@ export function createRunnersRouter(): Router {
       const before = await runnerService.getRunner(orgId, req.params.id);
       const detail = await runnerService.updateScopeAssignments(orgId, req.params.id, scopeIds);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'runner.scope_assignments_updated',
-            resourceType: 'runner',
-            resourceId: req.params.id,
-            changes: {
-              before: { scopeIds: before.assignedScopes },
-              after: { scopeIds: detail.assignedScopes },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr }, '[runners] Failed to write audit log for scope assignment update');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'runner.scope_assignments_updated',
+        resourceType: 'runner',
+        resourceId: req.params.id,
+        changes: {
+          before: { scopeIds: before.assignedScopes },
+          after: { scopeIds: detail.assignedScopes },
+        },
+      });
 
       res.json(serializeRunnerDetail(detail));
     } catch (error) {
@@ -268,30 +226,18 @@ export function createRunnersRouter(): Router {
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const apiUrl = resolveRunnerApiUrl(req);
 
       const token = await runnerService.rotateToken(orgId, req.params.id, apiUrl);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'runner.token_rotated',
-            resourceType: 'runner',
-            resourceId: req.params.id,
-            changes: {
-              after: { rotatedAt: new Date().toISOString() },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr }, '[runners] Failed to write audit log for token rotation');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'runner.token_rotated',
+        resourceType: 'runner',
+        resourceId: req.params.id,
+        changes: {
+          after: { rotatedAt: new Date().toISOString() },
+        },
+      });
 
       res.json(token);
     } catch (error) {

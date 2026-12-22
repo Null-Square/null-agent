@@ -40,8 +40,6 @@ import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import { AppError, sendApiError, ERROR_CODES, sendRouteError, sendInvalidRequest } from '@/shared/errors';
-import { toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
 import type { ModelCategory } from '@null-ai/contracts';
 import type { CodeReviewContext } from '@/db/schema';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
@@ -64,14 +62,9 @@ import {
   RunCreateBodySchema,
   RunsListQuerySchema,
 } from './runs.schemas';
+import { auditRequest } from './auditRequest';
 import { customerRunnerId, customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
 import { organizationOfRequest } from './organizationOfRequest';
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 const isComplianceAgentWorkflowEnabled = (): boolean => {
   const value = process.env.COMPLIANCE_AGENT_WORKFLOW_ENABLED;
@@ -448,38 +441,24 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         return;
       }
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: normalizedGoal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: startResult.run.id },
-            '[runs] Failed to write audit log for run creation',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: normalizedGoal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            executionTarget,
+            trigger,
+            runnerId: startResult.runner?.id ?? null,
+            status: startResult.run.status,
+          },
+        },
+      });
 
       res.status(startResult.run.status === 'queued' ? 202 : 201).json({
         run: {
@@ -625,31 +604,23 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
 
       if (!startResult.idempotentReplay) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'code_review.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                repositoryId: snapshot.repositoryId,
-                repository: snapshot.fullName,
-                immutableCommitSha: snapshot.immutableCommitSha,
-                manifestHash,
-                manifestFileCount: manifestFiles.length,
-                completeness: snapshot.completeness,
-                status: startResult.run.status,
-              },
+        await auditRequest(auditService, req, orgId, {
+          action: 'code_review.created',
+          resourceType: 'run',
+          resourceId: startResult.run.id,
+          changes: {
+            after: {
+              scopeId,
+              repositoryId: snapshot.repositoryId,
+              repository: snapshot.fullName,
+              immutableCommitSha: snapshot.immutableCommitSha,
+              manifestHash,
+              manifestFileCount: manifestFiles.length,
+              completeness: snapshot.completeness,
+              status: startResult.run.status,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), runId: startResult.run.id }, '[runs] Failed to write audit log for Code Review');
-        }
+          },
+        });
       }
 
       res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
@@ -803,42 +774,28 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: startResult.run.goal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-                complianceReport: {
-                  framework,
-                  sourceRunId,
-                },
-              },
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: startResult.run.goal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            executionTarget,
+            trigger,
+            runnerId: startResult.runner?.id ?? null,
+            status: startResult.run.status,
+            complianceReport: {
+              framework,
+              sourceRunId,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const err = toAppError(auditError);
-          logger.error(
-            { err, runId: startResult.run.id },
-            '[runs] Failed to write audit log for compliance report run creation',
-          );
-        }
-      }
+          },
+        },
+      });
 
       res.status(startResult.run.status === 'queued' ? 202 : 201).json({
         run: {
@@ -1069,47 +1026,33 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         autoApproveOnPlanning: effectiveAutoApprove,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: startResult.run.goal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-                complianceAssessment: {
-                  framework,
-                  focus,
-                  selectionMode: complianceAssessmentContext.selectionMode,
-                  supportedControlPack: SUPPORTED_COMPLIANCE_ASSESSMENT_PACK,
-                  candidateControlIds,
-                  controlIds: selectedControlIds,
-                  proofObligationIds,
-                },
-              },
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: startResult.run.goal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            executionTarget,
+            trigger,
+            runnerId: startResult.runner?.id ?? null,
+            status: startResult.run.status,
+            complianceAssessment: {
+              framework,
+              focus,
+              selectionMode: complianceAssessmentContext.selectionMode,
+              supportedControlPack: SUPPORTED_COMPLIANCE_ASSESSMENT_PACK,
+              candidateControlIds,
+              controlIds: selectedControlIds,
+              proofObligationIds,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: startResult.run.id },
-            '[runs] Failed to write audit log for compliance assessment run creation',
-          );
-        }
-      }
+          },
+        },
+      });
 
       res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
         run: {
@@ -1219,33 +1162,22 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         approvalSource: 'user',
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.approved',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-                sessionId: detail.sessionId,
-              },
-              after: {
-                status: approval.run.status,
-                sessionId: approval.sessionId,
-                executorSessionId: approval.sessionId,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run approval');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.approved',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+            sessionId: detail.sessionId,
+          },
+          after: {
+            status: approval.run.status,
+            sessionId: approval.sessionId,
+            executorSessionId: approval.sessionId,
+          },
+        },
+      });
 
       res.json({
         run: {
@@ -1266,7 +1198,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   router.post('/:id/reject', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       if (!detail.goal) {
         return sendApiError(res, {
@@ -1283,26 +1214,15 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       await runService.cancel(orgId, detail.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.rejected',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: { status: detail.status },
-              after: { status: 'cancelled', reason: 'planner_rejected' },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run rejection');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.rejected',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: { status: detail.status },
+          after: { status: 'cancelled', reason: 'planner_rejected' },
+        },
+      });
 
       res.json({ success: true });
     } catch (error) {
@@ -1326,7 +1246,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       }
 
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       const result = await startRunService.requestPlanFeedback({
         orgId,
@@ -1334,36 +1253,22 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         feedback: parsedBody.data.feedback,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.plan_feedback_requested',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-                plan: detail.plan ?? null,
-              },
-              after: {
-                status: result.run.status,
-                plannerSessionId: result.plannerSessionId,
-                feedback: parsedBody.data.feedback,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: detail.id },
-            '[runs] Failed to write audit log for plan feedback request',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.plan_feedback_requested',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+            plan: detail.plan ?? null,
+          },
+          after: {
+            status: result.run.status,
+            plannerSessionId: result.plannerSessionId,
+            feedback: parsedBody.data.feedback,
+          },
+        },
+      });
 
       res.status(202).json({
         success: true,
@@ -1379,7 +1284,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   router.post('/:id/cancel', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       const reason = 'run_cancelled_by_operator';
 
@@ -1394,31 +1298,20 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         caller: 'runs.router.cancel',
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.cancelled',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-              },
-              after: {
-                status: 'cancelled',
-                reason,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run cancellation');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.cancelled',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+          },
+          after: {
+            status: 'cancelled',
+            reason,
+          },
+        },
+      });
 
       res.json({ success: true });
     } catch (error) {
@@ -1519,10 +1412,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         vulnerableCommitSha: parsedBody.data.vulnerableCommitSha,
         requestedByUserId: actorId,
       });
-      await auditService.log({
-        organizationId: orgId,
-        actorId,
-        actorType: 'user',
+      await auditRequest(auditService, req, orgId, {
         action: 'code_review.fix_requested',
         resourceType: 'code_review_finding',
         resourceId: req.params.findingId,
@@ -1534,7 +1424,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             status: fixRequest.status,
           },
         },
-        metadata: buildAuditMetadata(req),
       });
       res.status(fixRequest.status === 'requested' ? 202 : 200).json(fixRequest);
     } catch (error) {

@@ -9,8 +9,7 @@ import {
   hasMeaningfulRoeAnswers,
 } from '@/domains/security-ops/context-setup/ContextSetupDocumentService';
 import { securityOpsScopeService } from '@/domains/security-ops/scopes/securityOpsScopeService';
-import { sendApiError, ERROR_CODES, toAppError, sendRouteError, sendInvalidRequest } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { sendApiError, ERROR_CODES, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import {
@@ -21,16 +20,11 @@ import {
   OrgContextSetupGenerateBodySchema,
   ScopeContextSetupGenerateBodySchema,
 } from './context-setup.schemas';
+import { auditRequest } from './auditRequest';
 
 const orgService = securityOpsOrganizationService;
 const scopeService = securityOpsScopeService;
 const auditService = securityOpsAuditService;
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 const writeDocumentResponse = (
   res: {
@@ -84,21 +78,12 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
       const document = buildOrgFallbackDocument(parsed.data.answers);
       writeDocumentResponse(res, document);
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'context_setup.org_document_compiled',
-          resourceType: 'organization',
-          resourceId: orgId,
-          changes: { after: { source: 'answers' } },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.warn({ err: auditErr, userId, orgId }, '[context-setup] Failed to write org compile audit log');
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'context_setup.org_document_compiled',
+        resourceType: 'organization',
+        resourceId: orgId,
+        changes: { after: { source: 'answers' } },
+      });
     } catch (error) {
       sendRouteError(res, error, 'Failed to compile organization context document');
     }
@@ -130,24 +115,13 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
       const document = buildRoeFallbackDocument(parsed.data.answers);
       writeDocumentResponse(res, document);
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'context_setup.scope_roe_compiled_draft',
-          resourceType: 'organization',
-          resourceId: orgId,
-          changes: { after: { source: 'answers' } },
-          metadata: {
-            ...buildAuditMetadata(req),
-            scopeName: parsed.data.seed?.scopeName ?? null,
-          },
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.warn({ err: auditErr, userId, orgId }, '[context-setup] Failed to write draft scope compile audit log');
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'context_setup.scope_roe_compiled_draft',
+        resourceType: 'organization',
+        resourceId: orgId,
+        changes: { after: { source: 'answers' } },
+        metadata: { scopeName: parsed.data.seed?.scopeName ?? null },
+      });
     } catch (error) {
       sendRouteError(res, error, 'Failed to compile draft scope document');
     }
@@ -184,21 +158,12 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
       const document = buildRoeFallbackDocument(parsed.data.answers);
       writeDocumentResponse(res, document);
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'context_setup.scope_roe_compiled',
-          resourceType: 'scope',
-          resourceId: scope.scope.id,
-          changes: { after: { source: 'answers' } },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.warn({ err: auditErr, userId, scopeId: scope.scope.id }, '[context-setup] Failed to write scope compile audit log');
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'context_setup.scope_roe_compiled',
+        resourceType: 'scope',
+        resourceId: scope.scope.id,
+        changes: { after: { source: 'answers' } },
+      });
     } catch (error) {
       sendRouteError(res, error, 'Failed to compile scope document', { scopeId: req.params.id });
     }

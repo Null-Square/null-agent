@@ -7,6 +7,7 @@ import path from 'path';
 import { createAgentRouter } from './controllers/ai-agent/AgentRouter';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requestIdMiddleware } from '@/shared/middleware/requestId';
+import { auditOwnerLinkUsed } from './controllers/auditRequest';
 import { createAuthRouter } from './controllers/auth';
 import { createProfileRouter } from './controllers/profile';
 import { createNotificationsRouter } from '@/interfaces/http/controllers/notifications.router';
@@ -254,7 +255,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
   // without re-introducing that. Guarded by the "exactly once" cases in
   // tests/integration/api-gateway/rate-limit.contract.test.ts.
   app.use('/api/auth', trafficLimits.auth);
-  app.use('/api/auth', createAuthRouter());
+  app.use('/api/auth', createAuthRouter({ onOwnerLinkUsed: auditOwnerLinkUsed }));
   // Not under /api: ChatGPT's redirect is a browser navigation that carries no owner key; the
   // attempt's one-time state admits it (model.router.ts).
   app.use('/auth/callback', trafficLimits.auth, createChatGptCallbackRouter(chatGptSignIn));

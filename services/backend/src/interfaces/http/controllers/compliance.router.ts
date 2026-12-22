@@ -33,6 +33,7 @@ import {
   sendInvalidRequest,
 } from '@/shared/errors';
 import { logger } from '@/shared/logger';
+import { auditRequest } from './auditRequest';
 import { organizationOfRequest } from './organizationOfRequest';
 
 const ComplianceProfileQuerySchema = z.object({
@@ -185,12 +186,6 @@ const evidenceUpload = multer({
     fileSize: EVIDENCE_UPLOAD_MAX_BYTES,
     files: 1,
   },
-});
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId,
-  ip: req.ip,
-  userAgent: req.get('user-agent') ?? null,
 });
 
 const firstString = (value: unknown): string | undefined => {
@@ -440,22 +435,16 @@ export function createComplianceRouter(): Router {
           exclusionReason: parsedBody.data.exclusionReason ?? null,
           actorUserId: req.user?.id ?? null,
         });
-        if (req.user?.id) {
-          await auditService.log({
-            organizationId: orgId,
-            actorId: req.user.id,
-            actorType: 'user',
-            action: 'compliance.control_state.bulk_updated',
-            resourceType: 'compliance_control_group',
-            resourceId: frameworkParse.data,
-            changes: {
-              state: parsedBody.data.state,
-              exclusionReason: parsedBody.data.exclusionReason ?? null,
-              controlIds: states.map((state) => state.controlId),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.control_state.bulk_updated',
+          resourceType: 'compliance_control_group',
+          resourceId: frameworkParse.data,
+          changes: {
+            state: parsedBody.data.state,
+            exclusionReason: parsedBody.data.exclusionReason ?? null,
+            controlIds: states.map((state) => state.controlId),
+          },
+        });
         res.json({ states, updatedCount: states.length });
       } catch (error) {
         sendRouteError(res, error, 'Failed to bulk update compliance control states');
@@ -771,30 +760,20 @@ export function createComplianceRouter(): Router {
       });
       uploadedFilePath = null;
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.created',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              title: evidence.title,
-              status: evidence.status,
-              scopeId: evidence.scopeId,
-              mappings: evidence.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.created',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          title: evidence.title,
+          status: evidence.status,
+          scopeId: evidence.scopeId,
+          mappings: evidence.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+          })),
+        },
+      });
 
       res.status(201).json({ evidence });
     } catch (error) {
@@ -824,28 +803,18 @@ export function createComplianceRouter(): Router {
         mappings: parsedBody.data.mappings,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.created_from_finding',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              findingId: parsedBody.data.findingId,
-              mappings: evidence.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write finding evidence audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.created_from_finding',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          findingId: parsedBody.data.findingId,
+          mappings: evidence.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+          })),
+        },
+      });
 
       res.status(201).json({ evidence });
     } catch (error) {
@@ -885,32 +854,22 @@ export function createComplianceRouter(): Router {
           mappings: parsedBody.data.mappings,
         });
 
-        if (actorId) {
-          try {
-            await auditService.log({
-              organizationId: orgId,
-              actorId,
-              actorType: 'user',
-              action: 'compliance.evidence.updated',
-              resourceType: 'compliance_evidence_item',
-              resourceId: evidence.id,
-              changes: {
-                title: evidence.title,
-                evidenceType: evidence.evidenceType,
-                validUntil: evidence.validUntil?.toISOString() ?? null,
-                mappings: evidence.mappings.map((mapping) => ({
-                  frameworkKey: mapping.frameworkKey,
-                  controlId: mapping.controlId,
-                  mappingSource: mapping.mappingSource,
-                  confidence: mapping.confidence,
-                })),
-              },
-              metadata: buildAuditMetadata(req),
-            });
-          } catch (auditError) {
-            logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence update audit log');
-          }
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.evidence.updated',
+          resourceType: 'compliance_evidence_item',
+          resourceId: evidence.id,
+          changes: {
+            title: evidence.title,
+            evidenceType: evidence.evidenceType,
+            validUntil: evidence.validUntil?.toISOString() ?? null,
+            mappings: evidence.mappings.map((mapping) => ({
+              frameworkKey: mapping.frameworkKey,
+              controlId: mapping.controlId,
+              mappingSource: mapping.mappingSource,
+              confidence: mapping.confidence,
+            })),
+          },
+        });
 
         res.json({ evidence });
       } catch (error) {
@@ -926,7 +885,6 @@ export function createComplianceRouter(): Router {
     async (req, res) => {
       try {
         const orgId = await getOrgId(req);
-        const actorId = req.user?.id ?? null;
         const parsed = z.object({ id: z.string().uuid() }).safeParse(req.params);
         if (!parsed.success) {
           return sendApiError(res, { code: ERROR_CODES.VALIDATION_INVALID_FORMAT, message: 'Invalid evidence id' });
@@ -943,28 +901,18 @@ export function createComplianceRouter(): Router {
         if (artifact.storageRef) {
           await deleteUploadedEvidenceFile(resolveComplianceEvidenceStoragePath(artifact.storageRef));
         }
-        if (actorId) {
-          try {
-            await auditService.log({
-              organizationId: orgId,
-              actorId,
-              actorType: 'user',
-              action: 'compliance.evidence.deleted',
-              resourceType: 'compliance_evidence_item',
-              resourceId: evidence.id,
-              changes: {
-                title: evidence.title,
-                mappings: evidence.mappings.map((mapping) => ({
-                  frameworkKey: mapping.frameworkKey,
-                  controlId: mapping.controlId,
-                })),
-              },
-              metadata: buildAuditMetadata(req),
-            });
-          } catch (auditError) {
-            logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence deletion audit log');
-          }
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.evidence.deleted',
+          resourceType: 'compliance_evidence_item',
+          resourceId: evidence.id,
+          changes: {
+            title: evidence.title,
+            mappings: evidence.mappings.map((mapping) => ({
+              frameworkKey: mapping.frameworkKey,
+              controlId: mapping.controlId,
+            })),
+          },
+        });
         res.json({ deleted: true });
       } catch (error) {
         sendRouteError(res, error, 'Failed to delete evidence item');
@@ -996,29 +944,19 @@ export function createComplianceRouter(): Router {
         mappings: parsedBody.data.mappings,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.mappings_updated',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              mappings: parsedBody.data.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-                mappingSource: mapping.mappingSource ?? 'user_declared',
-                confidence: mapping.confidence ?? 'medium',
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence mapping audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.mappings_updated',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          mappings: parsedBody.data.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+            mappingSource: mapping.mappingSource ?? 'user_declared',
+            confidence: mapping.confidence ?? 'medium',
+          })),
+        },
+      });
 
       res.json({ evidence });
     } catch (error) {
@@ -1048,26 +986,16 @@ export function createComplianceRouter(): Router {
         expiresAt: parsedBody.data.expiresAt,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.accepted_risk.created',
-            resourceType: 'compliance_accepted_risk',
-            resourceId: acceptedRisk.id,
-            changes: {
-              frameworkKey: acceptedRisk.frameworkKey,
-              controlId: acceptedRisk.controlId,
-              expiresAt: acceptedRisk.expiresAt.toISOString(),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), acceptedRiskId: acceptedRisk.id }, '[compliance] Failed to write accepted risk audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.accepted_risk.created',
+        resourceType: 'compliance_accepted_risk',
+        resourceId: acceptedRisk.id,
+        changes: {
+          frameworkKey: acceptedRisk.frameworkKey,
+          controlId: acceptedRisk.controlId,
+          expiresAt: acceptedRisk.expiresAt.toISOString(),
+        },
+      });
 
       res.status(201).json({ acceptedRisk });
     } catch (error) {

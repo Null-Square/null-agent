@@ -16,6 +16,7 @@ import {
   ModelConnectBodySchema,
   ModelKeyBodySchema,
 } from './model.schemas';
+import { auditOwnRequest } from './auditRequest';
 
 /** Connecting a model, or sending its key or token anywhere, is an organization settings edit. */
 const MODEL_WRITE = 'organization.manage' as const;
@@ -86,7 +87,13 @@ export function createModelRouter(deps: ModelRouterDeps): Router {
     const connection = body.method === 'chatgpt'
       ? await models.connectChatGpt({ model: body.model })
       : await models.connectWithKey({ provider: body.provider, model: body.model, apiKey: body.apiKey });
-    res.json({ connection: toConnectionDto(connection) });
+    const connected = toConnectionDto(connection);
+    await auditOwnRequest(req, {
+      action: 'model.connected',
+      resourceType: 'model',
+      changes: { after: { method: body.method, provider: connected.provider, model: connected.model } },
+    });
+    res.json({ connection: connected });
   }));
 
   router.get('/chatgpt/models', handle(async (_req, res) => {
@@ -108,8 +115,10 @@ export function createModelRouter(deps: ModelRouterDeps): Router {
     res.json({ ok: result.ok, latencyMs: result.latencyMs, message: result.message });
   }));
 
-  router.delete('/', requireCapability(MODEL_WRITE), handle(async (_req, res) => {
-    res.json(await models.disconnect());
+  router.delete('/', requireCapability(MODEL_WRITE), handle(async (req, res) => {
+    const result = await models.disconnect();
+    await auditOwnRequest(req, { action: 'model.disconnected', resourceType: 'model' });
+    res.json(result);
   }));
 
   return router;

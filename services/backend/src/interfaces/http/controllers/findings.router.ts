@@ -54,6 +54,7 @@ import { logger } from '@/shared/logger';
 import type { AttackResultV1 } from '@/domains/agent-brain/domain/workers/attackContracts';
 import { FindingDispositionVerificationService } from '@/domains/security-ops/findings/FindingDispositionVerificationService';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { auditRequest } from './auditRequest';
 import { customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
 import { organizationOfRequest } from './organizationOfRequest';
 import {
@@ -114,12 +115,6 @@ const ALLOWED_FIX_EFFORT = new Set<FindingFixEffort>(['trivial', 'low', 'medium'
 const PLANNER_TOOL_POLICY: ToolAccessPolicy = {
   allow: ['submit_plan', 'query_inventory', 'query_findings', 'query_notes', 'file_read', 'file_write'],
 };
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -736,34 +731,22 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       });
       const run = startResult.run;
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: mode === 'validate' ? 'finding.validate_triggered' : 'finding.retest_triggered',
-          resourceType: 'finding',
-          resourceId: findingRow.id,
-          changes: {
-            after: {
-              runId: run.id,
-              sessionId: startResult.sessionId,
-              scopeId: findingRow.scopeId,
-              goal: runGoal,
-              lifecycleMode: mode,
-              runStatus: run.status,
-              runnerId: startResult.runner?.id ?? null,
-            },
+      await auditRequest(auditService, req, orgId, {
+        action: mode === 'validate' ? 'finding.validate_triggered' : 'finding.retest_triggered',
+        resourceType: 'finding',
+        resourceId: findingRow.id,
+        changes: {
+          after: {
+            runId: run.id,
+            sessionId: startResult.sessionId,
+            scopeId: findingRow.scopeId,
+            goal: runGoal,
+            lifecycleMode: mode,
+            runStatus: run.status,
+            runnerId: startResult.runner?.id ?? null,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error(
-          { err: auditErr, findingId: findingRow.id, mode, runId: run.id },
-          '[findings] Failed to write audit log for lifecycle trigger',
-        );
-      }
+        },
+      });
 
       await db.insert(runEvents).values({
         runId: run.id,
@@ -1311,27 +1294,18 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         }
       }
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'finding.bulk_updated',
-          resourceType: 'finding',
-          changes: {
-            after: {
-              action,
-              updatedCount,
-              requestedCount: uniqueFindingIds.length,
-              params: params ?? null,
-            },
+      await auditRequest(auditService, req, orgId, {
+        action: 'finding.bulk_updated',
+        resourceType: 'finding',
+        changes: {
+          after: {
+            action,
+            updatedCount,
+            requestedCount: uniqueFindingIds.length,
+            params: params ?? null,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error({ err: auditErr, action }, '[findings] Failed to write audit log for bulk action');
-      }
+        },
+      });
 
       res.json({ updatedCount });
     } catch (error) {

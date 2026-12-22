@@ -43,6 +43,7 @@ import {
   WorkerStartStopPolicy,
 } from '@/domains/agent-brain/application/services/WorkerStartStopPolicy';
 import { writeWorkbenchActionTrace } from './helpers/workbenchLifecycle';
+import { auditOwnRequest } from '../../auditRequest';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PDF_REPORT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -453,6 +454,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       // Sessions can be linked as the primary run session, the planner session, or the executor session.
       let runRow:
         | {
+            runId: string;
             runTitle: string | null;
             runGoal: string | null;
             scopeName: string | null;
@@ -463,6 +465,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       if (UUID_RE.test(sessionId)) {
         [runRow] = await db
           .select({
+            runId: runs.id,
             runTitle: runs.title,
             runGoal: runs.goal,
             scopeName: scopesTable.name,
@@ -545,7 +548,13 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="report-${safeTitle}-${sessionId.substring(0, 8)}.pdf"`);
       res.setHeader('Content-Length', pdfBuffer.length);
-      
+
+      await auditOwnRequest(req, {
+        action: 'report.exported',
+        resourceType: runRow ? 'run' : 'session',
+        resourceId: runRow?.runId ?? sessionId,
+        changes: { after: { format: 'pdf', title, sessionId } },
+      });
       res.send(pdfBuffer);
     }),
   );
@@ -641,6 +650,12 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
         reason: blockedReason,
         result: 'accepted',
       });
+      await auditOwnRequest(req, {
+        action: 'session.started',
+        resourceType: 'session',
+        resourceId: sessionId,
+        changes: { before: { stoppedBecause: blockedReason } },
+      });
 
       const executionReadModel = await services.sessionStore.getExecutionReadModel(sessionId);
 
@@ -730,6 +745,12 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
         reason,
         result: 'accepted',
         extra: { source: 'stop' },
+      });
+      await auditOwnRequest(req, {
+        action: 'session.stopped',
+        resourceType: 'session',
+        resourceId: sessionId,
+        changes: { after: { reason } },
       });
 
       log.info({ sessionId }, '[Stop] Session stopped by user');

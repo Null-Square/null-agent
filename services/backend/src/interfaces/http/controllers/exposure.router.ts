@@ -22,6 +22,8 @@ import { AppError, ERROR_CODES, sendApiError, sendRouteError } from '@/shared/er
 import { logger } from '@/shared/logger';
 import type { ExecutionSelection } from '@/domains/agent-brain/domain/runtime/ExecutionRuntimeRegistry';
 import { organizationOfRequest } from './organizationOfRequest';
+import { securityOpsAuditService } from '@/domains/security-ops/audit/securityOpsServices';
+import { auditRequest } from './auditRequest';
 
 const COMPONENT_CORRECTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -286,6 +288,14 @@ export function createExposureRouter(deps: {
         matchId: req.params.id,
       });
 
+      if (!result.alreadyRunning) {
+        await auditRequest(securityOpsAuditService, req, orgId, {
+          action: 'exposure.check_started',
+          resourceType: 'exposure',
+          resourceId: req.params.id,
+          changes: { after: { runId: result.runId } },
+        });
+      }
       return res.status(result.alreadyRunning ? 200 : 202).json(result);
     } catch (error) {
       sendRouteError(res, error, 'Verification request rejected', { matchId: req.params.id });
@@ -410,6 +420,19 @@ export function createExposureRouter(deps: {
         );
       }
 
+      await auditRequest(securityOpsAuditService, req, orgId, {
+        action: 'exposure.component_corrected',
+        resourceType: 'exposure',
+        resourceId: req.params.id,
+        changes: {
+          after: {
+            component: context.componentKey,
+            correction: action,
+            correctedVersion: override.correctedVersion,
+            reason,
+          },
+        },
+      });
       return res.json({ override, reconciliationPending });
     } catch (error) {
       sendRouteError(res, error, 'Failed to save component correction');
@@ -466,6 +489,14 @@ export function createExposureRouter(deps: {
         }
       }
 
+      if (removed.length > 0) {
+        await auditRequest(securityOpsAuditService, req, orgId, {
+          action: 'exposure.component_correction_removed',
+          resourceType: 'exposure',
+          resourceId: req.params.id,
+          changes: { before: { component: context.componentKey } },
+        });
+      }
       return res.json({ removed: removed.length > 0, reconciliationPending });
     } catch (error) {
       sendRouteError(res, error, 'Failed to remove component correction');
@@ -519,6 +550,12 @@ export function createExposureRouter(deps: {
         toState: 'dismissed',
         actorUserId: req.user?.id ?? null,
         note: reason,
+      });
+      await auditRequest(securityOpsAuditService, req, orgId, {
+        action: 'exposure.dismissed',
+        resourceType: 'exposure',
+        resourceId: req.params.id,
+        changes: { after: { state: 'dismissed', reason } },
       });
 
       return res.json({ id: req.params.id, state: 'dismissed' });
