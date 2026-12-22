@@ -196,6 +196,10 @@ services:
       NULL_AI_LAB_TARGETS: "${NULL_AI_LAB_TARGETS-juice-shop.lab}"
       # Private networks you test from this computer. sandbox-gateway opens the same ones.
       NULL_AI_PRIVATE_NETWORKS: "${NULL_AI_PRIVATE_NETWORKS:-}"
+      # Your own callback server (interactsh), and a key that makes the vulnerability lists load faster.
+      INTERACTSH_SERVER_URL: "${INTERACTSH_SERVER_URL:-}"
+      INTERACTSH_SERVER_AUTH_TOKEN: "${INTERACTSH_SERVER_AUTH_TOKEN:-}"
+      THREAT_WATCH_NVD_API_KEY: "${THREAT_WATCH_NVD_API_KEY:-}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       # Model keys, stored (encrypted) as the seeded models' keys on start.
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
