@@ -1,68 +1,89 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.svg" />
-  <img alt="Null AI — The open-source AI pentester" src="docs/images/hero-dark.svg" width="100%" />
-</picture>
+<img src="docs/images/banner.svg" alt="Null AI. The AI pentester that runs on your own computer." width="100%" />
 
-<br /><br />
+<br />
 
-**Plans the test, runs 55 real security tools in a sealed sandbox, proves every finding, and writes the report — locally, with your own model.**
+**It plans the test, attacks your own systems with 55 real security tools in a sealed sandbox,<br />
+proves what it finds, and writes the report. Your computer. Your model. Your rules.**
 
 <p>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F5D13A?style=flat&labelColor=111111" alt="License: Apache-2.0" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-3.2.2-F5D13A?style=flat&labelColor=111111" alt="Version 3.2.2" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Null-Square/null-agent/ci.yml?style=flat&label=CI&labelColor=111111" alt="CI Status" /></a>
-  <img src="https://img.shields.io/badge/docker-compose%2028.1%2B-111111?style=flat&logo=docker&logoColor=F5D13A" alt="Docker Compose 28.1+" />
-  <img src="https://img.shields.io/badge/node-22%2B-111111?style=flat&logo=node.js&logoColor=F5D13A" alt="Node.js 22+" />
-  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F5D13A?style=flat&labelColor=111111" alt="PRs Welcome" /></a>
+  <a href="#free-to-use-not-to-resell"><img src="https://img.shields.io/badge/license-FSL--1.1--ALv2-F5D13A?style=flat-square&labelColor=000000" alt="License: FSL-1.1-ALv2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/github/package-json/v/Null-Square/null-agent?style=flat-square&label=version&labelColor=000000&color=F5D13A" alt="Version" /></a>
+  <a href="https://github.com/Null-Square/null-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Null-Square/null-agent/ci.yml?style=flat-square&label=CI&labelColor=000000" alt="CI status" /></a>
+  <img src="https://img.shields.io/badge/Docker-28.1%2B-F5D13A?style=flat-square&labelColor=000000&logo=docker&logoColor=FFFFFF" alt="Docker Engine 28.1 or later" />
 </p>
 
 <p>
-  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#your-first-test">First test</a> &nbsp;·&nbsp;
   <a href="#bring-your-own-model">Models</a> &nbsp;·&nbsp;
-  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
-  <a href="#security-arsenal">55 Tools &amp; 108 Skills</a> &nbsp;·&nbsp;
-  <a href="#security-model">Security</a> &nbsp;·&nbsp;
-  <a href="#development">Develop</a>
+  <a href="#sealed-by-design">Architecture</a> &nbsp;·&nbsp;
+  <a href="#55-tools-108-skills">Tools and skills</a> &nbsp;·&nbsp;
+  <a href="#free-to-use-not-to-resell">License</a>
 </p>
 
 <br />
 
 <a href="docs/images/null-ai-trailer.mp4">
-  <img src="docs/images/null-ai-trailer.webp" alt="Null AI trailer: docker compose up, connect a model, a verified Juice Shop scope, Start, the workbench running sqlmap in the sandbox, a confirmed SQL injection with its evidence, and the PDF report" width="100%" />
+  <img src="docs/images/null-ai-trailer.webp" alt="The trailer. Somebody types ' OR 1=1-- into a sign-in form and is welcomed as admin. Find it first: docker compose up starts Null AI with 55 tools in a sealed sandbox. It finds the hole, proves it, and writes the report." width="100%" />
 </a>
 
-<sub>
-  <a href="docs/images/null-ai-trailer.mp4">Watch in full resolution (MP4)</a> · Real screens from the app, zoomed for clarity. The run is illustrated, against OWASP Juice Shop.
-</sub>
+<sub><a href="docs/images/null-ai-trailer.mp4">Watch it in full resolution</a> (34 seconds). These are real screens, filled with an example test of the practice shop <a href="https://owasp.org/www-project-juice-shop/">OWASP Juice Shop</a>.</sub>
 
 </div>
 
----
+<br />
 
-## What Null AI does
+## How a test goes
 
-Null AI is a complete, local-first security testing platform built for a single operator. Instead of summarizing scanner output or guessing vulnerabilities, it executes end-to-end assessments inside an isolated container environment and refuses to promote a lead to a finding until an independent validation step proves it.
+<img src="docs/images/plans.webp" alt="Plans it. The app shows a plan that waits for an answer: approve it, ask for changes, or discard it." width="100%" />
 
-| Discipline | How it works |
+Say what worries you, or take what Null AI suggests. It reads what may be tested and writes a plan. The plan starts by itself, or waits until you have approved it. You choose.
+
+<br />
+
+<img src="docs/images/finds.webp" alt="Finds it. The agent sends a sign-in request with ' OR 1=1-- as the address and gets a valid administrator session." width="100%" />
+
+Then it works the way a pentester does. It maps what is there, follows what looks odd, and runs real tools against it. You see every command, and one sentence from you is enough to change its course.
+
+<br />
+
+<img src="docs/images/proves.webp" alt="Proves it. A critical, confirmed risk: SQL injection in the sign-in form gives administrator access, with evidence and the steps to repeat it." width="100%" />
+
+A suspicion is not a finding. Each one goes through a separate step that repeats it from a clean start, wherever that is safe, and keeps the proof. Only then is it called confirmed.
+
+<br />
+
+<img src="docs/images/writes.webp" alt="Writes it down. Two pages of the PDF report: the summary, and the first finding with its request and a screenshot." width="100%" />
+
+The report says what matters in its first lines and carries the proof: the request, the answer, how to repeat it, how to fix it. Read it in the app, or take it with you as PDF or Markdown.
+
+<br />
+
+## You watch, and you steer
+
+<img src="docs/images/workbench.webp" alt="The workbench, half in the dark theme and half in the light one. On the left the navigation and the conversation with the agent, on the right the console with a running sqlmap command, and the plan with its steps." width="100%" />
+
+In the workbench you talk with the agent while it works. Beside the conversation you see each command with its output, and how far the plan has come. Stop it whenever you like. A message from you, and it goes on.
+
+<br />
+
+## Three ways to look at what you own
+
+| Kind | What it does |
 | :--- | :--- |
-| **Autonomous Pentesting** | Maps the attack surface, enumerates services and endpoints, and tests weaknesses the way a human pentester would. Every finding passes a separate validation gate with reproducible proof. |
-| **Whitebox & Code Review** | Reads source code from a local folder or a public Git URL pinned to a specific commit. Attach code to a live target and Null AI automatically elevates the pentest to source-aware whitebox testing. |
-| **Compliance Readiness** | Runs evidence-backed readiness reviews across **SOC 2**, **ISO 27001**, **NIST CSF**, **PCI DSS**, **HIPAA**, and **GDPR** using the evidence and controls you supply. |
-| **Proof-First Reports** | Keeps raw commands, HTTP traces, and source citations linked to every finding. Renders executive and technical reports to PDF directly on your machine. |
+| **Pentest** | Tests your websites, APIs and networks from the outside. Connect the source code too, and it reads the code first and then attacks the running system with what it learned. |
+| **Code&nbsp;review** | Reads one exact commit from a folder or a public git address, and shows each weakness with its file and line. |
+| **Compliance** | Goes through the controls of SOC 2, ISO 27001, NIST CSF, PCI DSS, HIPAA or GDPR, and records what holds, what does not, and why. |
 
-**Under the hood:**
-- **55 real security tools** pre-wired in the sandbox (`nmap`, `nuclei`, `sqlmap`, `ffuf`, `semgrep`, `trivy`, `mitmproxy`, `dalfox`, `jwt-tool`, headless Chromium, and more).
-- **108 executable domain skills** encoding real methodology for IDOR, JWT attacks, OAuth/OIDC, GraphQL, request smuggling, SSRF, race conditions, cloud, Kubernetes, and modern web frameworks.
-- **100% local state** — Postgres, local S3-compatible object storage (SeaweedFS), encrypted credentials, and PDF rendering stay on your machine.
+**Automations** start any of them on a schedule, or when something happens: a new asset, a new risk, a finished assessment. In between, Null AI compares newly published vulnerabilities (NVD, CISA KEV, EPSS) with the software it has seen on your systems.
 
----
+<br />
 
 ## Quick start
 
-**Requirements:** [Docker](https://docs.docker.com/get-docker/) (Engine **28.1+** or current Docker Desktop) and [Git](https://git-scm.com/).
+You need [Git](https://git-scm.com/) and [Docker](https://docs.docker.com/get-docker/): Docker Desktop 4.42 or later, or Docker Engine 28.1 or later with Compose 2.36 or later.
 
 ```sh
 git clone https://github.com/Null-Square/null-agent.git
@@ -71,63 +92,62 @@ docker compose --profile lab up -d
 docker compose exec backend npm run link
 ```
 
-Open the printed `http://localhost:8080/#key=…` link once, and you are signed in as you. The first start builds every image on your computer, the sandbox with its 55 tools included, which takes a while. Later starts take seconds.
+Open the link that the last command prints. It signs your browser in as the owner, so keep it to yourself. Setup then asks for four things: your model, your organization, your website, and your word that you may test it.
 
-The `lab` profile also starts [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/) inside the sandbox network as a safe practice target (`juice-shop.lab`). Leave out `--profile lab` once you test your own authorized targets.
+The first start builds everything on your computer, the sandbox with its 55 tools included. That takes a while. Later starts take seconds.
 
 | Command | What it does |
 | :--- | :--- |
-| `docker compose --profile lab up -d` | Start Null AI |
-| `docker compose exec backend npm run link` | Print your sign-in link again (it signs a browser in as you, so keep it private) |
-| `docker compose --profile lab down` | Stop it; your data stays |
-| `docker compose logs -f` | Follow the logs |
-| `docker compose ps` | Show what is running |
-| `git pull`, then `docker compose --profile lab up -d --build` | Update to the newest version |
+| `docker compose --profile lab up -d` | Starts Null AI, together with a practice shop to test on |
+| `docker compose exec backend npm run link` | Prints your sign-in link again |
+| `docker compose --profile lab down` | Stops it. Your data stays |
+| `docker compose logs -f` | Follows the logs |
+| `git pull`, then the first command with `--build` | Updates to the newest version |
 
-Settings and model keys live in `.env` next to `docker-compose.yml` (see [`.env.example`](.env.example)).
+Settings and model keys go into a file named `.env` next to `docker-compose.yml`. [`.env.example`](.env.example) explains each of them.
 
-First-time setup asks for four things: **your model**, **your organization**, **your target**, and **your authorization to test it**.
-
----
+<br />
 
 ## Your first test
 
-<p align="center">
-  <img src="docs/images/scope.png" alt="Null AI scope view for OWASP Juice Shop — verified target with source code connected for whitebox testing" width="100%" />
-</p>
+The practice shop is [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/), a web shop that is broken on purpose. It runs inside the sandbox network, and testing it needs no proof.
 
-Try a full end-to-end assessment against the bundled OWASP Juice Shop lab:
+1. In setup, enter `juice-shop.lab` as your website.
+2. If you like, open the **Code** section of the scope and connect `https://github.com/juice-shop/juice-shop.git`, so that the agent can read the source as well.
+3. On **Home**, press **Start the assessment**. Follow it in the workbench, and find what it proved under **Risks**.
 
-1. **Add the practice target** — In setup, enter `juice-shop.lab` as the website. Practice targets need no proof.
-2. **Enable whitebox mode (optional)** — Open the scope's **Code** section and attach `https://github.com/juice-shop/juice-shop.git`. Null AI can now correlate live behavior with source code and run standalone **Code Review** assessments.
-3. **Run the pentest** — Go to **Home**, choose **Pentest**, and click **Start the assessment**. Follow live planning and tool execution under **Assessments**, then inspect validated findings and evidence under **Risks**.
+When you move on to your own systems, leave out `--profile lab`.
 
 > [!IMPORTANT]
-> **Authorized testing only.** Null AI tests a public website or address only after you have shown that you control it, with a DNS TXT record or a small file on it. Test only systems you own or have explicit written authorization to assess.
+> **Test only what is yours.** Null AI tests a public address only after you have shown that you control it, with a DNS record or a small file on the server. Everything you test has to belong to you, or you need written permission for it.
 
----
+**Your internal network** is closed to the sandbox until you name the part you may test, in `.env`:
+
+```dotenv
+NULL_AI_PRIVATE_NETWORKS=10.20.0.0/24,192.168.50.7
+```
+
+<br />
 
 ## Bring your own model
 
-<p align="center">
-  <img src="docs/images/model.png" alt="Null AI model settings: Continue with ChatGPT, Claude API key, or another provider" width="100%" />
-</p>
-
-Connect a model during onboarding or anytime under **Settings → Model**:
+Connect one during setup, or later under **Settings → Model**.
 
 | Provider | How to connect |
 | :--- | :--- |
-| **ChatGPT** | Choose **Continue with ChatGPT** to sign in with your ChatGPT plan. *(Workspace admins may need to allow third-party apps.)* |
-| **Anthropic (Claude)** | Provide a [Claude API key](https://platform.claude.com/docs/en/get-api-key). |
-| **OpenAI, DeepSeek, Qwen, Moonshot** | Select **Another provider** and paste an API key. Available models load from the provider's catalog. |
-| **Ollama, vLLM, LM Studio, or Custom Gateway** | Add any OpenAI-compatible server with streaming and tool calling to [`services/backend/config/seeds/models.seed.json`](services/backend/config/seeds/README.md). |
+| **ChatGPT** | **Continue with ChatGPT** signs in with your ChatGPT plan. In a workspace, an admin may have to allow third-party apps. |
+| **Anthropic (Claude)** | A [Claude API key](https://platform.claude.com/docs/en/get-api-key) |
+| **OpenAI, DeepSeek, Qwen, Moonshot** | An API key, under **Another provider** |
+| **Ollama, vLLM, LM Studio, your own gateway** | Any server that speaks the OpenAI format with streaming and tool calls, added to [`models.seed.json`](services/backend/config/seeds/README.md) |
 
-You can also supply keys via `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `QWEN_API_KEY`, `MOONSHOT_API_KEY` — see [`.env.example`](.env.example)) to auto-connect on startup.
+Keys can also come from `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `QWEN_API_KEY`, `MOONSHOT_API_KEY`).
 
 <details>
-<summary><strong>Example: connect a local Ollama model</strong></summary>
+<summary><strong>Example: a model on this computer, with Ollama</strong></summary>
 
-Add an entry to [`services/backend/config/seeds/models.seed.json`](services/backend/config/seeds/README.md) (use `http://host.docker.internal:11434/v1` when running Null AI in Docker Compose):
+<br />
+
+Add an entry to [`services/backend/config/seeds/models.seed.json`](services/backend/config/seeds/README.md):
 
 ```json
 {
@@ -140,136 +160,122 @@ Add an entry to [`services/backend/config/seeds/models.seed.json`](services/back
 }
 ```
 
-Your model must support OpenAI-compatible chat completions with **streaming** and **tool calls**. On Linux, start Ollama with `OLLAMA_HOST=0.0.0.0` so the backend container can reach it.
+On Linux, start Ollama with `OLLAMA_HOST=0.0.0.0`, so that the backend container can reach it.
 
 </details>
 
-Your chosen model provider receives only the prompts and tool context the agent sends it. Nothing else leaves your machine.
+**No account, no telemetry.** Your model provider receives what the agent sends it, and your targets receive the tests. Besides that, Null AI loads public vulnerability lists, and some tools ask public sources such as certificate logs. Nothing goes to us.
 
----
+<br />
 
-## Architecture
+## Sealed by design
 
-Null AI separates **control**, **execution**, and **validation** so findings are evidence-backed and sandboxed tools can never reach your host or local network.
+<img src="docs/images/architecture.svg" alt="How Null AI is built. On your computer: your browser, Null AI, your data, and a sealed sandbox network with 55 tools, a practice shop and a gateway as the only way out. Outside: your model, your targets, and your own network, which stays closed." width="100%" />
 
-```mermaid
-flowchart LR
-    User["Operator Browser<br/>(127.0.0.1 + Owner Key)"] --> App["Null AI App & Backend<br/>(Express + Drizzle)"]
+| The promise | How it is kept |
+| :--- | :--- |
+| **Only&nbsp;you&nbsp;get&nbsp;in** | The app answers on `127.0.0.1` only, and only to a browser that holds your owner key. Pages of other websites are refused. |
+| **The&nbsp;tools&nbsp;stay&nbsp;in** | They run in a container on a network of its own. The only way out is a firewall that opens the public internet and closes everything private: this computer, your database, your local network. The ranges you name yourself are the exception. |
+| **Targets&nbsp;need&nbsp;proof** | A DNS record covers a domain and its subdomains, a file covers the one host it is on. The proof is looked for again every day. When it has been gone for 14 days, testing stops. |
+| **Tests&nbsp;stay&nbsp;in&nbsp;scope** | The browser, the HTTP tools and the scanners refuse addresses outside of the scope, and everything you have excluded. |
+| **Stop&nbsp;means&nbsp;stop** | Stopping an assessment ends its commands in the sandbox at once. |
+| **Secrets&nbsp;are&nbsp;encrypted** | Model keys and sign-ins for your targets are stored under keys that are made on your computer at the first start. |
+| **It&nbsp;is&nbsp;on&nbsp;record** | The audit log shows what was approved, started, changed, exported or deleted, and when. |
 
-    subgraph ControlPlane["Control Plane (Local Compose Network)"]
-        App --> Planner["Planner<br/>(108 Skills + RoE)"]
-        Planner --> Executor["Executors"]
-        Executor --> Validator["Independent<br/>Validation Gate"]
-        Validator --> Reports["Verified Findings<br/>& PDF Reports"]
-        App <--> DB[("PostgreSQL 16")]
-        App <--> S3[("SeaweedFS S3<br/>Traces & Workspaces")]
-    end
+[SECURITY.md](SECURITY.md) names the limits as well, and how to report a vulnerability privately.
 
-    subgraph SealedNet["Sealed Sandbox Network (inhibit_ipv4: true)"]
-        Sandbox["Ephemeral Sandbox<br/>(55 Tools + Headless Chromium)"]
-        Lab["Optional Lab<br/>(juice-shop.lab)"]
-        Gateway["sandbox-gateway<br/>(iptables Egress Firewall)"]
-    end
+<br />
 
-    Executor -- "docker exec" --> Sandbox
-    Sandbox <--> Lab
-    Sandbox --> Gateway
-    Gateway -- "Public Internet Only<br/>(LAN / Loopback / Host Blocked)" --> Targets(("Authorized Targets"))
-```
+## 55 tools, 108 skills
 
-- **Planner & Skills** — Breaks your objective into structured assessment phases, selecting from 108 methodology skills while enforcing scope boundaries and Rules of Engagement.
-- **Executors & Ephemeral Sandboxes** — Run real commands and browser automation inside isolated containers, recording discovered assets, services, and leads.
-- **Independent Validation Gate** — A lead only becomes a finding when a separate validation step reproduces and proves it, attaching the evidence chain directly to the report.
-- **Rules of Engagement** — Each scope defines off-limits paths, testing depth, and proof boundaries.
-- **Local Persistence** — All findings, assets, and runs live in PostgreSQL; traces, artifacts, and workspaces are stored in local S3-compatible SeaweedFS.
+<img src="docs/images/tools.webp" alt="A board of 55 tiles, one for each tool in the sandbox, from subfinder and nmap to sqlmap and Chromium." width="100%" />
 
----
-
-## Security arsenal
-
-Null AI ships a reproducible, smoke-tested sandbox image ([`services/sandbox`](services/sandbox/README.md)) and an audited skill catalog ([`services/backend/config/skills`](services/backend/config/skills/README.md)).
+The tools do the work, and the skills know how: 108 written methods, from access control and business logic to request smuggling, Kubernetes and OAuth. The agent picks what fits your target and reads it before it starts.
 
 <details>
-<summary><strong>55 pre-installed sandbox tools</strong> (click to expand)</summary>
+<summary><strong>All 55 tools</strong></summary>
 
-| Category | Tools |
+<br />
+
+| For | Tools |
 | :--- | :--- |
-| **Recon & Surface Discovery** | `subfinder`, `amass`, `assetfinder`, `dnsx`, `puredns`, `httpx`, `naabu`, `nmap` (+ NSE scripts), `whois`, `dig`, `cvemap` |
-| **Crawling, URLs & Fuzzing** | `katana`, `gospider`, `gau`, `urlfinder`, `ffuf`, `gobuster`, `dirsearch`, `kiterunner` (`kr`), `arjun`, `unfurl`, `qsreplace`, `anew`, `LinkFinder`, SecLists & PayloadsAllTheThings |
-| **Vulnerability & API Testing** | `nuclei` (+ templates), `sqlmap`, `dalfox`, `schemathesis`, `nikto`, `jwt-tool`, `grpcurl`, `wafw00f`, `interactsh-client`, `mitmproxy` |
-| **SAST, Dependencies & Secrets** | `semgrep`, `bandit`, `trivy`, `gitleaks`, `trufflehog`, `SecretFinder`, `retire`, `ast-grep` |
-| **TLS, Browser & Diagnostics** | `testssl.sh`, `tlsx`, `openssl`, headless `chromium`, `python3`, `node`, `curl`, `socat`, `iproute2`, `ripgrep` (`rg`), `fd`, `jq`, `yq` |
+| **Finding what is there** | `subfinder`, `amass`, `assetfinder`, `dnsx`, `puredns`, `httpx`, `naabu`, `nmap`, `whois`, `dig`, `cvemap` |
+| **Crawling and fuzzing** | `katana`, `gospider`, `gau`, `urlfinder`, `ffuf`, `gobuster`, `dirsearch`, `kiterunner`, `arjun`, `unfurl`, `qsreplace`, `anew`, `LinkFinder` |
+| **Testing websites and APIs** | `nuclei`, `sqlmap`, `dalfox`, `schemathesis`, `nikto`, `jwt-tool`, `grpcurl`, `wafw00f`, `interactsh-client`, `mitmproxy` |
+| **Code, dependencies, secrets** | `semgrep`, `bandit`, `trivy`, `gitleaks`, `trufflehog`, `SecretFinder`, `retire`, `ast-grep` |
+| **TLS, browser, everyday work** | `testssl.sh`, `tlsx`, `openssl`, `chromium`, `python3`, `node`, `curl`, `socat`, `ip`, `rg`, `fd`, `jq`, `yq` |
+
+SecLists, PayloadsAllTheThings and the nuclei templates are included. [How the image is built](services/sandbox/README.md)
 
 </details>
 
 <details>
-<summary><strong>108 executable domain skills</strong> (click to expand)</summary>
+<summary><strong>What the 108 skills cover</strong></summary>
 
-- **Web & API Exploitation:** SQLi, NoSQLi, XSS & DOM XSS, SSRF, SSTI, XXE, RCE, Command Injection, IDOR, Broken Auth, Session Management, JWT Attacks, OAuth/OIDC, CSRF, CORS, Clickjacking, HTTP Request Smuggling, Host Header & Header Injection, HTTP Parameter/Method Confusion, Web Cache Security, Race Conditions, Business Logic, Mass Assignment, Prototype Pollution, Path Traversal, Insecure Deserialization, Insecure File Uploads, Open Redirect, CSV Formula Injection, Secondary Server Injections, GraphQL, gRPC, SOAP, WebSockets, Webhook Security, Resource Consumption, Unsafe API Consumption.
-- **Frameworks, Platforms & AI:** Next.js, Express, NestJS, Django, FastAPI, Rails, Laravel, Spring Boot, WordPress, Drupal, Joomla, Auth0, Supabase, Firebase/Firestore, Grafana/Prometheus, AI Application Security, Client-Side Trust Boundaries, JS Surface Analysis, SPA Recon.
-- **Cloud, Infrastructure & Supply Chain:** AWS, Azure, GCP, Kubernetes Security, IaC & Container Security, Software Supply Chain, Network Recon, Subdomain Takeover, Cryptographic Implementation, CVE Verification, Web Security Misconfiguration.
-- **Code Review & Whitebox:** Source-Aware Whitebox, Code Review Mapping, Planning, Analysis, Validation, and Reporting.
-- **Compliance & Governance:** Compliance Planning, Technical Readiness, Access Control, Evidence Review, Governance Review, and Reporting.
-- **Tooling Methodologies:** Dedicated operational playbooks for `nmap`, `nuclei`, `httpx`, `subfinder`, `naabu`, `katana`, `ffuf`, `sqlmap`, `dalfox`, `semgrep`, `trivy`, `gitleaks`, `trufflehog`, `schemathesis`, `jwt-tool`, `grpcurl`, `interactsh`, TLS, Python, and browser automation.
+<br />
+
+- **Web and API:** SQL and NoSQL injection, XSS, SSRF, SSTI, XXE, command injection, access control, broken authentication, sessions, JWT, OAuth and OIDC, CSRF, CORS, clickjacking, request smuggling, host headers, web caches, race conditions, business logic, mass assignment, prototype pollution, path traversal, deserialization, file uploads, open redirects, GraphQL, gRPC, SOAP, WebSockets, webhooks.
+- **Frameworks and platforms:** Next.js, Express, NestJS, Django, FastAPI, Rails, Laravel, Spring Boot, WordPress, Drupal, Joomla, Auth0, Supabase, Firebase, Grafana, Prometheus, and applications built on AI models.
+- **Cloud and supply chain:** AWS, Azure, GCP, Kubernetes, containers and infrastructure as code, software supply chain, subdomain takeover, cryptography, checking known vulnerabilities.
+- **Code review and compliance:** mapping a code base, following data through it, validating what looks wrong, evidence and governance reviews.
+- **The tools themselves:** how to use nmap, nuclei, sqlmap, ffuf, semgrep, trivy and others well, and gently.
+
+[Read them all](services/backend/config/skills/README.md)
 
 </details>
 
----
+<br />
 
-## Security model
+## Good to know
 
-Null AI is designed so you can safely run active security tooling on your own workstation:
+- **A clean report is no guarantee.** An AI agent can miss things, as people can. Null AI makes sure that what it calls confirmed has been shown to work, not that nothing is left.
+- **It is a tool for one person at one computer.** It has no user accounts and does not belong on a public server. In a team, everyone runs their own.
+- **A compliance check is preparation.** It finds gaps before the auditor does. It is not a certificate.
+- **Your model does the thinking.** A stronger one finds more, and every assessment uses its tokens. You can stop at any time and go on later.
 
-| Boundary | Enforcement |
+<br />
+
+## Free to use, not to resell
+
+Null AI is under the [Functional Source License](LICENSE) (FSL-1.1-ALv2). Everybody can read the source. In practice it means:
+
+| You may | You may not |
 | :--- | :--- |
-| **Host Access** | The app and API bind exclusively to `127.0.0.1`. Every API request requires your browser's owner key (stored in `~/.null-ai/owner-key` or the backend-only Docker volume). |
-| **Sealed Sandbox Network** | Sandboxes attach to a dedicated bridge with `inhibit_ipv4: true`. Their only route out is `sandbox-gateway`, an `iptables` firewall that allows public internet traffic while rejecting RFC1918 private ranges, loopback, link-local, and `host.docker.internal` — so sandboxes cannot reach your database, the Null AI backend, your host services, or your LAN. |
-| **Target Authorization** | A public target is tested only after you have shown that you control it. A DNS TXT record covers a domain and its subdomains; a file covers the one host it is on. Null AI looks for the proof again every day, and stops testing the target when it has been gone for 14 days. Private networks, which only your own runner can reach, and the practice targets in `NULL_AI_LAB_TARGETS` need no proof. |
-| **Secrets at Rest** | Model API keys and scope credentials are encrypted in PostgreSQL using 256-bit keys auto-generated into a backend-only secrets volume on first boot. |
+| Use it in your company, on your own systems, as much as you like | Sell it, or a product built from it that does the same |
+| Read, change and share it under the same license | Host it for others as a commercial service |
+| Use it for teaching and research | Take our names and notices off it and call it yours |
 
-Read [SECURITY.md](SECURITY.md) for the full threat model and how to report security vulnerabilities privately.
+Two years after its release, each version turns into plain Apache-2.0. Versions up to 3.2.2 already are. This is a summary; the [license](LICENSE) is what counts. You would like to do something it does not allow? Write to [null@nullsquare.net](mailto:null@nullsquare.net).
 
----
+<br />
 
 ## Development
 
-**Requirements:** Node.js **22.18+** and Docker.
+You need Node.js 22.18 or later, and Docker.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-`npm run dev` starts PostgreSQL, SeaweedFS, and the sealed `sandbox-gateway` in Docker (building the sandbox image on first run), runs database migrations and seeds, and launches the backend and frontend from source. Open the link the backend prints on startup.
+This starts the database, the storage and the sealed gateway in Docker, and runs the server and the web app from source. Open the link it prints. Before you open a pull request, run `npm run typecheck`, `npm run lint` and `npm test`.
 
-Before opening a pull request, verify types, linting, and tests:
-
-```sh
-npm run typecheck
-npm run lint
-npm test
-```
-
-### Repository layout
-
-| Path | Description |
+| Path | What is in it |
 | :--- | :--- |
-| [`services/backend`](services/backend) | Express API, agent orchestration kernel, skill catalog, sandbox controller, and Drizzle/PostgreSQL persistence |
-| [`services/frontend`](services/frontend) | Web workspace (React, Vite, Tailwind) |
-| [`services/sandbox`](services/sandbox/README.md) | Reproducible Dockerfile, 55-tool manifest, version lockfile, and smoke test suite |
-| [`services/shell-server`](services/shell-server) | WebSocket private-runner bridge embedded in the sandbox image |
-| [`packages/cli`](packages/cli) | The `null-ai` command: starts the release with Docker and opens it, signed in |
-| [`packages/contracts`](packages/contracts) | Shared domain contracts and TypeScript types |
-| [`packages/design-tokens`](packages/design-tokens) | NullSquare brand tokens, assets, and shared UI primitives |
+| [`services/backend`](services/backend) | The API, the agent, its skills, the control of the sandbox, the database |
+| [`services/frontend`](services/frontend) | The web app |
+| [`services/sandbox`](services/sandbox/README.md) | The image with the 55 tools |
+| [`packages/cli`](packages/cli) | The `null-ai` command, which starts a release with Docker |
+| [`packages/contracts`](packages/contracts) | Types and rules that the server and the web app share |
+| [`packages/design-tokens`](packages/design-tokens) | Colors, icons and components |
+| [`docs/film`](docs/film) | The trailer and the pictures on this page. They are drawn by code |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) to get involved.
+[CONTRIBUTING.md](CONTRIBUTING.md) tells you the rest. There is a [code of conduct](CODE_OF_CONDUCT.md).
 
----
+<br />
 
-## Acknowledgements & license
+## Thanks
 
-Null AI is the platform built by [NullSquare](https://nullsquare.net), open-sourced for anyone to run locally on their own machine.
+To [Strix](https://github.com/usestrix/strix) (Apache-2.0), from which parts of two skills and of one prompt are adapted, to [shadcn/ui](https://github.com/shadcn-ui/ui) (MIT) for some components, and to everybody who writes and maintains the tools in the sandbox. [NOTICE](NOTICE) names them and their licenses.
 
-Portions of the GraphQL/Next.js skills and prompt structure were adapted from [Strix](https://github.com/usestrix/strix) (Apache-2.0), and select UI primitives were adapted from [shadcn/ui](https://github.com/shadcn-ui/ui) (MIT). See [NOTICE](NOTICE) for complete attribution and the licenses of third-party tools downloaded during sandbox image builds.
-
-Licensed under the [Apache License 2.0](LICENSE).
+<sub>Null AI is made by <a href="https://nullsquare.net">NullSquare</a>.</sub>
