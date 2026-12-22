@@ -6,7 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+One lane, done properly: you test what you own, from your own computer. The Docker install of 3.2.2 accepted assessments but never ran them, so please update.
+
+### License
+- **Null AI is now under the Functional Source License (FSL-1.1-ALv2).** You may use, change and share it, inside a company too. You may not sell it, or offer it or something that does the same to others as a commercial product or service. Each version becomes Apache-2.0 two years after its release. Versions up to 3.2.2 were released under Apache-2.0 and stay under it.
+
 ### Added
+- **You can approve the plan first.** The start page asks whether an assessment starts by itself once its plan is written, as before, or waits until you have approved it, asked for changes or discarded it. In the API it is the field `approvePlan`.
+- **Your office or home network can be tested straight from this computer.** Name the addresses or ranges in `NULL_AI_PRIVATE_NETWORKS` in `.env`. The sandbox reaches exactly those; every other private address stays closed.
+- Your own callback server (`INTERACTSH_SERVER_URL`, `INTERACTSH_SERVER_AUTH_TOKEN`) and a key for the NVD (`THREAT_WATCH_NVD_API_KEY`) can be set in `.env`. The Docker install did not pass them on.
 - Archive a scope, and restore it later. Archiving stops its running assessments, switches its automations off and keeps everything it found.
 - Automations can also start when something happens: a new asset or risk, a risk that changes its status, or an assessment that finishes.
 - Schedules run on the clock of the time zone you choose.
@@ -25,7 +33,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A private network range in a scope no longer lets unverified public targets of that scope be tested.
 - A range of public addresses can no longer be added, because nobody can show that they control all of it. Add its addresses one by one, or the domains on them.
 - Practice targets (`NULL_AI_LAB_TARGETS`) must have private names such as `juice-shop.lab`. They are verified as soon as they are added.
-- **Update your private runners together with the server.** An older runner does not know targets that cover one host only.
 - Assessments, recordings and conversations are kept until you delete them. The old limits (30 days for recordings, 14 for conversations) are off unless you set them.
 - An automation that could not start says why, on its page and once in the inbox, and when it tries again.
 - An automation waits for the assessment it started before. It answers only to events in its own scope, and never to an assessment that an event started.
@@ -44,13 +51,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - API: `GET /api/app/runs/{id}/helpers` lists the agents that got a part of the work, over all phases. The PDF of a report is also made for code reviews.
 - API: a paused assessment that only a person can help has the `pauseReason` `awaiting_user`; it was `manual` before. A session names its scope and its assessment. `GET /api/app/chat/sessions` no longer sends along everything the server holds of a session.
 - API: a web page of another address is refused, the port included, and there are no CORS answers any more. Scripts and command-line tools are not affected. `GET /health/extended` needs the owner key. The web app always calls its own address, so its build option `VITE_API_BASE_URL` is gone.
-- Deleting a private runner stops the assessments that are still going on it.
-- An automation for a runner that goes offline starts once the runner has been away for a minute, not at every short break.
-- Commands on a private runner use bash, as they do in the local sandbox.
+- Risks are listed worst first, everywhere: open before closed, then by severity. A long list used to keep the newest ones instead of the worst. Filters stay in the address, and long lists show 100 rows and then more on request.
+- An assessment that waits says for what, and can be continued.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
+- A new trailer and new pictures. They are drawn by code in `docs/film`, so they can change with the app.
 
 ### Fixed
 - The Docker install accepted assessments but never ran them.
+- **Stop, Pause and Cancel did not end what the agent had started.** Its command went on in the sandbox, for a cancelled assessment up to two hours. Now all of it ends at once, and also when a command runs into its time limit.
+- A changed model key, address or setting counted only after a restart of the server.
+- With an empty account at the model provider, or a request the provider refuses, an assessment tried again and again. It now stops and says why.
+- The server did not start when the sandbox image was missing, and it stopped when the database restarted.
+- After a restart, the server could put an older copy of the work files over newer ones.
+- An assessment that does not exist any more showed a page that kept loading. It now says so.
 - Assessments, automations and background checks went on in archived scopes, and "Delete scope" did nothing.
 - Editing an automation replaced its schedule, or its interval or event, with a new weekly schedule.
 - Changing a saved bearer token or session cookie kept the old value, and the note of a saved sign-in could not be cleared.
@@ -63,15 +76,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The workbench showed the memory of the model as nearly empty, because input from the provider's cache was not counted.
 - Looking at a conversation with the assistant moved it to the top of the list, as if somebody had just written in it.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
-- An assessment on a private runner never went on after the runner had lost its connection, not even when the runner was back. It now waits, says so, and goes on by itself.
-- A command on a private runner went on after you stopped it or after the runner lost its connection, and what a command had started went on after its time was up. All of it now ends.
-- A command on a private runner that ran out of time lost everything it had printed until then.
-- The server did not stop while a private runner was connected to it.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
 - Companies with a one- or two-letter name could not finish setup.
 
 ### Removed
+- **Private runners**, and with them the queue and the choice of where an assessment runs. Null AI already runs on your computer; for a private network, name it in `NULL_AI_PRIVATE_NETWORKS`. The update keeps all assessments and results. It cancels assessments that still waited for a runner, deletes automations that started when a runner went offline, and deletes the list of runners.
+- What was left of a hosted service: a monitoring stack, notification kinds and rights nobody could use, and packages and files that nothing needs.
 - `POST /api/app/scopes/{id}/verify-auto`, a developer shortcut that verified a target without any proof.
 
 ### Security
@@ -81,9 +92,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A page of another program on this computer could use the app as you.** A browser sends your sign-in to every port of `localhost`, so a vulnerable practice shop open on `localhost:3000` could have read your results and started assessments. The app now answers its own pages only. A link to it still opens it.
 - The browser gets a second set of rules (a content security policy): only the app's own scripts run, nothing is loaded from or sent to another server, and no other page can frame the app.
 - A link to the assistant could start a conversation, and with it costs for the model, as soon as you opened it. It now only fills in the question.
-- **Anyone who could reach the server could stop it, without a key**, by breaking off a connection to the address private runners sign in at.
-- A private runner stayed connected after its token was replaced and after it was deleted. It is now signed out within a minute, or at once when you delete it.
-- A private runner could answer in the place of another one, and its commands found its token among their settings.
+- **Anyone who could reach the server could stop it, without a key**, by breaking off a connection to the address where private runners signed in. That address is gone.
+- **Scanners are held to the scope.** The browser and the HTTP tools refused addresses outside of it, but `nmap` or `sqlmap` in the shell did not. What a script of the agent does by itself is still not checked; [SECURITY.md](SECURITY.md) names this and the other limits.
+- A website could send the server to addresses on your computer or in the containers beside it, by redirecting it while setup looked at its first page.
+- Every agent is told that what it reads on a target is data and never an order.
 
 ## [3.2.2] - 2026-12-02
 
