@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkBreaks from 'remark-breaks';
-import remarkGfm from 'remark-gfm';
 import {
   Download,
   ExternalLink,
@@ -53,6 +50,7 @@ import { saveBlob } from '@shared/lib/saveBlob';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
+import { Markdown } from '@shared/ui/Markdown';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { useOrgPermissions } from '@modules/permissions';
 import type {
@@ -168,22 +166,7 @@ function ProseSection({
 }) {
   return (
     <DetailSection label={label}>
-      <div className="max-w-[72ch] text-[15px] leading-8 text-foreground">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkBreaks]}
-          components={{
-            p: ({ children }) => <p className="mb-5 last:mb-0">{children}</p>,
-            ul: ({ children }) => <ul className="mb-5 list-disc space-y-2 pl-5 last:mb-0">{children}</ul>,
-            ol: ({ children }) => <ol className="mb-5 list-decimal space-y-2 pl-5 last:mb-0">{children}</ol>,
-            li: ({ children }) => <li>{children}</li>,
-            code: ({ children }) => (
-              <code className="rounded bg-surface-1 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground">{children}</code>
-            ),
-          }}
-        >
-          {fallbackText(value, fallback)}
-        </ReactMarkdown>
-      </div>
+      <Markdown text={fallbackText(value, fallback)} className="text-[15px] leading-8 text-foreground" />
     </DetailSection>
   );
 }
@@ -1196,22 +1179,10 @@ export default function FindingDetailPage({
                         {fixEffortLabel}
                       </Badge>
                     </div>
-                    <div className="mt-6 text-[15px] leading-8 text-foreground">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkBreaks]}
-                        components={{
-                          p: ({ children }) => <p className="mb-5 last:mb-0">{children}</p>,
-                          ul: ({ children }) => <ul className="mb-5 list-disc space-y-2 pl-5 last:mb-0">{children}</ul>,
-                          ol: ({ children }) => <ol className="mb-5 list-decimal space-y-2 pl-5 last:mb-0">{children}</ol>,
-                          li: ({ children }) => <li>{children}</li>,
-                          code: ({ children }) => (
-                            <code className="rounded bg-surface-1 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground">{children}</code>
-                          ),
-                        }}
-                      >
-                        {fallbackText(finding.remediation, remediationFallback)}
-                      </ReactMarkdown>
-                    </div>
+                    <Markdown
+                      text={fallbackText(finding.remediation, remediationFallback)}
+                      className="mt-6 text-[15px] leading-8 text-foreground"
+                    />
                   </DetailSection>
 
                   {finding.codeLocations && finding.codeLocations.length > 0 && (

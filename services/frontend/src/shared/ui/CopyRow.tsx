@@ -1,18 +1,8 @@
-import { useState } from 'react';
+import { useCopy } from '@shared/hooks/useCopy';
 
 /** A value to take somewhere else, under its name, with the button that copies it. */
 export function CopyRow({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // No clipboard here: the value is on screen to select.
-    }
-  };
+  const { copied, copy } = useCopy();
 
   return (
     <div className="flex items-center gap-4 border-b border-border py-4 text-left">
@@ -22,7 +12,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
       </div>
       <button
         type="button"
-        onClick={() => void copy()}
+        onClick={() => void copy(value)}
         aria-label={`Copy: ${label}`}
         className="flex-none border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
       >
