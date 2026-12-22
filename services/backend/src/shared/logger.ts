@@ -44,8 +44,7 @@ const sanitizeErrorForLog = (error: unknown): unknown => {
 const baseOptions: LoggerOptions = {
   level: resolveLevel(),
   base: {
-    service: 'backend-service',
-    appRole: process.env.APP_ROLE || 'api',
+    service: 'null-ai',
   },
   // Inject traceId/spanId from OpenTelemetry when available
   mixin: traceContextMixin,

@@ -1,5 +1,6 @@
 import { ConfigService } from '@/config/configService';
 import type { ResolvedConfig } from '@/config/configTypes';
+import { resolveProcessRole } from '@/config/processRole';
 import AgentSessionHistoryService from '@/domains/agent-brain/infrastructure/history/agentSessionHistoryService';
 import { getNetworkSettings } from '@/domains/platform/settings/networkSettings';
 import { getRuntimeSettings } from '@/domains/platform/settings/runtimeSettings';
@@ -317,9 +318,7 @@ export const createAppContext = async (
     persistSessions: options.persistSessions,
   });
 
-  const appRole = envConfig.APP_ROLE ?? 'api';
-  const enableWorkers =
-    typeof envConfig.ENABLE_WORKERS === 'boolean' ? envConfig.ENABLE_WORKERS : appRole === 'worker';
+  const { appRole, enableWorkers } = resolveProcessRole(envConfig);
   const cloudSchedulingConfig = loadCloudRunSchedulingConfig(process.env, effectiveConfig.sandbox);
   const agentSessionHistoryService = new AgentSessionHistoryService(effectiveConfig);
 
