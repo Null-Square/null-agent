@@ -210,7 +210,7 @@ const HOST_BEARING_FLAGS = new Set([
   '--upstream', '--remote', '--server', '-H2', '--sni',
 ]);
 
-const tokenizeCommand = (command: string): ShellToken[] => {
+export const tokenizeCommand = (command: string): ShellToken[] => {
   const tokens: ShellToken[] = [];
   let buffer = '';
   let bufferQuoted = false;

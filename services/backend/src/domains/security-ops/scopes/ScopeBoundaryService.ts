@@ -1,3 +1,4 @@
+import { isIpv4CidrContainedIn } from '@null-ai/contracts';
 import { and, eq } from 'drizzle-orm';
 
 import type { DatabaseClient } from '@/db/client';
@@ -149,6 +150,17 @@ export class ScopeBoundaryService {
       );
     }
     return decision;
+  }
+
+  /** Which of these hosts and address ranges may not be tested: no verified target covers them, or they are excluded. */
+  async findOutsideScope(scopeId: string, hosts: readonly string[]): Promise<string[]> {
+    if (hosts.length === 0) return [];
+    const { roots, exclusions } = await this.getBoundaryByScopeId(scopeId);
+    return hosts.filter((host) =>
+      host.includes('/')
+        ? !roots.some((root) => root.type === 'cidr' && isIpv4CidrContainedIn(host, root.value))
+        : !decideScopeTargetRef({ targetRef: host, roots, exclusions }).allowed,
+    );
   }
 
   private async assertScopeOwned(organizationId: string, scopeId: string): Promise<void> {
