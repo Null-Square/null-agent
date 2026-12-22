@@ -7,7 +7,7 @@ import { HeroWave } from '@modules/chat/ui/HeroWave';
 export default function HomePage() {
   return (
     <HeroWave
-      title="Null Ai."
+      title="Null AI"
       subtitle="Choose Pentest, Compliance, or Code Review to start the right security workflow."
       placeholder="Help me assess my"
       buttonText="Send Message"

@@ -60,7 +60,7 @@ const STEPS = [
     icon: 'website-watch',
     label: 'Website',
     title: 'Add your website',
-    description: 'Enter a website you own or are authorized to assess. After ownership verification, its one-time discovery assessment starts automatically.',
+    description: 'Enter a website you own, or that its owner has authorized you to test. Nothing is tested until you show that you control it.',
   },
   {
     id: AUTHORIZE_STEP,

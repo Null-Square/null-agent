@@ -18,6 +18,8 @@ import {
   CellIcon,
   ListMetrics,
   ListPageShell,
+  ListSkeleton,
+  RunStatusBadge,
   SegmentedControl,
   ActivityHeatmap,
   ChartBand,
@@ -33,9 +35,9 @@ import {
   TooltipTrigger, severityTone } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { LoadError } from '@shared/ui/LoadState';
 import {
   ChevronRight,
-  Layers,
   Shield,
   ShieldCheck,
 } from 'lucide-react';
@@ -156,9 +158,11 @@ function SecurityGradeProminent({
 
 function ComplianceReadinessPanel({
   readiness,
+  failed,
   onOpenDetails,
 }: {
   readiness?: ComplianceReadinessResponse | null;
+  failed: boolean;
   onOpenDetails: () => void;
 }) {
   const frameworks = readiness?.frameworks ?? [];
@@ -169,7 +173,7 @@ function ComplianceReadinessPanel({
   if (!readiness) {
     return (
       <div className="py-2 text-sm text-muted-foreground">
-        Loading readiness
+        {failed ? 'Readiness could not be loaded.' : 'Reading your readiness'}
       </div>
     );
   }
@@ -177,11 +181,8 @@ function ComplianceReadinessPanel({
   if (frameworks.length === 0) {
     return (
       <div className="py-2">
-        <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-          Compliance Readiness
-        </div>
         <p className="text-sm text-foreground/80">
-          No compliance framework is selected in organization context or scope rules of engagement.
+          No compliance framework is selected for this scope.
         </p>
         <button
           type="button"
@@ -249,23 +250,29 @@ function ComplianceReadinessPanel({
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { activeScopeId } = useScope();
+  const { activeScopeId, isLoading: isLoadingScopes } = useScope();
   const paths = useAppPaths();
   const [windowDays, setWindowDays] = React.useState(30);
   const [verificationTarget, setVerificationTarget] = React.useState<ScopeTarget | null>(null);
-  const { data: scopeTargets = [] } = useScopeTargetsQuery(activeScopeId ?? '', {
+  const targetsQuery = useScopeTargetsQuery(activeScopeId ?? '', {
     enabled: Boolean(activeScopeId),
   });
+  const scopeTargets = targetsQuery.data ?? [];
 
-  const { data: v2Data, isLoading: isLoadingV2 } = useDashboardOverviewV2(activeScopeId, windowDays);
-  const { data: complianceReadiness } = useComplianceReadinessQuery(activeScopeId);
+  const overviewQuery = useDashboardOverviewV2(activeScopeId, windowDays);
+  const v2Data = overviewQuery.data;
+  const { data: complianceReadiness, error: readinessError } = useComplianceReadinessQuery(activeScopeId);
   const { data: risks } = useRisksQuery(activeScopeId);
   const { data: riskSummary } = useRiskSummaryQuery(activeScopeId);
   const { profile } = useProfile();
-  const greeting = greetingForHour(new Date().getHours());
+  const ownerName = profile?.full_name?.trim();
+  const greeting = `${greetingForHour(new Date().getHours())}${ownerName ? `, ${ownerName}` : ''}.`;
   const primaryTarget = scopeTargets.find((target) => target.type === 'domain') ?? scopeTargets[0] ?? null;
 
-  const isLoading = isLoadingV2;
+  const isLoading = isLoadingScopes || targetsQuery.isLoading || overviewQuery.isLoading;
+  // Without its targets or its figures the page would claim there are none.
+  const loadError =
+    (!targetsQuery.data && targetsQuery.error) || (!overviewQuery.data && overviewQuery.error) || null;
 
   // -- Derived Values --
   const securityPosture = v2Data?.securityPosture ?? null;
@@ -286,12 +293,11 @@ export default function DashboardPage() {
     .sort((left, right) => (right.cvssScore ?? 0) - (left.cvssScore ?? 0))
     .slice(0, 5);
   const runsCount = v2Data?.posture.runsInWindow ?? 0;
-  const activeRunsCount = v2Data?.activeRuns ?? 0;
   const securityGrade = (runsCount === 0) ? '--' : (securityPosture?.grade ?? '--');
   const securityConfidence = (runsCount === 0) ? 'N/A' : (securityPosture?.confidence ?? 'low');
   const securityRationale = (runsCount === 0) 
-    ? ['Awaiting first operational run to establish baseline.'] 
-    : (securityPosture?.rationale ?? ['Awaiting evidence from the current testing cycle.']);
+    ? ['No assessment has run in this period, so there is nothing to grade.']
+    : (securityPosture?.rationale ?? ['The latest assessments left nothing to grade yet.']);
   
   const trendData = v2Data?.lifecycle.trend ?? [];
   const heatmapData = v2Data?.cadence.heatmap ?? [];
@@ -301,14 +307,13 @@ export default function DashboardPage() {
 
   /**
    * Nothing has ever landed on this scope. Not "the window is empty" — the
-   * window control would fix that — but no run, no risk, no asset, ever. Eight
-   * empty widgets is the wrong answer to that; there is one thing to do and
-   * the page should be it.
+   * window control would fix that — but no finished run, no risk, no asset,
+   * ever. Eight empty widgets is the wrong answer to that; there is one thing
+   * to do, or one thing to wait for, and the page should be it.
    */
-
+  const activeRun = recentRuns.find((run) => run.status === 'running' || run.status === 'queued');
   const isFirstRun =
-    runsCount === 0 &&
-    activeRunsCount === 0 &&
+    recentRuns.every((run) => run === activeRun) &&
     openCount === 0 &&
     topRisks.length === 0 &&
     topAffectedAssets.length === 0 &&
@@ -324,9 +329,24 @@ export default function DashboardPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background text-foreground font-mono pb-20 p-6 md:p-8 text-muted-foreground flex justify-center items-center h-full">
-         /// PREPARING INTERFACE...
-      </div>
+      <ListPageShell title={greeting}>
+        <ListSkeleton label="Reading this scope" />
+      </ListPageShell>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <ListPageShell title={greeting}>
+        <LoadError
+          subject="your dashboard"
+          error={loadError}
+          onRetry={() => {
+            void targetsQuery.refetch();
+            void overviewQuery.refetch();
+          }}
+        />
+      </ListPageShell>
     );
   }
 
@@ -340,7 +360,7 @@ export default function DashboardPage() {
         <DashboardVerificationGate
           target={primaryTarget}
           onVerify={() => primaryTarget && setVerificationTarget(primaryTarget)}
-          onAddTarget={() => navigate(paths.scopesList)}
+          onAddTarget={() => navigate(activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList)}
         />
         {verificationTarget && activeScopeId ? (
           <TargetVerificationModal
@@ -364,9 +384,7 @@ export default function DashboardPage() {
           // so on a laptop the page opened with no heading at all.
           <span className="flex items-center gap-5">
             <CellIcon name="dashboard" size={34} className="text-foreground/70" />
-            <span>
-              {greeting}, {profile?.full_name || 'Operator'}.
-            </span>
+            <span>{greeting}</span>
           </span>
         }
         subtitle={
@@ -386,13 +404,14 @@ export default function DashboardPage() {
     >
             {/* One page, one state. When the board would be empty anyway, the
                 thing standing between this scope and a dashboard *is* the
-                page — a subscription prompt in a one-line strip put the only
-                available decision in the smallest element on screen, above
-                eight widgets that could not work without it. Once anything
-                has landed, the board wins and the prompt goes back to being a
-                strip. */}
+                page. Once anything has landed, the board wins. */}
             {isFirstRun ? (
-              <DashboardFirstRun target={primaryTarget} />
+              <DashboardFirstRun
+                target={primaryTarget}
+                running={Boolean(activeRun)}
+                onStart={() => navigate('/')}
+                onWatch={() => navigate(activeRun ? paths.runDetail(activeRun.id) : paths.runsList)}
+              />
             ) : (
               <>
             {/* Seven figures, down to four or six. The strip answers one
@@ -576,6 +595,7 @@ export default function DashboardPage() {
                   >
                     <ComplianceReadinessPanel
                       readiness={complianceReadiness}
+                      failed={Boolean(readinessError)}
                       onOpenDetails={() => navigate(paths.compliance)}
                     />
                   </ChartFrame>
@@ -628,7 +648,7 @@ export default function DashboardPage() {
 
               <ChartBand>
                 <ChartFrame span={5} icon="schedule"
-                  title="Testing tempo" caption="Assessment cadence over 42 cycles">
+                  title="Testing tempo" caption={`Assessments per day, last ${heatmapData.length || windowDays} days`}>
                   <ActivityHeatmap
                     data={heatmapData}
                     emptyIcon="schedule"
@@ -639,32 +659,27 @@ export default function DashboardPage() {
                     <ChartFrame
                       span={7}
                       icon="runs"
-                      title="Recent operations"
-                      caption="Target logs and diagnostic hits"
+                      title="Recent assessments"
+                      caption="Newest first"
                       action={<button onClick={() => navigate(paths.runsList)} className="text-sm text-muted-foreground transition-colors hover:text-foreground">View all</button>}
                     >
-                         <div className="divide-y divide-border/10 -mx-5 -mb-5 flex-1">
-                            {recentRuns.map(run => (
-                                <div
+                         <div className="flex-1 divide-y divide-border">
+                            {recentRuns.map((run) => (
+                                <button
                                     key={run.id}
+                                    type="button"
                                     onClick={() => navigate(paths.runDetail(run.id))}
-                                    className="px-5 py-3 hover:bg-surface-inset transition-colors cursor-pointer flex justify-between items-center gap-4"
-                                >   
-                                     <div className="flex-1 min-w-0">
-                                         <div className="text-[12px] font-medium text-foreground truncate hover:text-primary transition-colors">
-                                           {run.title || run.goal || `Run ${run.displayId || run.id.split('-')[0]}`}
-                                         </div>
-                                         <div className="text-[8px] text-muted-foreground font-mono mt-0.5 uppercase flex gap-2">
-                                             <Layers className="w-2 h-2" /> {run.status}
-                                         </div>
-                                     </div>
-                                     <div className="flex items-center gap-2 flex-shrink-0">
-                                         {run.status === 'completed' && <div className="h-1.5 w-1.5 bg-success" />}
-                                         {run.status === 'failed' && <div className="h-1.5 w-1.5 bg-destructive" />}
-                                         {(run.status === 'running' || run.status === 'queued') && <span className="ns-live-mark" aria-hidden />}
-                                     </div>
-                                </div>
+                                    className="flex w-full items-center justify-between gap-4 py-3.5 text-left transition-colors hover:bg-foreground/[0.03]"
+                                >
+                                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                                       {run.title || run.goal || `Assessment ${run.displayId || run.id.split('-')[0]}`}
+                                     </span>
+                                     <RunStatusBadge status={run.status} />
+                                </button>
                             ))}
+                            {recentRuns.length === 0 ? (
+                              <p className="py-10 text-center text-sm text-muted-foreground">No assessments yet</p>
+                            ) : null}
                         </div>
                     </ChartFrame>
               </ChartBand>

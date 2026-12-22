@@ -47,7 +47,7 @@ describe('RunnersPage RBAC', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('button', { name: /deploy runner/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a runner' })).toBeInTheDocument();
   });
 
   it('hides Deploy button for Lead', () => {
@@ -62,7 +62,7 @@ describe('RunnersPage RBAC', () => {
       </MemoryRouter>
     );
 
-    expect(screen.queryByRole('button', { name: /deploy runner/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a runner' })).toBeNull();
   });
 
   it('hides Deploy button for Viewer', () => {
@@ -77,6 +77,6 @@ describe('RunnersPage RBAC', () => {
       </MemoryRouter>
     );
 
-    expect(screen.queryByRole('button', { name: /deploy runner/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a runner' })).toBeNull();
   });
 });

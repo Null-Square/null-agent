@@ -2,6 +2,9 @@ import { Pencil, X } from 'lucide-react';
 import { IconButton, ListEmptyState, RecordTable, SecretValue } from '@null-ai/design-tokens/ui';
 import { useDeleteScopeAccessMaterialMutation } from '@/modules/security-ops/api';
 import type { ScopeAccessMaterial } from '@/modules/security-ops/types';
+import { toApiError } from '@shared/lib/apiError';
+import { confirmAction } from '@shared/services/confirmAction';
+import { toastService } from '@shared/services/toastService';
 
 interface AccessMaterialListProps {
   scopeId: string;
@@ -26,9 +29,17 @@ export function AccessMaterialList({
 }: AccessMaterialListProps) {
   const deleteMutation = useDeleteScopeAccessMaterialMutation();
 
-  const handleDelete = (material: ScopeAccessMaterial) => {
-    if (!window.confirm(`Delete "${material.label}"?`)) return;
-    deleteMutation.mutate({ scopeId, materialId: material.id });
+  const handleDelete = async (material: ScopeAccessMaterial) => {
+    const confirmed = await confirmAction({
+      title: `Delete "${material.label}"?`,
+      description: 'Assessments can no longer sign in with it. You will have to enter it again to bring it back.',
+      confirmLabel: 'Delete',
+    });
+    if (!confirmed) return;
+    deleteMutation.mutate(
+      { scopeId, materialId: material.id },
+      { onError: (error) => toastService.error(`Could not delete "${material.label}"`, toApiError(error).message) },
+    );
   };
 
   if (materials.length === 0) {
@@ -70,7 +81,7 @@ export function AccessMaterialList({
                 <IconButton aria-label={`Edit ${material.label}`} onClick={() => onEdit(material)}>
                   <Pencil className="h-3.5 w-3.5" />
                 </IconButton>
-                <IconButton aria-label={`Delete ${material.label}`} onClick={() => handleDelete(material)}>
+                <IconButton aria-label={`Delete ${material.label}`} onClick={() => void handleDelete(material)}>
                   <X className="h-3.5 w-3.5" />
                 </IconButton>
               </>

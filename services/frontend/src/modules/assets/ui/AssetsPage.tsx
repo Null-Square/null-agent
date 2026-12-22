@@ -14,8 +14,9 @@ import { useAssetsQuery } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 import type { Asset, AssetFocusLabel } from '@/modules/security-ops/types';
+import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
+import { LoadError } from '@shared/ui/LoadState';
 import { AssetKindBadge } from './components/AssetKindBadge';
-
 
 const focusRank = (label?: string | null): number => {
   switch (label) {
@@ -60,12 +61,8 @@ export default function AssetsPage() {
   const [focusFilter, setFocusFilter] = useState<'all' | AssetFocusLabel>('all');
   const [search, setSearch] = useState('');
 
-  const { data: assets, isLoading } = useAssetsQuery({ scopeId: activeScopeId });
-
-
+  const { data: assets, isLoading, error, refetch } = useAssetsQuery({ scopeId: activeScopeId });
   const rawAssets = useMemo(() => assets ?? [], [assets]);
-
-
 
   const filteredAssets = useMemo(() => rawAssets.filter((asset) => {
     if (kindFilter !== 'all' && asset.kind !== kindFilter) return false;
@@ -87,59 +84,69 @@ export default function AssetsPage() {
     setFocusFilter('all');
   };
 
-
-
-
-
+  if (error && !assets) {
+    return (
+      <ListPageShell title="Assets" data-tour="assets-page">
+        <LoadError subject="your assets" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
 
   return (
-    <ListPageShell title="Asset Intelligence" data-tour="assets-page">
-      <ListMetrics
-        className="mb-8"
-        label="Surface posture"
-        items={[
-          { label: 'Surfaces', value: rawAssets.length },
-          { label: 'Critical focus', value: countFocus('critical'), severity: 'critical' },
-        ]}
-      />
+    <ListPageShell
+      title="Assets"
+      subtitle="Every host, service and endpoint your assessments have found."
+      data-tour="assets-page"
+    >
+      {rawAssets.length > 0 ? (
+        <>
+          <ListMetrics
+            className="mb-8"
+            label="What you expose"
+            items={[
+              { label: 'Assets', value: rawAssets.length },
+              { label: 'Critical focus', value: countFocus('critical'), severity: 'critical' },
+            ]}
+          />
 
-
-      <QueryBar
-        className="mb-8"
-        aria-label="Filter assets"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search values or tags"
-        facets={
-          <>
-            <FacetSelect
-              aria-label="Filter by type"
-              label="All types"
-              value={kindFilter}
-              onChange={(value) => setKindFilter(value as typeof kindFilter)}
-              options={[
-                { value: 'all', label: 'All types', count: rawAssets.length },
-                { value: 'domain', label: 'Domains', count: countKind('domain') },
-                { value: 'ip', label: 'IP addresses', count: countKind('ip') },
-                { value: 'cloud_resource', label: 'Cloud resources', count: countKind('cloud_resource') },
-              ]}
-            />
-            <FacetSelect
-              aria-label="Filter by focus"
-              label="All focus"
-              value={focusFilter}
-              onChange={(value) => setFocusFilter(value as typeof focusFilter)}
-              options={[
-                { value: 'all', label: 'All focus', count: rawAssets.length },
-                { value: 'critical', label: 'Critical', count: countFocus('critical'), swatchClass: 'bg-critical' },
-                { value: 'high', label: 'High', count: countFocus('high'), swatchClass: 'bg-high' },
-                { value: 'medium', label: 'Medium', count: countFocus('medium'), swatchClass: 'bg-medium' },
-                { value: 'low', label: 'Low', count: countFocus('low'), swatchClass: 'bg-low' },
-              ]}
-            />
-          </>
-        }
-      />
+          <QueryBar
+            className="mb-8"
+            aria-label="Filter assets"
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search values or tags"
+            facets={
+              <>
+                <FacetSelect
+                  aria-label="Filter by type"
+                  label="All types"
+                  value={kindFilter}
+                  onChange={(value) => setKindFilter(value as typeof kindFilter)}
+                  options={[
+                    { value: 'all', label: 'All types', count: rawAssets.length },
+                    { value: 'domain', label: 'Domains', count: countKind('domain') },
+                    { value: 'ip', label: 'IP addresses', count: countKind('ip') },
+                    { value: 'cloud_resource', label: 'Cloud resources', count: countKind('cloud_resource') },
+                  ]}
+                />
+                <FacetSelect
+                  aria-label="Filter by focus"
+                  label="All focus"
+                  value={focusFilter}
+                  onChange={(value) => setFocusFilter(value as typeof focusFilter)}
+                  options={[
+                    { value: 'all', label: 'All focus', count: rawAssets.length },
+                    { value: 'critical', label: 'Critical', count: countFocus('critical'), swatchClass: 'bg-critical' },
+                    { value: 'high', label: 'High', count: countFocus('high'), swatchClass: 'bg-high' },
+                    { value: 'medium', label: 'Medium', count: countFocus('medium'), swatchClass: 'bg-medium' },
+                    { value: 'low', label: 'Low', count: countFocus('low'), swatchClass: 'bg-low' },
+                  ]}
+                />
+              </>
+            }
+          />
+        </>
+      ) : null}
 
       {isLoading ? (
         <ListSkeleton label="Mapping your surface" />
@@ -155,8 +162,9 @@ export default function AssetsPage() {
         ) : (
           <ListEmptyState
             icon="assets"
-            title="No assets in this scope"
-            description="Nothing has been discovered on this scope's surface yet."
+            title="No assets yet"
+            description="An assessment maps what this scope exposes first, and lists it here."
+            action={<NextStepButton />}
           />
         )
       ) : (

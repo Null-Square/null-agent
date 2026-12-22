@@ -17,14 +17,16 @@ import {
   DetailRailNote,
   DetailSection,
   ListEmptyState,
-  ListSkeleton,
   RecordTable,
   StatusPill,
   RunStatusBadge,
 } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { toApiError } from '@shared/lib/apiError';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { confirmAction } from '@shared/services/confirmAction';
 import { ExecutionTargetIndicator } from '@shared/ui/ExecutionTargetIndicator';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -38,7 +40,8 @@ export default function AutomationDetailPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
   const { id } = useParams<{ id: string }>();
-  const { data: automation, isLoading } = useAutomationDetailQuery(id ?? '');
+  const automationQuery = useAutomationDetailQuery(id ?? '');
+  const automation = automationQuery.data;
   const { data: availableModels = [] } = useAvailableModelsQuery();
 
   const runNow = useRunAutomationNowMutation();
@@ -62,21 +65,27 @@ export default function AutomationDetailPage() {
 
   const backLink = <DetailBackLink label="Automations" onClick={() => navigate(paths.automationsList)} />;
 
-  if (isLoading) {
-    return (
-      <DetailPageShell backLink={backLink}>
-        <ListSkeleton label="Reading this automation" rows={3} />
-      </DetailPageShell>
-    );
-  }
+  usePageTitle(automation?.name);
 
   if (!automation) {
-    return (
-      <DetailPageShell backLink={backLink}>
-        <ListEmptyState icon="automations" title="Automation not found" description="It may have been decommissioned." />
-      </DetailPageShell>
-    );
+    return <RecordPlaceholder kind="automation" icon="automations" backLink={backLink} query={automationQuery} />;
   }
+
+  const removeAutomation = async () => {
+    const confirmed = await confirmAction({
+      title: 'Delete this automation?',
+      description: `"${automation.name}" stops starting assessments. The assessments it already ran stay.`,
+      confirmLabel: 'Delete automation',
+    });
+    if (!confirmed) return;
+    deleteAutomation.mutate(automation.id, {
+      onSuccess: () => {
+        toastService.success('Automation deleted');
+        navigate(paths.automationsList);
+      },
+      onError: (error) => toastService.error('Could not delete this automation', toApiError(error).message),
+    });
+  };
 
   return (
     <DetailPageShell
@@ -100,10 +109,10 @@ export default function AutomationDetailPage() {
               className="w-full"
               onClick={() => {
                 runNow.mutate(automation.id, {
-                  onSuccess: () => toastService.success('Execution triggered successfully'),
+                  onSuccess: () => toastService.success('Assessment started'),
                   onError: (error) => {
                     const apiError = toApiError(error);
-                    toastService.error(apiError.userMessage ?? apiError.message ?? 'Trigger failed');
+                    toastService.error('Could not start the assessment', apiError.userMessage ?? apiError.message);
                   },
                 });
               }}
@@ -116,7 +125,8 @@ export default function AutomationDetailPage() {
               onClick={() => {
                 toggleAutomation.mutate(automation.id, {
                   onSuccess: () => toastService.success(automation.isActive ? 'Automation paused' : 'Automation resumed'),
-                  onError: () => toastService.error('Toggle failed'),
+                  onError: (error) =>
+                    toastService.error('Could not change this automation', toApiError(error).message),
                 });
               }}
             >
@@ -134,15 +144,7 @@ export default function AutomationDetailPage() {
             <Button
               variant="ghost"
               className="w-full text-destructive"
-              onClick={() => {
-                deleteAutomation.mutate(automation.id, {
-                  onSuccess: () => {
-                    toastService.success('Automation decommissioned');
-                    navigate(paths.automationsList);
-                  },
-                  onError: () => toastService.error('Termination failed'),
-                });
-              }}
+              onClick={() => void removeAutomation()}
             >
               Delete
             </Button>

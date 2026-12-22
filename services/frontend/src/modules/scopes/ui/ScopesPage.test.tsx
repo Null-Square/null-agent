@@ -52,7 +52,7 @@ describe('ScopesPage', () => {
     expect(screen.getByText('Whitebox')).toBeTruthy();
     // The shared table renders the execution cell twice — desktop column and
     // mobile stack — and only one is ever displayed.
-    expect(screen.getAllByText('this computer').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('This computer').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Verified').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Scopes')).not.toHaveLength(0);
   });

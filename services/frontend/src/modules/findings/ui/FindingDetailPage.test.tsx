@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
@@ -19,6 +19,7 @@ import {
   useValidateFindingMutation,
 } from '@/modules/security-ops/api';
 import { downloadArtifactBlob } from '@/modules/sessions/api/artifacts';
+import { confirmAction } from '@shared/services/confirmAction';
 
 const permissionMocks = vi.hoisted(() => ({
   has: vi.fn(() => true),
@@ -43,6 +44,8 @@ vi.mock('@/modules/security-ops/api', () => ({
 vi.mock('@/modules/sessions/api/artifacts', () => ({
   downloadArtifactBlob: vi.fn().mockResolvedValue(new Blob(['proof'])),
 }));
+
+vi.mock('@shared/services/confirmAction', () => ({ confirmAction: vi.fn() }));
 
 vi.mock('@modules/permissions', () => ({
   useOrgPermissions: () => ({
@@ -158,7 +161,7 @@ describe('FindingDetailPage validation workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permissionMocks.has.mockReturnValue(true);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(confirmAction).mockResolvedValue(true);
 
     mockUseFindingDetailQuery.mockReturnValue({ data: baseFinding, isLoading: false } as never);
     mockUseFindingDispositionVerificationsQuery.mockReturnValue({
@@ -206,7 +209,7 @@ describe('FindingDetailPage validation workflow', () => {
     expect(screen.queryByText('Retest Finding')).toBeNull();
   });
 
-  it('shows rerun validation and false-positive action after failed validation', () => {
+  it('shows rerun validation and false-positive action after failed validation', async () => {
     const finding = { ...baseFinding, state: 'not_reproduced' };
     const events: FindingEvent[] = [
       {
@@ -227,7 +230,7 @@ describe('FindingDetailPage validation workflow', () => {
     expect(screen.getByText('Review as False Positive')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Review as False Positive'));
-    expect(requestDispositionMutate).toHaveBeenCalledWith(
+    await waitFor(() => expect(requestDispositionMutate).toHaveBeenCalledWith(
       {
         findingId: finding.id,
         requestedState: 'dismissed',
@@ -236,10 +239,10 @@ describe('FindingDetailPage validation workflow', () => {
         onSuccess: expect.any(Function),
         onError: expect.any(Function),
       }),
-    );
+    ));
   });
 
-  it('routes resolution and false-positive review through focused verification', () => {
+  it('routes resolution and false-positive review through focused verification', async () => {
     const finding = { ...baseFinding, state: 'confirmed', evidenceCount: 1 };
     const evidence: FindingEvidence[] = [
       {
@@ -269,13 +272,40 @@ describe('FindingDetailPage validation workflow', () => {
       target: { value: 'accepted' },
     });
     fireEvent.click(screen.getByText('Request Resolution'));
-    expect(requestDispositionMutate).toHaveBeenCalledWith(
+    await waitFor(() => expect(requestDispositionMutate).toHaveBeenCalledWith(
       {
         findingId: finding.id,
         requestedState: 'resolved',
       },
       expect.any(Object),
-    );
+    ));
+  });
+
+  it('starts nothing when the question is answered with no', async () => {
+    vi.mocked(confirmAction).mockResolvedValue(false);
+    mockUseFindingDetailQuery.mockReturnValue({
+      data: { ...baseFinding, state: 'confirmed', evidenceCount: 1 },
+      isLoading: false,
+    } as never);
+    renderPage();
+
+    fireEvent.click(screen.getByText('Request Resolution'));
+
+    await waitFor(() => expect(confirmAction).toHaveBeenCalled());
+    expect(requestDispositionMutate).not.toHaveBeenCalled();
+  });
+
+  it('tells a risk that is gone from one that could not be loaded', () => {
+    mockUseFindingDetailQuery.mockReturnValue({ data: undefined, isLoading: false, error: null } as never);
+    const { unmount } = renderPage();
+    expect(screen.getByText('This risk is not here')).toBeInTheDocument();
+    unmount();
+
+    mockUseFindingDetailQuery.mockReturnValue({
+      data: undefined, isLoading: false, error: new Error('boom'), refetch: vi.fn(),
+    } as never);
+    renderPage();
+    expect(screen.getByText('Could not load this risk.')).toBeInTheDocument();
   });
 
   it('renders the new findings IA and legacy fallbacks', () => {

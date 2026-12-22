@@ -9,6 +9,8 @@ let searchParamsValue = '';
 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ id: 'run-1' }),
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: '/runs/run-1/workbench' }),
   useSearchParams: () => [new URLSearchParams(searchParamsValue), mockSetSearchParams],
 }));
 

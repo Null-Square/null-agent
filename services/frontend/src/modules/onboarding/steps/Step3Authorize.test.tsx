@@ -46,20 +46,20 @@ describe('Step3Authorize', () => {
     renderStep();
 
     expect(screen.queryByText(/_nullsquare-verify/)).toBeNull();
-    expect(screen.queryByRole('button', { name: /verify & start discovery/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /verify target/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /show dns record instructions/i })).toBeNull();
   });
 
   it('says where verification stands rather than claiming to start it', () => {
     renderStep();
     expect(screen.getByText('Verification pending')).toBeInTheDocument();
-    expect(screen.getByText(/watching for the verification record/i)).toBeInTheDocument();
+    expect(screen.getByText(/has not been found yet/i)).toBeInTheDocument();
   });
 
-  it('reports a verified website and the assessment already running', () => {
+  it('says a verified website is ready, without claiming a test has started', () => {
     renderStep({ data: formData({ isTargetVerified: true }) });
 
     expect(screen.getByText('Ownership verified')).toBeInTheDocument();
-    expect(screen.getByText(/discovery assessment has started/i)).toBeInTheDocument();
+    expect(screen.getByText(/you can start the first assessment/i)).toBeInTheDocument();
   });
 });

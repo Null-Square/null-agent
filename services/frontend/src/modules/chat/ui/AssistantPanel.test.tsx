@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AssistantPanel from './AssistantPanel';
@@ -211,5 +211,26 @@ describe('AssistantPanel', () => {
     expect(screen.getAllByText('Explain risks')[0]).toBeInTheDocument();
     expect(screen.getAllByText('Prioritize fixes')[0]).toBeInTheDocument();
     expect(screen.getAllByText('Latest run')[0]).toBeInTheDocument();
+  });
+});
+
+describe('AssistantPanel as a dialog', () => {
+  it('takes the keyboard when it opens and gives it back on Escape', async () => {
+    render(
+      <MemoryRouter>
+        <AssistantPanel />
+      </MemoryRouter>,
+    );
+
+    const launcher = screen.getByRole('button', { name: /open security assistant/i });
+    launcher.focus();
+    fireEvent.click(launcher);
+
+    const dialog = screen.getByRole('dialog', { name: 'Null' });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(launcher).toHaveFocus();
   });
 });

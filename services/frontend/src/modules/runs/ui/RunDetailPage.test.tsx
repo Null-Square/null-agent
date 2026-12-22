@@ -15,6 +15,7 @@ const permissionMocks = vi.hoisted(() => ({
 vi.mock("react-router-dom", () => ({
   useParams: () => mockUseParams(),
   useNavigate: () => mockNavigate,
+  useLocation: () => ({ pathname: "/runs/run-1" }),
   Link: ({
     children,
     to,
@@ -644,7 +645,7 @@ describe("RunDetailPage", () => {
 
     const view = render(<RunDetailPage />);
 
-    expect(screen.getByText(/loading assessment data/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Reading this assessment");
 
     isLoading = false;
     view.rerender(<RunDetailPage />);

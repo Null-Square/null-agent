@@ -56,6 +56,7 @@ const successResult = <T,>(data: T) =>
     isLoading: false,
     isError: false,
     error: null,
+    refetch: vi.fn(),
   } as unknown);
 
 const dashboardOverview = (overrides: Partial<DashboardOverviewV2> = {}): DashboardOverviewV2 => ({
@@ -396,29 +397,62 @@ describe('DashboardPage', () => {
 
       expect(screen.getByText(/verification required/i)).toBeTruthy();
       expect(screen.getByText('example.com')).toBeTruthy();
-      // The reason anyone edits a DNS record is what happens next.
-      expect(screen.getByText(/the first assessment starts on its own/i)).toBeTruthy();
+      // The reason anyone edits a DNS record is what they can do next, and nothing starts by itself.
+      expect(screen.getByText(/then you can start the first assessment/i)).toBeTruthy();
       expect(screen.getByRole('button', { name: /verify target example.com/i })).toBeTruthy();
       expect(screen.queryByText('Vulnerability trajectory')).toBeNull();
     });
 
-    it('explains the running discovery once the domain is verified', () => {
+    it('offers the first assessment once the target is verified, without claiming one is running', () => {
       withNoData();
       target(true);
       render(<DashboardPage />, { wrapper: Wrapper });
 
-      expect(screen.getByRole('heading', { name: /mapping your surface/i })).toBeTruthy();
-      expect(screen.getByText(/check back in a few minutes/i)).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /nothing tested yet/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /start the first assessment/i })).toBeTruthy();
+      expect(screen.queryByText(/mapping your surface/i)).toBeNull();
       expect(screen.queryByRole('button', { name: /verify target example.com/i })).toBeNull();
     });
 
-    it('asks for a domain first when the scope has no target at all', () => {
+    it('says an assessment is running only while one is, and links to it', () => {
+      withNoData();
+      target(true);
+      mockUseDashboardOverviewV2.mockReturnValue(successResult(dashboardOverview({
+        posture: {
+          criticalOpen: 0, highOpen: 0, activeBacklog: 0, resolvedInWindow: 0,
+          mttrHours: null, runsInWindow: 1, trajectory: 'stable',
+        },
+        recentRuns: [{ id: 'run-7', displayId: 7, title: 'First look', goal: null, status: 'running' }],
+      } as never)) as ReturnType<typeof useDashboardOverviewV2>);
+      render(<DashboardPage />, { wrapper: Wrapper });
+
+      expect(screen.getByRole('heading', { name: /mapping your surface/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /watch it work/i })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /start the first assessment/i })).toBeNull();
+    });
+
+    it('says the figures could not be read instead of drawing an empty board', () => {
+      withNoData();
+      target(true);
+      const refetch = vi.fn();
+      mockUseDashboardOverviewV2.mockReturnValue({
+        data: undefined, isLoading: false, error: new Error('boom'), refetch,
+      } as unknown as ReturnType<typeof useDashboardOverviewV2>);
+      render(<DashboardPage />, { wrapper: Wrapper });
+
+      expect(screen.getByText('Could not load your dashboard.')).toBeTruthy();
+      expect(screen.queryByText(/nothing tested yet/i)).toBeNull();
+      screen.getByRole('button', { name: /try again/i }).click();
+      expect(refetch).toHaveBeenCalled();
+    });
+
+    it('asks for a target first when the scope has none at all', () => {
       withNoData();
       mockUseScopeTargetsQuery.mockReturnValue(successResult([]) as ReturnType<typeof useScopeTargetsQuery>);
       render(<DashboardPage />, { wrapper: Wrapper });
 
-      expect(screen.getByRole('heading', { name: /name what we may test/i })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /add a domain/i })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /say what may be tested/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /add a target/i })).toBeTruthy();
     });
 
     it('draws the board as soon as anything has landed', () => {

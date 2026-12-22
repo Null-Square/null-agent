@@ -42,7 +42,8 @@ describe('ScopeSaveBar', () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(screen.queryByTestId('scope-authorization-statement')).toBeNull();
 
-    fireEvent.click(screen.getAllByRole('button', { name: /save changes/i })[1]);
+    // The page behind the dialog is out of reach, so this is the dialog's own button.
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(onSave).toHaveBeenCalledWith(undefined);
   });
 

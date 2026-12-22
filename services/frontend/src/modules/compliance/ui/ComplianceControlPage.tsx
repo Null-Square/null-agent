@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   Download,
   FileText,
-  ShieldCheck,
   Upload,
   UserRound,
   Wrench,
@@ -16,13 +14,14 @@ import {
   DetailPageShell,
   DetailRailBlock,
   DetailSection,
-  PendingNote,
   StatusPill,
   StatusTabs,
   type StatusTone,
 } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import {
   downloadComplianceEvidenceFile,
   useComplianceControlHistoryQuery,
@@ -341,30 +340,12 @@ export default function ComplianceControlPage() {
     }
   }, [fulfillRequestId, uploadRequests]);
 
-  if (readinessQuery.isLoading) {
-    return (
-      <PendingNote label="Reading this control" className="min-h-[calc(100vh-64px)]" />
-    );
-  }
+  usePageTitle(control ? `${control.id} ${control.title}` : null);
+
+  const backLink = <DetailBackLink label="Compliance" onClick={() => navigate(paths.compliance)} />;
 
   if (!framework || !control) {
-    return (
-      <div className="mx-auto flex min-h-[calc(100vh-64px)] max-w-3xl flex-col items-center justify-center p-6 text-center">
-        <ShieldCheck className="mb-4 h-10 w-10 text-muted-foreground/50" />
-        <h1 className="text-xl font-semibold text-foreground">Control not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The selected framework or control is not available for the active scope.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate(paths.compliance)}
-          className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-none bg-primary px-4 text-[10px] font-bold uppercase tracking-widest text-primary-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to compliance
-        </button>
-      </div>
-    );
+    return <RecordPlaceholder kind="control" icon="compliance" backLink={backLink} query={readinessQuery} />;
   }
 
 
@@ -534,7 +515,7 @@ export default function ComplianceControlPage() {
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label="Back to Compliance" onClick={() => navigate(paths.compliance)} />}
+      backLink={backLink}
       displayId={`${framework.label} · ${control.id}`}
       rail={rail}
     >

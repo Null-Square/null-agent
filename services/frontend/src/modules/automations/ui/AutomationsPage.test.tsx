@@ -233,12 +233,12 @@ describe('AutomationsPage', () => {
     // Automation row actions are in the last column.
     // Let's find all buttons and click the one with 'text-destructive'.
     
-    fireEvent.click(screen.getByTitle('Decommission'));
+    fireEvent.click(screen.getByTitle('Delete'));
 
     // Check if AlertDialog content appears
     // We mocked it to render a div with role="alertdialog" and title in h2
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText('DECOMMISSION AUTOMATION')).toBeInTheDocument();
+    expect(screen.getByText('Delete this automation?')).toBeInTheDocument();
   });
 
   it('never gates automation creation on the plan', async () => {

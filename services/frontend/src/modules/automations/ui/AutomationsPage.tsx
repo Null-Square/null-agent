@@ -17,6 +17,7 @@ import {
   ListEmptyState,
   ListMeta,
   ListMetrics,
+  ListSkeleton,
   QueryBar,
   RecordTable,
   StatusPill,
@@ -24,6 +25,7 @@ import {
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 import { toApiError } from '@shared/lib/apiError';
+import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { Edit2, Pause, Play, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -40,7 +42,7 @@ type TriggerFilter = 'all' | 'scheduled' | 'event';
 export default function AutomationsPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: automations } = useAutomationsQuery();
+  const { data: automations, isLoading, error, refetch } = useAutomationsQuery();
   const { activeScopeId } = useScope();
   const { user } = useAuth();
   const { data: members } = useOrganizationMembersQuery({ enabled: true });
@@ -80,76 +82,90 @@ export default function AutomationsPage() {
 
   const hasQuery = Boolean(search.trim()) || stateFilter !== 'all' || triggerFilter !== 'all';
 
+  if (error && !automations) {
+    return (
+      <SettingsLayout title="Automations">
+        <LoadError subject="your automations" error={error} onRetry={() => void refetch()} />
+      </SettingsLayout>
+    );
+  }
+
   return (
     <SettingsLayout
       title="Automations"
-      description="Operationalize continuous coverage with scheduled and event-driven autonomous runs."
+      description="Assessments that start by themselves, on a schedule or when something changes."
       actions={
-        canManageAutomations ? (
-          <Button
-            data-tour="automation-new"
-            onClick={() => {
-              setShowCreate(true);
-            }}
-          >
+        canManageAutomations && visibleAutomations.length > 0 ? (
+          <Button data-tour="automation-new" onClick={() => setShowCreate(true)}>
             New automation
           </Button>
         ) : null
       }
     >
       <div className="space-y-6">
-        <ListMetrics
-          label="Automation coverage"
-          items={[
-            { label: 'Automations', value: visibleAutomations.length },
-            { label: 'Active', value: activeCount, severity: 'signal' },
-            { label: 'Paused', value: visibleAutomations.length - activeCount },
-            { label: 'Scheduled', value: scheduledCount },
-          ]}
-        />
+        {visibleAutomations.length > 0 ? (
+          <>
+            <ListMetrics
+              label="Automation coverage"
+              items={[
+                { label: 'Automations', value: visibleAutomations.length },
+                { label: 'Active', value: activeCount, severity: 'signal' },
+                { label: 'Paused', value: visibleAutomations.length - activeCount },
+                { label: 'Scheduled', value: scheduledCount },
+              ]}
+            />
 
-        <QueryBar
-          aria-label="Filter automations"
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search automations"
-          facets={
-            <>
-              <FacetSelect
-                aria-label="Filter by state"
-                label="All states"
-                value={stateFilter}
-                onChange={(value) => setStateFilter(value as StateFilter)}
-                options={[
-                  { value: 'all', label: 'All states', count: visibleAutomations.length },
-                  { value: 'active', label: 'Active', count: activeCount, swatchClass: 'bg-primary' },
-                  { value: 'paused', label: 'Paused', count: visibleAutomations.length - activeCount },
-                ]}
-              />
-              <FacetSelect
-                aria-label="Filter by trigger"
-                label="All triggers"
-                value={triggerFilter}
-                onChange={(value) => setTriggerFilter(value as TriggerFilter)}
-                options={[
-                  { value: 'all', label: 'All triggers', count: visibleAutomations.length },
-                  { value: 'scheduled', label: 'Scheduled', count: scheduledCount },
-                  { value: 'event', label: 'Event', count: visibleAutomations.length - scheduledCount },
-                ]}
-              />
-            </>
-          }
-        />
+            <QueryBar
+              aria-label="Filter automations"
+              search={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search automations"
+              facets={
+                <>
+                  <FacetSelect
+                    aria-label="Filter by state"
+                    label="All states"
+                    value={stateFilter}
+                    onChange={(value) => setStateFilter(value as StateFilter)}
+                    options={[
+                      { value: 'all', label: 'All states', count: visibleAutomations.length },
+                      { value: 'active', label: 'Active', count: activeCount, swatchClass: 'bg-primary' },
+                      { value: 'paused', label: 'Paused', count: visibleAutomations.length - activeCount },
+                    ]}
+                  />
+                  <FacetSelect
+                    aria-label="Filter by trigger"
+                    label="All triggers"
+                    value={triggerFilter}
+                    onChange={(value) => setTriggerFilter(value as TriggerFilter)}
+                    options={[
+                      { value: 'all', label: 'All triggers', count: visibleAutomations.length },
+                      { value: 'scheduled', label: 'Scheduled', count: scheduledCount },
+                      { value: 'event', label: 'Event', count: visibleAutomations.length - scheduledCount },
+                    ]}
+                  />
+                </>
+              }
+            />
+          </>
+        ) : null}
 
-        {filteredAutomations.length === 0 ? (
+        {isLoading ? (
+          <ListSkeleton label="Reading your automations" />
+        ) : filteredAutomations.length === 0 ? (
           <ListEmptyState
             variant={hasQuery ? 'filtered' : 'empty'}
             icon={hasQuery ? 'search' : 'automations'}
-            title={hasQuery ? 'No automations match this query' : 'No automations for this scope'}
+            title={hasQuery ? 'No automations match this query' : 'No automations yet'}
             description={
               hasQuery
                 ? `Your filters narrow ${visibleAutomations.length} automations down to none.`
-                : 'An automation runs an assessment on a schedule or when something changes.'
+                : 'Test this scope every week, or whenever something new appears on it, without starting it by hand.'
+            }
+            action={
+              !hasQuery && canManageAutomations ? (
+                <Button onClick={() => setShowCreate(true)}>New automation</Button>
+              ) : undefined
             }
             onClear={
               hasQuery
@@ -209,14 +225,14 @@ export default function AutomationsPage() {
               ) : (
                 <>
                   <IconButton
-                    aria-label={`Trigger ${automation.name}`}
-                    title="Trigger manually"
+                    aria-label={`Run ${automation.name} now`}
+                    title="Run now"
                     onClick={() => {
                       runNow.mutate(automation.id, {
-                        onSuccess: () => toastService.success('Automation run triggered'),
+                        onSuccess: () => toastService.success('Assessment started'),
                         onError: (error) => {
                           const apiError = toApiError(error);
-                          toastService.error(apiError.userMessage ?? apiError.message ?? 'Trigger failed');
+                          toastService.error('Could not start the assessment', apiError.userMessage ?? apiError.message);
                         },
                       });
                     }}
@@ -228,7 +244,8 @@ export default function AutomationsPage() {
                     title={automation.isActive ? 'Pause' : 'Resume'}
                     onClick={() => {
                       toggleAutomation.mutate(automation.id, {
-                        onError: () => toastService.error('Toggle failed'),
+                        onError: (error) =>
+                          toastService.error('Could not change this automation', toApiError(error).message),
                       });
                     }}
                   >
@@ -236,7 +253,7 @@ export default function AutomationsPage() {
                   </IconButton>
                   <IconButton
                     aria-label={`Edit ${automation.name}`}
-                    title="Edit configuration"
+                    title="Edit"
                     onClick={() => {
                       setEditingAutomation(automation);
                     }}
@@ -244,8 +261,8 @@ export default function AutomationsPage() {
                     <Edit2 className="h-3.5 w-3.5" />
                   </IconButton>
                   <IconButton
-                    aria-label={`Decommission ${automation.name}`}
-                    title="Decommission"
+                    aria-label={`Delete ${automation.name}`}
+                    title="Delete"
                     onClick={() => {
                       setAutomationToDelete(automation);
                     }}
@@ -264,18 +281,18 @@ export default function AutomationsPage() {
       
       <AlertDialog
         isOpen={Boolean(automationToDelete)}
-        title="DECOMMISSION AUTOMATION"
-        description={`Are you sure you want to permanently remove "${automationToDelete?.name}"? Scheduled actions will cease immediately.`}
-        confirmLabel="DECOMMISSION"
+        title="Delete this automation?"
+        description={`"${automationToDelete?.name}" stops starting assessments. The assessments it already ran stay.`}
+        confirmLabel="Delete automation"
         variant="danger"
         onConfirm={() => {
             if (automationToDelete) {
                 deleteAutomation.mutate(automationToDelete.id, {
                     onSuccess: () => {
-                        toastService.success('Automation decommissioned');
+                        toastService.success('Automation deleted');
                         setAutomationToDelete(null);
                     },
-                    onError: () => toastService.error('Failed to delete automation'),
+                    onError: (error) => toastService.error('Could not delete this automation', toApiError(error).message),
                 });
             }
         }}

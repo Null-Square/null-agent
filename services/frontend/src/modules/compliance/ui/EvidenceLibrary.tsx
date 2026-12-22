@@ -34,6 +34,7 @@ import {
   type StatusTone,
 } from '@null-ai/design-tokens/ui';
 import { toastService } from '@shared/services/toastService';
+import { LoadError } from '@shared/ui/LoadState';
 
 type EvidenceControlOption = {
   id: string;
@@ -105,19 +106,22 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
   const deleteEvidence = useDeleteComplianceEvidenceMutation();
   const updateEvidence = useUpdateComplianceEvidenceMutation();
 
-  const { data: evidence = [], isLoading } = useComplianceEvidenceQuery(
+  const { data, isLoading, error, refetch } = useComplianceEvidenceQuery(
     scopeId,
     frameworkKey,
     statusFilter === 'all' ? null : statusFilter,
     sourceFilter === 'all' ? null : sourceFilter,
   );
 
+  const evidence = data ?? [];
+  const isNarrowed = Boolean(search) || statusFilter !== 'all' || sourceFilter !== 'all';
+
   const filteredItems = useMemo(() => {
-    return evidence.filter((item) =>
+    return (data ?? []).filter((item) =>
       item.title.toLowerCase().includes(search.toLowerCase()) ||
       item.mappings.some((m) => m.controlId.toLowerCase().includes(search.toLowerCase())),
     );
-  }, [evidence, search]);
+  }, [data, search]);
 
   const confirmDelete = () => {
     if (!deleteTarget) return;
@@ -199,13 +203,23 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
       <div data-tour="compliance-evidence-queue">
         {isLoading ? (
           <ListSkeleton label="Reading your evidence" rows={4} />
+        ) : error && !data ? (
+          <LoadError subject="your evidence" error={error} onRetry={() => void refetch()} />
         ) : filteredItems.length === 0 ? (
-          <ListEmptyState
-            variant="filtered"
-            icon="evidence"
-            title="No evidence matches this query"
-            description="Widen the review status or source facet to bring items back."
-          />
+          isNarrowed ? (
+            <ListEmptyState
+              variant="filtered"
+              icon="evidence"
+              title="No evidence matches this query"
+              description="Widen the review status or the source to bring items back."
+            />
+          ) : (
+            <ListEmptyState
+              icon="evidence"
+              title="No evidence yet"
+              description="Upload a policy, an export or a screenshot, or let a compliance assessment collect what it can."
+            />
+          )
         ) : (
           <RecordTable
             rows={filteredItems}

@@ -7,7 +7,6 @@ import {
   DetailPageShell,
   DisclosurePanel,
   ListMetrics,
-  ListSkeleton,
   Select,
   SelectContent,
   SelectItem,
@@ -35,6 +34,8 @@ import ScopeExclusionsPanel from './components/ScopeExclusionsPanel';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { useOrgPermissions } from '@modules/permissions';
 
 /**
@@ -61,7 +62,8 @@ export default function ScopeDetailPage() {
   const paths = useAppPaths();
   const [selectedRunnerId, setSelectedRunnerId] = useState('');
   const { id } = useParams<{ id: string }>();
-  const { data: scope, isLoading } = useScopeDetailQuery(id ?? '');
+  const scopeQuery = useScopeDetailQuery(id ?? '');
+  const scope = scopeQuery.data;
   const { data: targets } = useScopeTargetsQuery(id ?? '');
   const { data: runs } = useRunsQuery({ scopeId: id });
   const { data: assets } = useAssetsQuery({ scopeId: id });
@@ -81,13 +83,9 @@ export default function ScopeDetailPage() {
 
   const backLink = <DetailBackLink label="Scopes" onClick={() => navigate(paths.scopesList)} />;
 
-  if (isLoading || !scope) {
-    return (
-      <DetailPageShell backLink={backLink}>
-        <ListSkeleton label="Reading this scope" rows={3} />
-      </DetailPageShell>
-    );
-  }
+  usePageTitle(scope?.name);
+
+  if (!scope) return <RecordPlaceholder kind="scope" icon="scope" backLink={backLink} query={scopeQuery} />;
 
   const scopeId = id ?? '';
   const privateRunners = (allRunners ?? []).filter((runner) => runner.type === 'private');

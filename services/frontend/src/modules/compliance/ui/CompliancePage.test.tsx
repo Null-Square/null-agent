@@ -261,7 +261,7 @@ describe('CompliancePage', () => {
     await screen.findAllByText('SOC 2 Technical Readiness');
     expandAllGroups();
 
-    expect(screen.getByText('Control Readiness')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Compliance' })).toBeInTheDocument();
     expect(screen.getByText(/1 of 1 monitored controls have an agent-readable outcome/i)).toBeInTheDocument();
     expect(screen.queryByText('67%')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /run soc 2 readiness/i })).not.toBeInTheDocument();
@@ -309,9 +309,9 @@ describe('CompliancePage', () => {
       },
     });
 
-    expect(await screen.findByText('No compliance framework selected')).toBeInTheDocument();
+    expect(await screen.findByText('No framework selected')).toBeInTheDocument();
     // Frameworks are chosen per scope now, not on the organization.
-    expect(screen.getByRole('button', { name: /choose frameworks on a scope/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose frameworks' })).toBeInTheDocument();
   });
 
   it('keeps assessment and report actions out of the compliance list before the first completed run', async () => {
@@ -326,7 +326,7 @@ describe('CompliancePage', () => {
       },
     });
 
-    expect(await screen.findByText('Control Readiness')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Compliance' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /run soc 2 readiness/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /generate report/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /start baseline assessment/i })).not.toBeInTheDocument();

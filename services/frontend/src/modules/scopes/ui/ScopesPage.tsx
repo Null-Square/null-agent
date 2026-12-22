@@ -5,12 +5,14 @@ import {
   FacetSelect,
   ListEmptyState,
   ListMetrics,
+  ListSkeleton,
   QueryBar,
   RecordTable,
   StatusPill,
 } from '@null-ai/design-tokens/ui';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
 import { useScopesQuery } from '@/modules/security-ops/api';
+import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import CreateScopeModal from './components/CreateScopeModal';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
@@ -37,7 +39,7 @@ const targetState = (scope: { targetCount?: number | null; verifiedTargetCount?:
 export default function ScopesPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: scopes } = useScopesQuery();
+  const { data: scopes, isLoading, error, refetch } = useScopesQuery();
   const canCreateScope = useOrgPermissions().has('org.scope.write');
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState('');
@@ -57,68 +59,74 @@ export default function ScopesPage() {
 
   const hasQuery = Boolean(search.trim()) || stateFilter !== 'all' || modeFilter !== 'all';
 
+  if (error && !scopes) {
+    return (
+      <SettingsLayout title="Scopes">
+        <LoadError subject="your scopes" error={error} onRetry={() => void refetch()} />
+      </SettingsLayout>
+    );
+  }
+
+  const newScope = canCreateScope ? <Button onClick={() => setShowCreate(true)}>New scope</Button> : null;
+
   return (
     <SettingsLayout
       title="Scopes"
-      description="Review target verification, execution mode, and coverage across your scopes."
-      actions={
-        canCreateScope ? (
-          <Button
-            onClick={() => {
-              setShowCreate(true);
-            }}
-          >
-            New scope
-          </Button>
-        ) : null
-      }
+      description="A scope says what may be tested: its targets, its limits, and who authorized it. Nothing outside it is touched."
+      actions={rawScopes.length > 0 ? newScope : null}
     >
-      <ListMetrics
-        className="mb-8"
-        label="Scope coverage"
-        items={[
-          { label: 'Scopes', value: rawScopes.length },
-          { label: 'Verified targets', value: countState('verified') },
-          { label: 'Missing targets', value: countState('missing'), severity: 'high' },
-        ]}
-      />
+      {rawScopes.length > 0 ? (
+        <>
+          <ListMetrics
+            className="mb-8"
+            label="Scope coverage"
+            items={[
+              { label: 'Scopes', value: rawScopes.length },
+              { label: 'Verified targets', value: countState('verified') },
+              { label: 'Missing targets', value: countState('missing'), severity: 'high' },
+            ]}
+          />
 
-      <QueryBar
-        className="mb-8"
-        aria-label="Filter scopes"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search scopes"
-        facets={
-          <>
-            <FacetSelect
-              aria-label="Filter by target state"
-              label="All states"
-              value={stateFilter}
-              onChange={(value) => setStateFilter(value as StateFilter)}
-              options={[
-                { value: 'all', label: 'All states', count: rawScopes.length },
-                { value: 'verified', label: 'Verified', count: countState('verified'), swatchClass: 'bg-success' },
-                { value: 'pending', label: 'Pending', count: countState('pending'), swatchClass: 'bg-warning' },
-                { value: 'missing', label: 'Missing', count: countState('missing'), swatchClass: 'bg-warning' },
-              ]}
-            />
-            <FacetSelect
-              aria-label="Filter by mode"
-              label="All modes"
-              value={modeFilter}
-              onChange={(value) => setModeFilter(value as ModeFilter)}
-              options={[
-                { value: 'all', label: 'All modes', count: rawScopes.length },
-                { value: 'whitebox', label: 'Whitebox', count: rawScopes.filter((s) => s.whiteboxEnabled === true).length },
-                { value: 'blackbox', label: 'Blackbox', count: rawScopes.filter((s) => s.whiteboxEnabled !== true).length },
-              ]}
-            />
-          </>
-        }
-      />
+          <QueryBar
+            className="mb-8"
+            aria-label="Filter scopes"
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search scopes"
+            facets={
+              <>
+                <FacetSelect
+                  aria-label="Filter by target state"
+                  label="All states"
+                  value={stateFilter}
+                  onChange={(value) => setStateFilter(value as StateFilter)}
+                  options={[
+                    { value: 'all', label: 'All states', count: rawScopes.length },
+                    { value: 'verified', label: 'Verified', count: countState('verified'), swatchClass: 'bg-success' },
+                    { value: 'pending', label: 'Pending', count: countState('pending'), swatchClass: 'bg-warning' },
+                    { value: 'missing', label: 'Missing', count: countState('missing'), swatchClass: 'bg-warning' },
+                  ]}
+                />
+                <FacetSelect
+                  aria-label="Filter by mode"
+                  label="All modes"
+                  value={modeFilter}
+                  onChange={(value) => setModeFilter(value as ModeFilter)}
+                  options={[
+                    { value: 'all', label: 'All modes', count: rawScopes.length },
+                    { value: 'whitebox', label: 'Whitebox', count: rawScopes.filter((s) => s.whiteboxEnabled === true).length },
+                    { value: 'blackbox', label: 'Blackbox', count: rawScopes.filter((s) => s.whiteboxEnabled !== true).length },
+                  ]}
+                />
+              </>
+            }
+          />
+        </>
+      ) : null}
 
-      {filtered.length === 0 ? (
+      {isLoading ? (
+        <ListSkeleton label="Reading your scopes" />
+      ) : filtered.length === 0 ? (
         hasQuery ? (
           <ListEmptyState
             variant="filtered"
@@ -132,7 +140,12 @@ export default function ScopesPage() {
             }}
           />
         ) : (
-          <ListEmptyState icon="scope" title="No scopes yet" description="A scope is the authorisation boundary an assessment runs inside." />
+          <ListEmptyState
+            icon="scope"
+            title="No scopes yet"
+            description="Add the first website or network you are allowed to test."
+            action={newScope}
+          />
         )
       ) : (
         <RecordTable
@@ -146,8 +159,8 @@ export default function ScopesPage() {
           columns={[
             {
               key: 'execution',
-              header: 'Execution',
-              render: (scope) => (scope.attachedRunner ? `this computer + ${scope.attachedRunner.name}` : 'this computer'),
+              header: 'Tested from',
+              render: (scope) => (scope.attachedRunner ? `This computer or ${scope.attachedRunner.name}` : 'This computer'),
               showOnMobile: true,
             },
             {

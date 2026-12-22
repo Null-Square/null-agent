@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
-  ArrowLeft,
   Terminal,
   Square,
   FileText,
@@ -23,6 +22,7 @@ import {
   Button,
   Badge,
   cn,
+  DetailBackLink,
   ListEmptyState,
   ListMeta,
   RecordTable,
@@ -56,6 +56,8 @@ import { MarkdownScanReport } from "@modules/chat";
 import { SessionActionButtons } from "@modules/sessions/ui/SessionActionButtons";
 import { ExecutionTargetIndicator } from "@shared/ui/ExecutionTargetIndicator";
 import { useAppPaths } from "@shared/contexts/AppPathContext";
+import { usePageTitle } from "@shared/hooks/usePageTitle";
+import { RecordPlaceholder } from "@shared/ui/LoadState";
 import { useOrgPermissions } from "@modules/permissions";
 import { fetchApi } from "@shared/api";
 import { toastService } from "@shared/services/toastService";
@@ -513,15 +515,13 @@ type RunDetailPageProps = {
   runId?: string;
   backPath?: string;
   backLabel?: string;
-  notFoundActionLabel?: string;
 };
 
 /* Main Page */
 export default function RunDetailPage({
   runId,
   backPath = "/runs",
-  backLabel = "Back to Assessments",
-  notFoundActionLabel = "Return to Assessments",
+  backLabel = "Assessments",
 }: RunDetailPageProps) {
   const params = useParams<{ id: string }>();
   const id = runId ?? params.id;
@@ -534,11 +534,12 @@ export default function RunDetailPage({
   const [isGoalExpanded, setIsGoalExpanded] = useState(false);
 
   // Run data
-  const { data: run, isLoading: isLoadingRun } = useRunDetailQuery(id ?? "", {
+  const runQuery = useRunDetailQuery(id ?? "", {
     enabled: !!id,
     refetchInterval: (query) =>
       isTerminalRunStatus(query.state.data?.status) ? false : 5_000,
   });
+  const run = runQuery.data;
   const isCodeReview = run?.workflowDiscipline === "code_review";
   const { data: runFindings } = useRunFindingsQuery(id ?? "", {
     enabled: Boolean(run) && !isCodeReview,
@@ -726,28 +727,11 @@ export default function RunDetailPage({
     }
   }, [activeTab, showAgentsTab]);
 
-  if (isLoadingRun) {
-    return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center font-sans   text-sm text-muted-foreground ">
-        /// LOADING ASSESSMENT DATA...
-      </div>
-    );
-  }
+  usePageTitle(run?.title);
 
-  if (!run) {
-    return (
-      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center font-sans   text-sm">
-        <Terminal className="h-12 w-12 text-foreground mb-4" />
-        <p>Run Not Found</p>
-        <Link
-          to={backPath}
-          className="mt-4 text-foreground underline hover:text-foreground"
-        >
-          {notFoundActionLabel}
-        </Link>
-      </div>
-    );
-  }
+  const backLink = <DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />;
+
+  if (!run) return <RecordPlaceholder kind="assessment" icon="runs" backLink={backLink} query={runQuery} />;
 
   const codeReviewFindings = codeReviewBundle?.findings ?? [];
   const findings = isCodeReview
@@ -838,12 +822,7 @@ export default function RunDetailPage({
       <div data-tour="run-content" className="relative z-10 max-w-[1600px] mx-auto p-4 lg:p-10 pt-8 lg:pt-16">
         <div className="mb-8 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Link
-              to={backPath}
-              className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground   transition-colors font-bold font-sans"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> {backLabel}
-            </Link>
+            {backLink}
           </div>
           {hasReport && reportDocumentId && (
             <Button

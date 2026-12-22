@@ -58,7 +58,7 @@ describe('SettingsAuditLogs', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('Could not load the audit log')).toBeInTheDocument();
+    expect(screen.getByText('Could not load the audit log.')).toBeInTheDocument();
   });
 
   it('renders empty state', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { AgentWorkbenchPhaseRail } from '@null-ai/design-tokens/ui';
+import { AgentWorkbenchPhaseRail, DetailBackLink, DetailPageShell, ListEmptyState } from '@null-ai/design-tokens/ui';
 import { ChatPage } from '@modules/chat';
 import { useRunActivityQuery, useRunDetailQuery, useRunPhasesQuery } from '@/modules/security-ops/api';
 import type {
@@ -9,7 +9,10 @@ import type {
   RunPhaseTimelineEntry,
 } from '@/modules/security-ops/types';
 import { useSessionDetailsQuery } from '@modules/sessions';
+import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
 import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { resolveRunSessionId } from '../lib/runState';
 import { isTerminalRunStatus } from '../lib/runStatus';
 
@@ -68,7 +71,11 @@ function WorkbenchPhaseNavigator({
 export default function WorkbenchPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: run, isLoading } = useRunDetailQuery(id ?? '');
+  const navigate = useNavigate();
+  const paths = useAppPaths();
+  const runQuery = useRunDetailQuery(id ?? '');
+  const run = runQuery.data;
+  usePageTitle(run?.title ? `${run.title}, workbench` : null);
   const activeSessionId = resolveRunSessionId(run);
   const isTerminalRun = isTerminalRunStatus(run?.status);
   const { data: phaseSessions = [], isLoading: isLoadingPhases } = useRunPhasesQuery(id ?? '', {
@@ -187,27 +194,25 @@ export default function WorkbenchPage() {
       </div>
     ) : undefined;
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[400px] items-center justify-center font-sans text-sm text-muted-foreground ">
-        Loading workbench...
-      </div>
-    );
-  }
+  const backLink = (
+    <DetailBackLink label="Assessment" onClick={() => navigate(id ? paths.runDetail(id) : paths.runsList)} />
+  );
 
-  if (!run) {
-    return (
-      <div className="flex min-h-[400px] items-center justify-center font-sans text-sm text-muted-foreground ">
-        Run not found
-      </div>
-    );
-  }
+  if (!run) return <RecordPlaceholder kind="assessment" icon="runs" backLink={backLink} query={runQuery} />;
 
   if (!selectedSessionId) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center font-sans text-sm text-muted-foreground ">
-        Session not available for this run
-      </div>
+      <DetailPageShell backLink={backLink}>
+        <ListEmptyState
+          icon="workbench"
+          title="Nothing to watch yet"
+          description={
+            isTerminalRun
+              ? 'This assessment ended before its agent started working, so there is no conversation to show.'
+              : 'The agent has not started on this assessment yet. This page shows its work as soon as it does.'
+          }
+        />
+      </DetailPageShell>
     );
   }
 

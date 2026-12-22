@@ -9,6 +9,6 @@ describe("RunStatusBadge", () => {
   it("labels recoverable system pauses clearly", () => {
     render(<RunStatusBadge status="paused" pauseReason="system" interactionType="none" />);
 
-    expect(screen.getByText("Recoverable Pause")).toBeInTheDocument();
+    expect(screen.getByText("Paused, can resume")).toBeInTheDocument();
   });
 });

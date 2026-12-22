@@ -58,23 +58,12 @@ const suggestionRules: SuggestionRule[] = [
     }),
   },
   {
-    id: 'configure_runner',
-    when: (ctx) => ctx.canAccessPrivateRunners !== false && ctx.runnersTotal === 0,
-    build: () => ({
-      title: 'Connect a Runner',
-      description: 'No runner is connected yet, so private execution cannot start.',
-      cta: 'Open Runner Settings',
-      to: '/runners',
-      priority: 85,
-    }),
-  },
-  {
     id: 'runner_offline',
     when: (ctx) => ctx.canAccessPrivateRunners !== false && ctx.runnersTotal > 0 && ctx.runnersOnline === 0,
     build: () => ({
-      title: 'Runner Offline',
-      description: 'A runner exists but is offline. Bring one online before launching runs.',
-      cta: 'Check Runners',
+      title: 'Runner offline',
+      description: 'What only answers inside its network cannot be tested until it is back.',
+      cta: 'Check runners',
       to: '/runners',
       priority: 84,
     }),

@@ -216,18 +216,17 @@ export default function TargetVerificationModal({ open, target, scopeId, onClose
             </div>
 
             {/* What verifying this record means.
-                Publishing the token proves control of the zone, and control is
-                what NullSquare acts on: completing this step is the customer's
-                authorization to test the target, which is why the dialog says
-                so in the words the action is taken under rather than hiding it
+                Publishing the token proves control of the zone, not the right
+                to have it tested. Only the person doing this knows that, so
+                the dialog says it in plain words here rather than hiding it
                 behind a second confirmation somewhere else. */}
             <p
               data-testid="target-authorization-statement"
               className="border-l-2 border-primary/50 pl-4 text-sm leading-relaxed text-muted-foreground"
             >
-              By verifying this target you confirm that you own it, or have authority from the
-              owner to authorize security testing of it. NullSquare acts on that confirmation and
-              does not independently verify ownership.
+              By verifying this target you confirm that you own it, or that its owner has authorized you
+              to test its security. This check only shows that you control the target. It does not replace
+              that permission.
             </p>
           </div>
       </ModalContent>

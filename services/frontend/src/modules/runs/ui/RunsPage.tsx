@@ -11,8 +11,10 @@ import {
   RunStatusBadge,
 } from '@null-ai/design-tokens/ui';
 import { useRunsQuery } from '@/modules/security-ops/api';
+import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { LoadError } from '@shared/ui/LoadState';
 
 type StatusFilter = 'all' | 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
 type TriggerFilter = 'all' | 'manual' | 'scheduled' | 'event';
@@ -29,7 +31,7 @@ export default function RunsPage() {
      event (see `useLiveDataSync`), and the hook's own default already polls
      only while the cached list still shows active work — so an idle Runs page
      left open costs nothing, where the flat 5s override polled forever. */
-  const { data: runs, isLoading } = useRunsQuery({ scopeId: activeScopeId });
+  const { data: runs, isLoading, error, refetch } = useRunsQuery({ scopeId: activeScopeId });
 
   const rawRuns = useMemo(() => runs ?? [], [runs]);
   const countStatus = (status: string) => rawRuns.filter((run) => run.status === status).length;
@@ -57,59 +59,74 @@ export default function RunsPage() {
     setTriggerFilter('all');
   };
 
-  return (
-    <ListPageShell title="Assessment History">
-      {/* A run in flight is live, so Active takes the signal — the one place on
-          this page the yellow is spent. */}
-      <ListMetrics
-        className="mb-8"
-        label="Assessment throughput"
-        items={[
-          { label: 'Total assessments', value: rawRuns.length },
-          { label: 'Active', value: countStatus('running'), severity: 'signal' },
-          { label: 'Completed', value: countStatus('completed') },
-          { label: 'Failed', value: countStatus('failed'), severity: 'critical' },
-        ]}
-      />
+  if (error && !runs) {
+    return (
+      <ListPageShell title="Assessments">
+        <LoadError subject="your assessments" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
 
-      <QueryBar
-        className="mb-8"
-        aria-label="Filter assessments"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search assessments, goals, or scope"
-        facets={
-          <>
-            <FacetSelect
-              aria-label="Filter by status"
-              label="All statuses"
-              value={statusFilter}
-              onChange={(value) => setStatusFilter(value as StatusFilter)}
-              options={[
-                { value: 'all', label: 'All statuses', count: rawRuns.length },
-                { value: 'running', label: 'Running', count: countStatus('running'), swatchClass: 'bg-primary' },
-                { value: 'queued', label: 'Queued', count: countStatus('queued') },
-                { value: 'paused', label: 'Paused', count: countStatus('paused'), swatchClass: 'bg-warning' },
-                { value: 'completed', label: 'Completed', count: countStatus('completed'), swatchClass: 'bg-success' },
-                { value: 'failed', label: 'Failed', count: countStatus('failed'), swatchClass: 'bg-destructive' },
-                { value: 'cancelled', label: 'Cancelled', count: countStatus('cancelled') },
-              ]}
-            />
-            <FacetSelect
-                aria-label="Filter by trigger"
-                label="All triggers"
-                value={triggerFilter}
-                onChange={(value) => setTriggerFilter(value as TriggerFilter)}
-                options={[
-                  { value: 'all', label: 'All triggers' },
-                  { value: 'manual', label: 'Manual' },
-                  { value: 'scheduled', label: 'Scheduled' },
-                  { value: 'event', label: 'Event' },
-                ]}
-              />
-          </>
-        }
-      />
+  return (
+    <ListPageShell
+      title="Assessments"
+      subtitle="Every pentest, compliance check and code review run on this scope."
+    >
+      {rawRuns.length > 0 ? (
+        <>
+          {/* A run in flight is live, so Active takes the signal — the one place on
+              this page the yellow is spent. */}
+          <ListMetrics
+            className="mb-8"
+            label="Assessments"
+            items={[
+              { label: 'Total', value: rawRuns.length },
+              { label: 'Running', value: countStatus('running'), severity: 'signal' },
+              { label: 'Completed', value: countStatus('completed') },
+              { label: 'Failed', value: countStatus('failed'), severity: 'critical' },
+            ]}
+          />
+
+          <QueryBar
+            className="mb-8"
+            aria-label="Filter assessments"
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search assessments, goals, or scope"
+            facets={
+              <>
+                <FacetSelect
+                  aria-label="Filter by status"
+                  label="All statuses"
+                  value={statusFilter}
+                  onChange={(value) => setStatusFilter(value as StatusFilter)}
+                  options={[
+                    { value: 'all', label: 'All statuses', count: rawRuns.length },
+                    { value: 'running', label: 'Running', count: countStatus('running'), swatchClass: 'bg-primary' },
+                    { value: 'queued', label: 'Queued', count: countStatus('queued') },
+                    { value: 'paused', label: 'Paused', count: countStatus('paused'), swatchClass: 'bg-warning' },
+                    { value: 'completed', label: 'Completed', count: countStatus('completed'), swatchClass: 'bg-success' },
+                    { value: 'failed', label: 'Failed', count: countStatus('failed'), swatchClass: 'bg-destructive' },
+                    { value: 'cancelled', label: 'Cancelled', count: countStatus('cancelled') },
+                  ]}
+                />
+                <FacetSelect
+                    aria-label="Filter by trigger"
+                    label="All triggers"
+                    value={triggerFilter}
+                    onChange={(value) => setTriggerFilter(value as TriggerFilter)}
+                    options={[
+                      { value: 'all', label: 'All triggers' },
+                      { value: 'manual', label: 'Manual' },
+                      { value: 'scheduled', label: 'Scheduled' },
+                      { value: 'event', label: 'Event' },
+                    ]}
+                  />
+              </>
+            }
+          />
+        </>
+      ) : null}
 
       {isLoading ? (
         <ListSkeleton label="Reading your assessments" />
@@ -125,8 +142,9 @@ export default function RunsPage() {
         ) : (
           <ListEmptyState
             icon="runs"
-            title="No assessments in this scope"
-            description="Nothing has run against this scope yet."
+            title="No assessments yet"
+            description="Nothing has been tested on this scope so far."
+            action={<NextStepButton />}
           />
         )
       ) : (

@@ -4,7 +4,6 @@ import ReactMarkdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import {
-  AlertTriangle,
   Download,
   ExternalLink,
   Play,
@@ -47,9 +46,12 @@ import { CodeFixRail } from '@/modules/risks/ui/CodeFixRail';
 import { riskDetailToFinding } from '@/modules/risks/riskToFinding';
 import { downloadArtifactBlob } from '@/modules/sessions/api/artifacts';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
 import { toApiError } from '@shared/lib/apiError';
 import { isRasterImagePath } from '@shared/lib/reportImages';
+import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { useOrgPermissions } from '@modules/permissions';
 import type {
@@ -399,7 +401,6 @@ function EvidenceViewer({
 type FindingDetailPageProps = {
   backPath?: string;
   backLabel?: string;
-  notFoundActionLabel?: string;
 };
 
 const dispositionStatusLabel = (
@@ -429,25 +430,19 @@ const isTerminalDispositionStatus = (status: string): boolean =>
 
 export default function FindingDetailPage({
   backPath = '/risks',
-  backLabel = 'Back to Risks',
-  notFoundActionLabel = 'Return to Inbox',
+  backLabel = 'Risks',
 }: FindingDetailPageProps) {
   const navigate = useNavigate();
   const { id: routeId, occurrenceId } = useParams<{ id: string; occurrenceId: string }>();
   const isOccurrence = Boolean(occurrenceId);
   const id = occurrenceId ?? routeId;
   const paths = useAppPaths();
-  const { data: findingRecord, isLoading: findingLoading } = useFindingDetailQuery(id ?? '', {
-    enabled: !isOccurrence,
-  });
+  const findingQuery = useFindingDetailQuery(id ?? '', { enabled: !isOccurrence });
+  const findingRecord = findingQuery.data;
   const { data: canonicalRisk } = useRiskDetailQuery(id ?? '', { enabled: !isOccurrence });
-  const { data: occurrence, isLoading: occurrenceLoading } = useCodeOccurrenceDetailQuery(
-    occurrenceId ?? '',
-    { enabled: isOccurrence },
-  );
+  const occurrenceQuery = useCodeOccurrenceDetailQuery(occurrenceId ?? '', { enabled: isOccurrence });
 
-  const risk = isOccurrence ? occurrence : canonicalRisk;
-  const isLoading = isOccurrence ? occurrenceLoading : findingLoading;
+  const risk = isOccurrence ? occurrenceQuery.data : canonicalRisk;
   // The page renders a Finding; an occurrence becomes one so it can.
   const finding = findingRecord ?? (risk ? riskDetailToFinding(risk) : undefined);
   const { data: dispositionHistory } = useFindingDispositionVerificationsQuery(id ?? '');
@@ -576,20 +571,28 @@ export default function FindingDetailPage({
     });
   };
 
-  const handleRequestDisposition = (requestedState: 'resolved' | 'dismissed') => {
+  const handleRequestDisposition = async (requestedState: 'resolved' | 'dismissed') => {
     if (!finding) return;
-    const baseConfirmation =
+    const replaced =
+      activeDisposition && activeDisposition.requestedState !== requestedState
+        ? ` The ${activeDisposition.requestedState === 'resolved' ? 'fix' : 'false-positive'} check that is running now is cancelled.`
+        : '';
+    const confirmed = await confirmAction(
       requestedState === 'resolved'
-        ? 'Resolve and verify?\n\nThe risk stays open until the agent confirms the fix. This starts a normal agent run.'
-        : 'Review as false positive?\n\nThe risk keeps its current validation state until the agent confirms the claim is invalid. This starts a normal agent run.';
-    const confirmation =
-      activeDisposition
-      && activeDisposition.requestedState !== requestedState
-        ? `${baseConfirmation}\n\nThis will supersede and cancel the active ${activeDisposition.requestedState === 'resolved' ? 'resolution' : 'false-positive'} verification.`
-        : baseConfirmation;
-    if (!window.confirm(confirmation)) {
-      return;
-    }
+        ? {
+            title: 'Check that this is fixed?',
+            description: `This starts an assessment that tries the risk again. It stays open until the agent confirms the fix.${replaced}`,
+            confirmLabel: 'Check the fix',
+            variant: 'info',
+          }
+        : {
+            title: 'Check whether this is a false positive?',
+            description: `This starts an assessment that reviews the claim. The risk keeps its state until the agent confirms that it is wrong.${replaced}`,
+            confirmLabel: 'Review the claim',
+            variant: 'info',
+          },
+    );
+    if (!confirmed) return;
     requestDisposition.mutate(
       {
         findingId: finding.id,
@@ -611,23 +614,18 @@ export default function FindingDetailPage({
     );
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background font-mono uppercase tracking-widest text-foreground">
-        Loading vulnerability data…
-      </div>
-    );
-  }
+  usePageTitle(finding?.title);
+
+  const backLink = <DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />;
 
   if (!finding) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-background font-mono uppercase tracking-widest text-foreground">
-        <AlertTriangle className="mb-4 h-12 w-12 text-muted-foreground" />
-        <p>Risk Not Found</p>
-        <Button onClick={() => navigate(backPath)} className="mt-4" variant="outline">
-          {notFoundActionLabel}
-        </Button>
-      </div>
+      <RecordPlaceholder
+        kind="risk"
+        icon="findings"
+        backLink={backLink}
+        query={isOccurrence ? occurrenceQuery : findingQuery}
+      />
     );
   }
 
@@ -735,14 +733,21 @@ export default function FindingDetailPage({
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-destructive hover:text-destructive"
                     disabled={cancelDisposition.isPending}
-                    onClick={() => {
-                      if (!window.confirm('Cancel this verification and its linked Run?')) return;
+                    onClick={async () => {
+                      const confirmed = await confirmAction({
+                        title: 'Cancel this check?',
+                        description: 'The assessment doing it stops. The risk keeps the state it has now.',
+                        confirmLabel: 'Cancel the check',
+                        cancelLabel: 'Keep it running',
+                        variant: 'warning',
+                      });
+                      if (!confirmed) return;
                       cancelDisposition.mutate({
                         findingId: finding.id,
                         verificationId: activeDisposition.id,
                       }, {
-                        onSuccess: () => toastService.success('Verification cancelled', 'Canonical risk state was not changed.'),
-                        onError: (error) => toastService.error('Cancel failed', toApiError(error).message),
+                        onSuccess: () => toastService.success('Check cancelled', 'The risk keeps the state it had.'),
+                        onError: (error) => toastService.error('Could not cancel the check', toApiError(error).message),
                       });
                     }}
                   >
@@ -789,18 +794,22 @@ export default function FindingDetailPage({
                     value={effectiveState}
                     disabled={!canTriage}
                     title={canTriage ? undefined : 'Your role does not permit triaging risks.'}
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       if (!canTriage) return;
                       const nextState = e.target.value as Finding['state'];
-                      if (
-                        activeDisposition
-                        && !window.confirm(
-                          'This will supersede and cancel the active verification. Continue?',
-                        )
-                      ) {
-                        return;
+                      if (activeDisposition) {
+                        const confirmed = await confirmAction({
+                          title: 'Change the state now?',
+                          description: 'A check of this risk is running. Changing the state by hand cancels it.',
+                          confirmLabel: 'Change the state',
+                          variant: 'warning',
+                        });
+                        if (!confirmed) return;
                       }
-                      updateFinding.mutate({ id: finding.id, state: nextState });
+                      updateFinding.mutate(
+                        { id: finding.id, state: nextState },
+                        { onError: (error) => toastService.error('Could not change the state', toApiError(error).message) },
+                      );
                     }}
                     className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -877,7 +886,7 @@ export default function FindingDetailPage({
                   <Button
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-foreground/40 hover:text-foreground"
-                    onClick={() => handleRequestDisposition('resolved')}
+                    onClick={() => void handleRequestDisposition('resolved')}
                     disabled={
                       requestDisposition.isPending
                       || updateFinding.isPending
@@ -892,7 +901,7 @@ export default function FindingDetailPage({
                   <Button
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-foreground/40 hover:text-foreground"
-                    onClick={() => handleRequestDisposition('dismissed')}
+                    onClick={() => void handleRequestDisposition('dismissed')}
                     disabled={
                       requestDisposition.isPending
                       || updateFinding.isPending
@@ -921,7 +930,7 @@ export default function FindingDetailPage({
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />}
+      backLink={backLink}
       displayId={
         <>
           ID {finding.id.split('-')[0]} · Discovered <TimeAgo date={finding.firstSeenAt} />

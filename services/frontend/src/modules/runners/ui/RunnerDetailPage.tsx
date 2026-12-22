@@ -12,7 +12,6 @@ import {
   DetailSection,
   IconButton,
   ListEmptyState,
-  ListSkeleton,
   RecordTable,
   RunStatusBadge,
 } from '@null-ai/design-tokens/ui';
@@ -26,12 +25,17 @@ import { RunnerStatusBadge } from './components/RunnerStatusBadge';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { toApiError } from '@shared/lib/apiError';
+import { confirmAction } from '@shared/services/confirmAction';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 
 export default function RunnerDetailPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
   const { id } = useParams<{ id: string }>();
-  const { data: runner } = useRunnerDetailQuery(id ?? '');
+  const runnerQuery = useRunnerDetailQuery(id ?? '');
+  const runner = runnerQuery.data;
   const rotateToken = useRotateRunnerTokenMutation();
   const deleteRunner = useDeleteRunnerMutation();
 
@@ -44,7 +48,7 @@ export default function RunnerDetailPage() {
       await navigator.clipboard.writeText(rotatedCredentials.token);
       setCopiedToken(true);
       setTimeout(() => setCopiedToken(false), 2000);
-      toastService.success('Token copied', 'Connection key stored in clipboard.');
+      toastService.success('Token copied');
     }
   };
 
@@ -53,17 +57,15 @@ export default function RunnerDetailPage() {
       await navigator.clipboard.writeText(rotatedCredentials.installCommand);
       setCopiedCommand(true);
       setTimeout(() => setCopiedCommand(false), 2000);
-      toastService.success('Command copied', 'Installation logic stored in clipboard.');
+      toastService.success('Command copied');
     }
   };
 
-  if (!runner) {
-    return (
-      <DetailPageShell backLink={<DetailBackLink label="Private fleet" onClick={() => navigate(paths.runnersList)} />}>
-        <ListSkeleton label="Locating runner node" rows={3} />
-      </DetailPageShell>
-    );
-  }
+  usePageTitle(runner?.name);
+
+  const backLink = <DetailBackLink label="Runners" onClick={() => navigate(paths.runnersList)} />;
+
+  if (!runner) return <RecordPlaceholder kind="runner" icon="runner" backLink={backLink} query={runnerQuery} />;
 
   const assignedScopes = runner.scopes ?? [];
   const recentRuns: Run[] = (runner.recentRuns ?? []).map((r) => ({
@@ -75,40 +77,52 @@ export default function RunnerDetailPage() {
   const healthMessage =
     runner.metadata?.healthMessage ??
     (runner.status === 'online'
-      ? 'Runner is connected and ready for scope-runner execution.'
-      : 'Runner is currently offline.');
+      ? 'This runner is connected and ready to test.'
+      : 'This runner is not connected. Check that it is still running on its machine.');
   const needsAttention = runner.status !== 'online' || healthState === 'upgrade_required';
 
-  const handleRotate = () => {
+  const handleRotate = async () => {
     if (!id) return;
-    if (!window.confirm('Rotating credentials generates a new secure context. Old key expires in ~30s. Proceed?')) return;
+    const confirmed = await confirmAction({
+      title: 'Replace the token of this runner?',
+      description:
+        'The current token stops working after about 30 seconds. The runner stays offline until you start it again with the new one.',
+      confirmLabel: 'Replace token',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
     rotateToken.mutate(id, {
       onSuccess: (data) => {
         setRotatedCredentials(data);
-        toastService.success('Protocol rotated', 'New operational handshake ready.');
+        toastService.success('Token replaced', 'Start the runner again with the new token.');
       },
-      onError: (error) => toastService.error('Rotation refused', error instanceof Error ? error.message : 'System sync error.'),
+      onError: (error) => toastService.error('Could not replace the token', toApiError(error).message),
     });
   };
 
-  const handleDecommission = () => {
+  const handleDelete = async () => {
     if (!id) return;
-    if (!window.confirm('Terminate this runner node? Immediate operational impact expected.')) return;
+    const confirmed = await confirmAction({
+      title: 'Delete this runner?',
+      description: `"${runner.name}" can no longer connect. Private networks in the scopes that use it cannot be tested until you attach another runner. Past assessments stay.`,
+      confirmLabel: 'Delete runner',
+    });
+    if (!confirmed) return;
     deleteRunner.mutate(id, {
       onSuccess: () => {
-        toastService.success('Node decommissioned', 'Runner successfully removed from fleet.');
+        toastService.success('Runner deleted');
         navigate(paths.runnersList);
       },
       onError: (error) => {
-        toastService.error('Termination failed', error instanceof Error ? error.message : 'Fleet registry error.');
+        toastService.error('Could not delete this runner', toApiError(error).message);
       },
     });
   };
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label="Private fleet" onClick={() => navigate(paths.runnersList)} />}
-      displayId={`Node ${runner.id.slice(0, 8)}`}
+      backLink={backLink}
+      displayId={runner.id.slice(0, 8)}
       rail={
         <>
           {/* Conditional in-flight/attention block, driven by state the page
@@ -132,22 +146,22 @@ export default function RunnerDetailPage() {
               </span>
             </DetailRailField>
 
-            <Button className="w-full" onClick={handleRotate} loading={rotateToken.isPending}>
-              {rotateToken.isPending ? 'Renewing…' : 'Rotate protocol'}
+            <Button className="w-full" onClick={() => void handleRotate()} loading={rotateToken.isPending}>
+              {rotateToken.isPending ? 'Replacing…' : 'Replace token'}
             </Button>
             <Button
               variant="outline"
               className="w-full text-destructive hover:border-destructive/50"
-              onClick={handleDecommission}
+              onClick={() => void handleDelete()}
               disabled={!id}
               loading={deleteRunner.isPending}
             >
-              Decommission
+              Delete runner
             </Button>
 
-            <DetailRailNote title="Rotation guidance">
-              Rotating issues a new runner token and expires the old one after roughly 30 seconds. The node must be
-              restarted with the new credentials.
+            <DetailRailNote title="When to replace the token">
+              When someone who should not have it may have seen it. The old one stops working after about 30 seconds,
+              and the runner has to be started again with the new one.
             </DetailRailNote>
           </DetailRailBlock>
         </>
@@ -157,9 +171,9 @@ export default function RunnerDetailPage() {
         title={runner.name}
         badges={<RunnerStatusBadge status={runner.status} healthState={runner.metadata?.healthState} />}
         subline={[
-          <span key="ip" className="font-mono">{runner.ipAddress || 'Unresolved'}</span>,
+          <span key="ip" className="font-mono">{runner.ipAddress || 'No address yet'}</span>,
           <span key="platform">{runner.platform || 'Unknown platform'}</span>,
-          <span key="scopes">{assignedScopes.length} scopes assigned</span>,
+          <span key="scopes">{assignedScopes.length === 1 ? '1 scope' : `${assignedScopes.length} scopes`}</span>,
         ]}
       />
 
@@ -174,7 +188,7 @@ export default function RunnerDetailPage() {
             }
           >
             <p className="mb-5 text-sm text-muted-foreground">
-              Credentials initialised. Treat this securely — the token is shown once and redacted when you leave.
+              Copy the token now: it is shown once, and it is gone when you leave this page.
             </p>
             <div className="flex flex-col gap-4">
               <CredentialLine
@@ -184,7 +198,7 @@ export default function RunnerDetailPage() {
                 onCopy={handleCopyToken}
               />
               <CredentialLine
-                label="Docker bootstrap"
+                label="Start command"
                 value={rotatedCredentials.installCommand}
                 copied={copiedCommand}
                 onCopy={handleCopyCommand}
@@ -193,9 +207,11 @@ export default function RunnerDetailPage() {
           </DetailSection>
         ) : null}
 
-        <DetailSection label="Infrastructure allocation">
+        <DetailSection label="Scopes">
           {assignedScopes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No scopes allocated to this node.</p>
+            <p className="text-sm text-muted-foreground">
+              No scope uses this runner yet. Attach it from a scope's page.
+            </p>
           ) : (
             <RecordTable
               rows={assignedScopes}
@@ -209,15 +225,15 @@ export default function RunnerDetailPage() {
           )}
         </DetailSection>
 
-        <DetailSection label="Operational history">
+        <DetailSection label="Assessments">
           {recentRuns.length === 0 ? (
-            <ListEmptyState icon="runs" title="No operational history" description="This node has not executed an assessment yet." />
+            <ListEmptyState icon="runs" title="No assessments yet" description="Nothing has been tested from this runner so far." />
           ) : (
             <RecordTable
               rows={recentRuns.slice(0, 10)}
               getRowKey={(run) => run.id}
               titleHeader="Assessment"
-              title={(run) => run.title ?? 'Ad-hoc assessment'}
+              title={(run) => run.title ?? 'Assessment'}
               subtitle={(run) => run.goal}
               rowActionLabel={(run) => `Open assessment ${run.displayId}`}
               onRowClick={(run) => navigate(paths.runDetail(run.id))}

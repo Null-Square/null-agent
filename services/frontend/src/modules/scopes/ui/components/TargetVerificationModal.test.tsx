@@ -149,8 +149,8 @@ describe('TargetVerificationModal', () => {
     render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={vi.fn()} />);
 
     const statement = screen.getByTestId('target-authorization-statement');
-    expect(statement.textContent).toMatch(/authority from the owner/i);
-    expect(statement.textContent).toMatch(/does not independently verify/i);
+    expect(statement.textContent).toMatch(/its owner has authorized you/i);
+    expect(statement.textContent).toMatch(/does not replace that permission/i);
 
     expect((screen.getByTestId('target-verify-submit') as HTMLButtonElement).disabled).toBe(false);
   });

@@ -207,6 +207,10 @@ export const useDashboardOverviewV2 = (scopeId?: string | null, days: number = 3
         days,
         ...(scopeId ? { scopeId } : {}),
       }),
+    // Another window of the same scope: keep the board up while it loads, so
+    // changing the period does not blank the page. Another scope starts clean.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === scopeId ? previous : undefined,
   });
 };
 

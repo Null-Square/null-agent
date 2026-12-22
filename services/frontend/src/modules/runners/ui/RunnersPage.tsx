@@ -13,6 +13,7 @@ import {
 import { useAuth } from '@/modules/auth';
 import { useOrganizationMembersQuery, useRunnersQuery } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { LoadError } from '@shared/ui/LoadState';
 import { RunnerStatusBadge } from './components/RunnerStatusBadge';
 import DeployRunnerModal from './components/DeployRunnerModal';
 import { TimeAgo } from '@shared/ui/TimeAgo';
@@ -24,7 +25,7 @@ const isActive = (status: string | null | undefined) => status === 'online' || s
 export default function RunnersPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: runners, isLoading } = useRunnersQuery();
+  const { data: runners, isLoading, error, refetch } = useRunnersQuery();
   const { data: members } = useOrganizationMembersQuery({ enabled: true });
   const { user } = useAuth();
 
@@ -58,46 +59,58 @@ export default function RunnersPage() {
 
   const hasQuery = Boolean(search.trim()) || statusFilter !== 'all';
 
+  if (error && !runners) {
+    return (
+      <ListPageShell title="Runners">
+        <LoadError subject="your runners" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
+
   return (
     <ListPageShell
-      title="Private fleet"
-      subtitle="Runners that execute security operations inside your own network. This computer is the fallback."
-      actions={isAdmin ? <Button onClick={deployRunner}>Deploy runner</Button> : null}
+      title="Runners"
+      subtitle="A runner tests from inside another network, such as an office or a private cloud. Without one, this computer does the testing."
+      actions={isAdmin && privateRunners.length > 0 ? <Button onClick={deployRunner}>Add a runner</Button> : null}
     >
-      <ListMetrics
-        className="mb-8"
-        label="Fleet status"
-        items={[
-          { label: 'Total nodes', value: privateRunners.length },
-          { label: 'Active', value: activeCount, severity: 'signal' },
-          { label: 'Offline', value: offlineCount, severity: 'high' },
-          { label: 'Scopes assigned', value: assignedScopes },
-        ]}
-      />
-
-      <QueryBar
-        className="mb-8"
-        aria-label="Filter runners"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search runners or platforms"
-        facets={
-          <FacetSelect
-            aria-label="Filter by status"
-            label="All statuses"
-            value={statusFilter}
-            onChange={(value) => setStatusFilter(value as StatusFilter)}
-            options={[
-              { value: 'all', label: 'All statuses', count: privateRunners.length },
-              { value: 'active', label: 'Active', count: activeCount, swatchClass: 'bg-primary' },
-              { value: 'offline', label: 'Offline', count: offlineCount },
+      {privateRunners.length > 0 ? (
+        <>
+          <ListMetrics
+            className="mb-8"
+            label="Runners"
+            items={[
+              { label: 'Total', value: privateRunners.length },
+              { label: 'Online', value: activeCount, severity: 'signal' },
+              { label: 'Offline', value: offlineCount, severity: 'high' },
+              { label: 'Scopes assigned', value: assignedScopes },
             ]}
           />
-        }
-      />
+
+          <QueryBar
+            className="mb-8"
+            aria-label="Filter runners"
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search runners or platforms"
+            facets={
+              <FacetSelect
+                aria-label="Filter by status"
+                label="All statuses"
+                value={statusFilter}
+                onChange={(value) => setStatusFilter(value as StatusFilter)}
+                options={[
+                  { value: 'all', label: 'All statuses', count: privateRunners.length },
+                  { value: 'active', label: 'Online', count: activeCount, swatchClass: 'bg-primary' },
+                  { value: 'offline', label: 'Offline', count: offlineCount },
+                ]}
+              />
+            }
+          />
+        </>
+      ) : null}
 
       {isLoading ? (
-        <ListSkeleton label="Reaching your fleet" />
+        <ListSkeleton label="Reading your runners" />
       ) : filtered.length === 0 ? (
         hasQuery ? (
           <ListEmptyState
@@ -113,9 +126,9 @@ export default function RunnersPage() {
         ) : (
           <ListEmptyState
             icon="runner"
-            title="No private nodes enrolled"
-            description="Deploy a private runner to execute security operations inside your own network. This computer is used until then."
-            action={isAdmin ? <Button onClick={deployRunner}>Connect first node</Button> : undefined}
+            title="No runners"
+            description="You do not need one to test anything this computer can reach. Add a runner to test systems that only answer inside another network."
+            action={isAdmin ? <Button onClick={deployRunner}>Add a runner</Button> : undefined}
           />
         )
       ) : (

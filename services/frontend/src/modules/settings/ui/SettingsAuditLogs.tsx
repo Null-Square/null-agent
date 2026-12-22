@@ -3,7 +3,6 @@ import { useAuditLogsQuery } from '@/modules/security-ops/api';
 import SettingsLayout from './SettingsLayout';
 import {
   Button,
-  ErrorNotice,
   Input,
   ListEmptyState,
   ListSkeleton,
@@ -18,6 +17,7 @@ import {
 } from '@null-ai/design-tokens/ui';
 import { FileText } from 'lucide-react';
 import { format } from 'date-fns';
+import { LoadError } from '@shared/ui/LoadState';
 import type { AuditLog } from '@/modules/security-ops/types';
 
 /**
@@ -66,7 +66,7 @@ export default function SettingsAuditLogs() {
   return (
     <SettingsLayout
       title="Audit log"
-      description="Track and monitor sensitive actions performed within the organization."
+      description="Who changed what, and when: scopes, targets, credentials, assessments and findings."
     >
       {/* The one filter bar, not a boxed grid of mono micro-labels: a field
           label is chrome, and this page had six of them shouting. */}
@@ -113,15 +113,8 @@ export default function SettingsAuditLogs() {
         }
       />
 
-      {error ? (
-        <ErrorNotice
-          className="mt-10"
-          label="Audit log"
-          title="Could not load the audit log"
-          description={(error as Error).message}
-          actionLabel="Try again"
-          onAction={() => void refetch()}
-        />
+      {error && !logs ? (
+        <LoadError className="mt-10" subject="the audit log" error={error} onRetry={() => void refetch()} />
       ) : isLoading ? (
         <ListSkeleton className="mt-10" label="Reading the audit log" />
       ) : rows.length === 0 ? (

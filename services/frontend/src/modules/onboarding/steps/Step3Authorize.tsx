@@ -62,12 +62,12 @@ export default function Step3Authorize({
         {SCOPE_AUTHORIZATION_STATEMENT}
       </p>
 
-      {/* Verification is what starts the assessment, so this says where that
-          stands rather than implying the button below starts it. */}
+      {/* Nothing starts by itself, so this says what has to happen before a
+          test can run rather than implying the button below starts one. */}
       <p className="text-left text-[13px] leading-relaxed text-muted-foreground/80">
         {data.isTargetVerified
-          ? 'Ownership is verified and the one-time discovery assessment has started.'
-          : 'We are watching for the verification record from the previous step. The one-time discovery assessment starts as soon as it is found.'}
+          ? 'This target is verified. You can start the first assessment from Home.'
+          : 'The verification record from the previous step has not been found yet. Assessments can start once it is.'}
       </p>
     </div>
   );

@@ -14,11 +14,13 @@ import {
   KevBadge,
   MatchCaveatBadge,
 } from '@null-ai/design-tokens/ui';
-import { useRisksQuery } from '@/modules/security-ops/api';
+import { useRisksQuery, useRunsQuery } from '@/modules/security-ops/api';
 import { RISK_STATE_LABELS } from '@/modules/risks/riskState';
 import type { RiskListItem, RiskState } from '@/modules/security-ops/types';
+import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { LoadError } from '@shared/ui/LoadState';
 
 type SeverityFilter = 'all' | 'critical' | 'high' | 'medium' | 'low';
 type StateFilter = 'all' | RiskState;
@@ -46,8 +48,12 @@ export default function RisksPage() {
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
 
-  const { data: risks, isLoading } = useRisksQuery(activeScopeId);
+  const { data: risks, isLoading, error, refetch } = useRisksQuery(activeScopeId);
   const rows = risks ?? EMPTY_RISKS;
+  /* An empty list means "nothing found" only once something has looked. Before
+     that it means "not tested", and the page must not congratulate anyone. */
+  const { data: runs } = useRunsQuery({ scopeId: activeScopeId }, { enabled: risks?.length === 0 });
+  const hasBeenTested = Boolean(runs?.some((run) => run.status === 'completed'));
 
   const countBySeverity = (value: string) => rows.filter((row) => row.severity === value).length;
   const countByState = (value: RiskState) => rows.filter((row) => row.state === value).length;
@@ -82,58 +88,79 @@ export default function RisksPage() {
     navigate(isUnverifiedExposure ? paths.exposureDetail(row.id) : paths.findingDetail(row.id));
   };
 
-  return (
-    <ListPageShell title="Risks" data-tour="risks-page">
-      {/* Posture across the whole scope, not the current filter. */}
-      <ListMetrics
-        className="mb-8"
-        label="Risk severity"
-        items={[
-          { label: 'Critical', value: countBySeverity('critical'), severity: 'critical' },
-          { label: 'High', value: countBySeverity('high'), severity: 'high' },
-          { label: 'Medium', value: countBySeverity('medium'), severity: 'medium' },
-          { label: 'Low', value: countBySeverity('low'), severity: 'low' },
-        ]}
-      />
+  if (error && !risks) {
+    return (
+      <ListPageShell title="Risks" data-tour="risks-page">
+        <LoadError subject="your risks" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
 
-      <QueryBar
-        className="mb-8"
-        aria-label="Filter risks"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search risks, assets, CVEs"
-        facets={
-          <>
-            <FacetSelect
-              aria-label="Filter by severity"
-              label="All severities"
-              value={severityFilter}
-              onChange={(value) => setSeverityFilter(value as SeverityFilter)}
-              options={[
-                { value: 'all', label: 'All severities', count: rows.length },
-                { value: 'critical', label: 'Critical', count: countBySeverity('critical'), swatchClass: 'bg-critical' },
-                { value: 'high', label: 'High', count: countBySeverity('high'), swatchClass: 'bg-high' },
-                { value: 'medium', label: 'Medium', count: countBySeverity('medium'), swatchClass: 'bg-medium' },
-                { value: 'low', label: 'Low', count: countBySeverity('low'), swatchClass: 'bg-low' },
-              ]}
-            />
-            <FacetSelect
-              aria-label="Filter by state"
-              label="All states"
-              value={stateFilter}
-              onChange={(value) => setStateFilter(value as StateFilter)}
-              options={[
-                { value: 'all', label: 'All states', count: rows.length },
-                ...(Object.keys(RISK_STATE_LABELS) as RiskState[]).map((state) => ({
-                  value: state,
-                  label: RISK_STATE_LABELS[state],
-                  count: countByState(state),
-                })),
-              ]}
-            />
-          </>
-        }
-      />
+  return (
+    <ListPageShell
+      title="Risks"
+      subtitle="What an attacker could use against this scope, worst first."
+      data-tour="risks-page"
+    >
+      {/* Four zeros are the best news this page can give, but only about a scope that was tested. */}
+      {rows.length > 0 || (hasBeenTested && !isLoading) ? (
+        <>
+          {/* Posture across the whole scope, not the current filter. */}
+          <ListMetrics
+            className="mb-8"
+            label="Risk severity"
+            items={[
+              { label: 'Critical', value: countBySeverity('critical'), severity: 'critical' },
+              { label: 'High', value: countBySeverity('high'), severity: 'high' },
+              { label: 'Medium', value: countBySeverity('medium'), severity: 'medium' },
+              { label: 'Low', value: countBySeverity('low'), severity: 'low' },
+            ]}
+          />
+        </>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <>
+          <QueryBar
+            className="mb-8"
+            aria-label="Filter risks"
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search risks, assets, CVEs"
+            facets={
+              <>
+                <FacetSelect
+                  aria-label="Filter by severity"
+                  label="All severities"
+                  value={severityFilter}
+                  onChange={(value) => setSeverityFilter(value as SeverityFilter)}
+                  options={[
+                    { value: 'all', label: 'All severities', count: rows.length },
+                    { value: 'critical', label: 'Critical', count: countBySeverity('critical'), swatchClass: 'bg-critical' },
+                    { value: 'high', label: 'High', count: countBySeverity('high'), swatchClass: 'bg-high' },
+                    { value: 'medium', label: 'Medium', count: countBySeverity('medium'), swatchClass: 'bg-medium' },
+                    { value: 'low', label: 'Low', count: countBySeverity('low'), swatchClass: 'bg-low' },
+                  ]}
+                />
+                <FacetSelect
+                  aria-label="Filter by state"
+                  label="All states"
+                  value={stateFilter}
+                  onChange={(value) => setStateFilter(value as StateFilter)}
+                  options={[
+                    { value: 'all', label: 'All states', count: rows.length },
+                    ...(Object.keys(RISK_STATE_LABELS) as RiskState[]).map((state) => ({
+                      value: state,
+                      label: RISK_STATE_LABELS[state],
+                      count: countByState(state),
+                    })),
+                  ]}
+                />
+              </>
+            }
+          />
+        </>
+      ) : null}
 
       {isLoading ? (
         <ListSkeleton label="Reading your risks" />
@@ -149,8 +176,13 @@ export default function RisksPage() {
         ) : (
           <ListEmptyState
             icon="findings"
-            title="No risks in this scope"
-            description="Nothing has been found against this scope yet — that is the win state."
+            title={hasBeenTested ? 'No risks found' : 'Not tested yet'}
+            description={
+              hasBeenTested
+                ? 'The assessments run on this scope found nothing an attacker could use. Test again when something changes.'
+                : 'Nothing has been tested on this scope, so there is nothing to report either way.'
+            }
+            action={<NextStepButton />}
           />
         )
       ) : (

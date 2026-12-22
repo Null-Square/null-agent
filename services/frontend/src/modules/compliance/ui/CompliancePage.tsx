@@ -34,6 +34,7 @@ import type {
   ComplianceReadinessControl,
 } from '@/modules/security-ops/types';
 import { toastService } from '@shared/services/toastService';
+import { LoadError } from '@shared/ui/LoadState';
 
 import { EvidenceLibrary } from './EvidenceLibrary';
 import { EvidenceUploadModal } from './EvidenceUploadModal';
@@ -535,7 +536,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
   } | null>(null);
   const [bulkReason, setBulkReason] = useState('');
 
-  const { data: readiness, isLoading } = useComplianceReadinessQuery(activeScopeId);
+  const { data: readiness, isLoading, error, refetch } = useComplianceReadinessQuery(activeScopeId);
   const bulkUpdateControlState = useBulkUpdateComplianceControlStateMutation();
   const frameworks = useMemo(
     () => (readiness?.frameworks ?? []).map(normalizeFramework),
@@ -641,18 +642,28 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
   });
   const statusCount = (outcome: ComplianceControlOutcome) => inView.filter((c) => c.outcome === outcome).length;
 
+  if (error && !readiness) {
+    return (
+      <ListPageShell title="Compliance" data-tour="compliance-page">
+        <LoadError subject="your controls" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
+
   return (
     <ListPageShell
-      title="Control Readiness"
-      subtitle="Browse framework controls, current outcomes, evidence coverage, and the agent's latest reasoning."
-      metric={{
-        label: 'Snapshot',
-        value: (
-          <span className="text-[13px] font-medium">
-            {readiness?.generatedAt ? new Date(readiness.generatedAt).toLocaleString() : 'Not generated'}
-          </span>
-        ),
-      }}
+      title="Compliance"
+      subtitle="Each control of your frameworks, what the agent found, and the evidence behind it."
+      metric={
+        readiness?.generatedAt
+          ? {
+              label: 'Last updated',
+              value: (
+                <span className="text-[13px] font-medium">{new Date(readiness.generatedAt).toLocaleString()}</span>
+              ),
+            }
+          : undefined
+      }
       data-tour="compliance-page"
     >
       {isLoading ? (
@@ -660,10 +671,12 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
       ) : frameworks.length === 0 ? (
         <ListEmptyState
           icon="compliance"
-          title="No compliance framework selected"
-          description="Configure a framework in settings to start readiness tracking."
+          title="No framework selected"
+          description="Choose the frameworks this scope has to meet, such as SOC 2 or PCI DSS, and its controls are listed here."
           action={
-            <Button onClick={() => navigate(paths.scopesList)}>Choose frameworks on a scope</Button>
+            <Button onClick={() => navigate(activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList)}>
+              Choose frameworks
+            </Button>
           }
         />
       ) : selectedFramework ? (
@@ -693,7 +706,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
             itemAttributes={(item) => ({ 'data-tour': `compliance-tab-${item.value}` })}
             items={[
               { value: 'controls', label: 'Controls' },
-              { value: 'evidence', label: 'Evidence Library' },
+              { value: 'evidence', label: 'Evidence' },
             ]}
           />
 

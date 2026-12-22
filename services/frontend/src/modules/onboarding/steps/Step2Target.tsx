@@ -122,7 +122,7 @@ export default function Step2Target({
                   <p className="text-[11px] leading-relaxed text-muted-foreground font-sans">
                     {data.domainVerificationMethod === 'http_well_known'
                       ? 'Serve this token from the well-known verification URL below.'
-                      : 'Add this TXT record to your DNS configuration to prove ownership.'} Successful verification authorizes NullSquare to start the one-time discovery assessment automatically.
+                      : 'Add this TXT record to your DNS configuration to prove ownership.'} Nothing is tested until this passes.
                   </p>
 
                   <div className="space-y-4">
@@ -169,13 +169,13 @@ export default function Step2Target({
                       disabled={isVerifying}
                       className="h-11 w-full font-mono uppercase text-[10px] font-bold tracking-widest border-border hover:bg-muted hover:text-foreground transition-all"
                     >
-                      {isVerifying ? 'Verifying' : 'Verify & start discovery'}
+                      {isVerifying ? 'Checking' : 'Verify target'}
                     </Button>
 
                     {isPolling && (
                       <div className="flex items-center gap-2.5 text-sm text-primary">
                         <span className="ns-live-mark h-[7px] w-[7px] flex-none bg-current" aria-hidden />
-                        <span>Polling registry</span>
+                        <span>Checking again every few seconds</span>
                       </div>
                     )}
 

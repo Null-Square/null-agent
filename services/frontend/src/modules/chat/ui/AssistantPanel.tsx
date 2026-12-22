@@ -12,6 +12,7 @@ import type { AssistantChatSessionMeta } from '@/types/chat';
 import { CellIcon, PromptRail, StackList } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Send,
@@ -151,6 +152,7 @@ function PanelStartSurface({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             rows={3}
+            aria-label="Ask Null about this scope"
             placeholder="Ask Null…"
             className="min-h-[60px] w-full resize-none bg-transparent px-1 py-1 text-[13.5px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/50"
           />
@@ -288,106 +290,116 @@ export default function AssistantPanel() {
   };
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed right-0 top-1/2 z-[155] hidden h-14 w-8 -translate-y-1/2 items-center justify-center overflow-hidden rounded-none border border-r-0 border-border bg-background text-muted-foreground transition-all duration-300 hover:border-foreground/20 hover:bg-muted/40 hover:text-foreground active:scale-95 lg:flex"
-        aria-label="Open security assistant"
-        title="Null"
-      >
-        <span className="flex">
+    <Dialog.Root open={open} onOpenChange={(next) => (next ? setOpen(true) : closePanel())}>
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="fixed right-0 top-1/2 z-[145] flex h-14 w-8 -translate-y-1/2 items-center justify-center overflow-hidden rounded-none border border-r-0 border-border bg-background text-muted-foreground transition-all duration-300 hover:border-foreground/20 hover:bg-muted/40 hover:text-foreground active:scale-95"
+          aria-label={
+            badgeCount > 0
+              ? `Open security assistant, ${badgeCount} ${badgeCount === 1 ? 'suggestion' : 'suggestions'}`
+              : 'Open security assistant'
+          }
+          title="Ask Null"
+        >
           <CellIcon name="chat" size={20} className="text-foreground/75" />
-        </span>
-        {badgeCount > 0 ? (
-          <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-none bg-foreground px-1 text-[8px] font-mono font-black leading-none text-background">
-            {badgeCount > 9 ? '9+' : badgeCount}
-          </span>
-        ) : null}
-      </button>
-
-      <AnimatePresence>
-        {open ? (
-          <div className="fixed inset-0 z-[190] hidden lg:block">
-            <motion.button
-              type="button"
-              aria-label="Close assistant"
-              className="absolute inset-0 bg-background/20"
-              onClick={closePanel}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: launching ? 0.9 : 1 }}
-              exit={{ opacity: 0 }}
-            />
-            <motion.aside
-              initial={{ x: 32, opacity: 0 }}
-              animate={
-                launching
-                  ? { x: 0, opacity: 0, scale: 1.04, filter: 'blur(6px)' }
-                  : { x: 0, opacity: 1, scale: 1, filter: 'blur(0px)' }
-              }
-              exit={{ x: 28, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 350, damping: 30, mass: 0.8 }}
-              style={{ transformOrigin: 'right center' }}
-              className="absolute inset-y-0 right-0 flex h-full w-[400px] max-w-[calc(100vw-96px)] flex-col overflow-hidden border-l border-border bg-background"
+          {badgeCount > 0 ? (
+            <span
+              aria-hidden
+              className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-none bg-foreground px-1 font-mono text-[9px] font-black leading-none text-background"
             >
-              <header className="flex h-16 shrink-0 items-center justify-between border-b border-border px-5">
-                <div className="flex min-w-0 items-center gap-3">
-                  {/* The glyph, not a glyph in a box: the header is already a
-                      surface. */}
-                  <CellIcon name="chat" size={18} className="shrink-0 text-foreground" />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-foreground">Null</div>
-                    <div className="truncate text-[12px] text-muted-foreground">
-                      {activeScope?.name ?? 'Select scope'}
-                    </div>
-                  </div>
-                </div>
-                {/* One verb in a header. The Chat button opened the page this
-                    panel is a shortcut to, which is the panel undoing itself. */}
-                <button
-                  type="button"
-                  onClick={closePanel}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground"
-                  aria-label="Close assistant"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </header>
+              {badgeCount > 9 ? '9+' : badgeCount}
+            </span>
+          ) : null}
+        </button>
+      </Dialog.Trigger>
 
-              <PanelStartSurface
-                history={assistantHistory}
-                historyLoading={assistantHistoryLoading}
-                onResume={resumeConversation}
-                recommendations={recommendations}
-                scopeName={activeScope?.name ?? null}
-                error={error}
-                dismissPending={dismissMutation.isPending}
-                dismissVariables={dismissMutation.variables}
-                onStartPrompt={openChat}
-                onStartRecommendation={startRecommendation}
-                onDismissRecommendation={dismissRecommendation}
-              />
-            </motion.aside>
-            <AnimatePresence>
-              {launching ? (
+      <Dialog.Portal forceMount>
+        <AnimatePresence>
+          {open ? (
+            <div className="fixed inset-0 z-[190]">
+              <Dialog.Overlay asChild forceMount>
                 <motion.div
-                  key="assistant-chat-launch"
-                  className="fixed inset-0 z-[220] hidden items-center justify-center bg-background lg:flex"
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 1.02 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  aria-hidden="true"
+                  className="absolute inset-0 bg-background/40"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: launching ? 0.9 : 1 }}
+                  exit={{ opacity: 0 }}
+                />
+              </Dialog.Overlay>
+              <Dialog.Content asChild forceMount>
+                <motion.aside
+                  initial={{ x: 32, opacity: 0 }}
+                  animate={
+                    launching
+                      ? { x: 0, opacity: 0, scale: 1.04, filter: 'blur(6px)' }
+                      : { x: 0, opacity: 1, scale: 1, filter: 'blur(0px)' }
+                  }
+                  exit={{ x: 28, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 350, damping: 30, mass: 0.8 }}
+                  style={{ transformOrigin: 'right center' }}
+                  className="absolute inset-y-0 right-0 flex h-full w-full flex-col overflow-hidden border-l border-border bg-background outline-none sm:w-[400px] sm:max-w-[calc(100vw-96px)]"
                 >
-                  <div className="flex h-14 w-14 items-center justify-center rounded-none border border-border/45 bg-muted/30 text-foreground">
-                    <Sparkles className="h-6 w-6" />
-                  </div>
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
-          </div>
-        ) : null}
-      </AnimatePresence>
-    </>
+                  <header className="flex h-16 shrink-0 items-center justify-between border-b border-border px-5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {/* The glyph, not a glyph in a box: the header is already a
+                          surface. */}
+                      <CellIcon name="chat" size={18} className="shrink-0 text-foreground" />
+                      <div className="min-w-0">
+                        <Dialog.Title className="truncate text-sm font-semibold text-foreground">Null</Dialog.Title>
+                        <Dialog.Description className="truncate text-[12px] text-muted-foreground">
+                          {activeScope?.name ?? 'Select scope'}
+                        </Dialog.Description>
+                      </div>
+                    </div>
+                    {/* One verb in a header. The Chat button opened the page this
+                        panel is a shortcut to, which is the panel undoing itself. */}
+                    <Dialog.Close asChild>
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground"
+                        aria-label="Close assistant"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </Dialog.Close>
+                  </header>
+
+                  <PanelStartSurface
+                    history={assistantHistory}
+                    historyLoading={assistantHistoryLoading}
+                    onResume={resumeConversation}
+                    recommendations={recommendations}
+                    scopeName={activeScope?.name ?? null}
+                    error={error}
+                    dismissPending={dismissMutation.isPending}
+                    dismissVariables={dismissMutation.variables}
+                    onStartPrompt={openChat}
+                    onStartRecommendation={startRecommendation}
+                    onDismissRecommendation={dismissRecommendation}
+                  />
+                </motion.aside>
+              </Dialog.Content>
+              <AnimatePresence>
+                {launching ? (
+                  <motion.div
+                    key="assistant-chat-launch"
+                    className="fixed inset-0 z-[220] flex items-center justify-center bg-background"
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.02 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    aria-hidden="true"
+                  >
+                    <div className="flex h-14 w-14 items-center justify-center rounded-none border border-border/45 bg-muted/30 text-foreground">
+                      <Sparkles className="h-6 w-6" />
+                    </div>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          ) : null}
+        </AnimatePresence>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

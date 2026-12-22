@@ -116,6 +116,6 @@ describe('AutomationDetailPage', () => {
       </MemoryRouter>
     );
     // The shared empty state carries the message now, not a page heading.
-    expect(screen.getByText('Automation not found')).toBeTruthy();
+    expect(screen.getByText('This automation is not here')).toBeTruthy();
   });
 });

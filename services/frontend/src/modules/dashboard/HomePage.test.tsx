@@ -15,6 +15,6 @@ describe('HomePage', () => {
     render(<HomePage />);
 
     expect(screen.getByTestId('hero-wave')).toHaveAttribute('data-motion-preset', 'calm');
-    expect(screen.getByText('Null Ai.')).toBeInTheDocument();
+    expect(screen.getByText('Null AI')).toBeInTheDocument();
   });
 });

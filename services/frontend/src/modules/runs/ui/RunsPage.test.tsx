@@ -11,7 +11,7 @@ vi.mock('@/modules/security-ops/api', () => ({
 }));
 
 vi.mock('@shared/contexts/ScopeContext', () => ({
-  useScope: () => ({ activeScopeId: 'scope-demo-acme' }),
+  useScope: () => ({ activeScopeId: 'scope-demo-acme', scopes: [], isLoading: false }),
 }));
 
 

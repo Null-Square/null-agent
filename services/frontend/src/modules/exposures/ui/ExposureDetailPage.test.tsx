@@ -125,11 +125,12 @@ describe('ExposureDetailPage', () => {
     mockUseDeleteOverride.mockReturnValue({ mutate: vi.fn(), isPending: false, isError: false } as never);
   });
 
-  const renderWith = (data: unknown, state: { isLoading?: boolean; isError?: boolean } = {}) => {
+  const renderWith = (data: unknown, state: { isLoading?: boolean; isError?: boolean; error?: Error } = {}) => {
     mockUseDetail.mockReturnValue({
       data,
       isLoading: state.isLoading ?? false,
       isError: state.isError ?? false,
+      error: state.error ?? null,
     } as never);
     return render(
       <MemoryRouter>
@@ -259,9 +260,10 @@ describe('ExposureDetailPage', () => {
   });
 
   it('shows a recoverable error rather than a blank page', () => {
-    renderWith(undefined, { isError: true });
+    renderWith(undefined, { isError: true, error: new Error('boom') });
 
-    expect(screen.getByText(/could not be loaded/iu)).toBeInTheDocument();
+    expect(screen.getByText('Could not load this risk.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/iu })).toBeInTheDocument();
   });
 
   it('always queries the detail: no plan gate on advisory risks', () => {

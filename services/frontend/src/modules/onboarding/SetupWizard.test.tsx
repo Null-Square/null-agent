@@ -439,7 +439,7 @@ describe('SetupWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: /show dns record instructions/i }));
     await waitFor(() => expect(mockVerifyTarget).toHaveBeenCalled());
     expect(await screen.findByText('ns-verify=tok-123')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /verify & start discovery/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^verify target$/i })).toBeInTheDocument();
   });
 
   /* The statement is a separate claim from proving control, made on the step

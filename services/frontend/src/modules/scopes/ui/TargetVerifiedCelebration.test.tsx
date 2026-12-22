@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render as renderBare, screen, fireEvent } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TargetVerifiedCelebration } from './TargetVerifiedCelebration';
 import {
   celebrateTargetVerified,
@@ -22,37 +24,57 @@ import {
 
 afterEach(() => act(() => dismissTargetVerified()));
 
+const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
+const render = (ui: ReactElement) =>
+  renderBare(
+    <MemoryRouter initialEntries={['/scopes/scope-1']}>
+      {ui}
+      <Address />
+    </MemoryRouter>,
+  );
+
 describe('TargetVerifiedCelebration', () => {
   it('shows nothing until a target is verified', () => {
     render(<TargetVerifiedCelebration />);
     expect(screen.queryByText(/congratulations/i)).toBeNull();
   });
 
-  it('congratulates, names the domain and says what happens next', () => {
+  it('congratulates, names the domain and says what is possible now', () => {
     render(<TargetVerifiedCelebration />);
     act(() => celebrateTargetVerified('acme.com'));
 
     expect(screen.getByText(/congratulations/i)).toBeTruthy();
     expect(screen.getByText(/target verified/i)).toBeTruthy();
     expect(screen.getByText('acme.com')).toBeTruthy();
-    // The two promises: it costs nothing, and they need do nothing.
-    expect(screen.getByText(/included with verification/i)).toBeTruthy();
-    expect(screen.getByText(/report goes to your email/i)).toBeTruthy();
+    expect(screen.getByText(/may test it now/i)).toBeTruthy();
+    // Nothing starts by itself, so nothing here may say that it did.
+    expect(screen.queryByText(/already started|we will notify|your email/i)).toBeNull();
   });
 
-  it('closes on the action', () => {
+  it('leads to where an assessment is started', () => {
     render(<TargetVerifiedCelebration />);
     act(() => celebrateTargetVerified('acme.com'));
 
-    fireEvent.click(screen.getByRole('button', { name: /^continue$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start an assessment' }));
 
     expect(screen.queryByText(/congratulations/i)).toBeNull();
+    expect(screen.getByTestId('address')).toHaveTextContent('/');
+  });
+
+  it('closes and stays where it was on "Later"', () => {
+    render(<TargetVerifiedCelebration />);
+    act(() => celebrateTargetVerified('acme.com'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+
+    expect(screen.queryByText(/congratulations/i)).toBeNull();
+    expect(screen.getByTestId('address')).toHaveTextContent('/scopes/scope-1');
   });
 
   it('survives the component that triggered it being unmounted', () => {
     /* Stands in for the modal: mounted, fires the celebration, then is torn
        down by the refetch that same success caused. */
-    const trigger = render(<div data-testid="modal" />);
+    const trigger = renderBare(<div data-testid="modal" />);
     render(<TargetVerifiedCelebration />);
 
     act(() => celebrateTargetVerified('acme.com'));
