@@ -102,6 +102,14 @@ const countOf = (count: number, thing: string): string => `${count} ${thing}${co
 
 const MONO_LABEL = 'text-[11px] font-mono uppercase text-muted-foreground';
 
+/** Every assessment begins with a plan. It goes on by itself, or once the person has approved the plan. */
+const PLAN_KEY = 'null-ai.plan';
+type PlanChoice = 'goes_on' | 'waits';
+const PLAN_CHOICES: Array<{ value: PlanChoice; label: string }> = [
+  { value: 'goes_on', label: 'Starts by itself' },
+  { value: 'waits', label: 'Waits for my approval' },
+];
+
 const isActive = ({ status }: Run): boolean => status === 'running' || status === 'queued';
 
 const startOf = ({ startedAt, createdAt }: Run): number => Date.parse(startedAt ?? createdAt ?? '') || 0;
@@ -173,6 +181,8 @@ export default function HomePage() {
   const [writesObjective, setWritesObjective] = useState(false);
   const [chosenFramework, setChosenFramework] = useState<ComplianceFrameworkKey>('soc2');
   const [chosenEffort, setChosenEffort] = useState<string>();
+  const [planChoice, setPlanChoice] = useState<PlanChoice>(() =>
+    window.localStorage.getItem(PLAN_KEY) === 'waits' ? 'waits' : 'goes_on');
   const words = MODES[mode];
 
   const createRun = useCreateRunMutation();
@@ -287,21 +297,24 @@ export default function HomePage() {
   const canWrite = mode === 'pentest' && canStart;
   const isWriting = canWrite && writesObjective;
 
+  const choosePlan = (choice: PlanChoice) => {
+    setPlanChoice(choice);
+    window.localStorage.setItem(PLAN_KEY, choice);
+  };
+
   const send = (scopeId: string): Promise<{ run: { id: string }; warnings?: StartWarning[] }> => {
-    const modelCategory = effort?.id;
-    if (mode === 'code_review') return startCodeReview.mutateAsync({ scopeId, modelCategory });
+    const common = { scopeId, modelCategory: effort?.id, approvePlan: planChoice === 'waits' };
+    if (mode === 'code_review') return startCodeReview.mutateAsync(common);
     if (mode === 'compliance') {
       return startCompliance.mutateAsync({
-        scopeId,
+        ...common,
         framework: framework!.value,
         title: `${framework!.label} Readiness Assessment`,
-        modelCategory,
       });
     }
     return createRun.mutateAsync({
-      scopeId,
+      ...common,
       goal: isWriting ? objective.trim() : recommendation.goal,
-      modelCategory,
       trigger: 'manual',
     });
   };
@@ -340,6 +353,16 @@ export default function HomePage() {
         disabled={isStarting}
       />
     ) : null,
+    offer.goTo ? null : (
+      <FootSelect
+        key="plan"
+        label="Plan"
+        value={planChoice}
+        options={PLAN_CHOICES}
+        onChange={choosePlan}
+        disabled={isStarting}
+      />
+    ),
   ].filter(Boolean);
 
   return (

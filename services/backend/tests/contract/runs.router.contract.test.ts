@@ -2046,6 +2046,23 @@ describe('runs.router contract', () => {
     );
   });
 
+  it.each([
+    ['a pentest', '/api/app/runs', { scopeId: 'scope-1', goal: 'Assess the shop' }],
+    ['a compliance assessment', '/api/app/runs/compliance-assessments', { scopeId: 'scope-1', framework: 'soc2' }],
+  ])('lets the plan of %s go on by itself, or wait for the person', async (_kind, path, body) => {
+    const app = createTestApp({
+      sessionStore: { recordInternalContinuationInputAsync: vi.fn().mockResolvedValue(true) },
+    });
+    const planGoesOnByItself = () =>
+      runServiceMocks.createRunRecord.mock.lastCall?.[0].launchPayload.params.autoApproveOnPlanning;
+
+    expect((await request(app).post(path).send(body)).status).toBe(201);
+    expect(planGoesOnByItself()).toBe(true);
+
+    expect((await request(app).post(path).send({ ...body, approvePlan: true })).status).toBe(201);
+    expect(planGoesOnByItself()).toBe(false);
+  });
+
   it('approves an awaiting planner run and starts executor session', async () => {
     const runDetail = {
       id: 'run-goal-approve',

@@ -45,6 +45,9 @@ export const RunsListQuerySchema = z.object({
     .optional(),
 });
 
+/** Every assessment starts with a plan. With this it goes on only once the person has approved the plan. */
+const ApprovePlanSchema = z.boolean().optional();
+
 export const RunCreateBodySchema = z.object({
   scopeId: z.string().min(1, 'scopeId is required'),
   goal: z.string().trim().min(1, 'goal is required'),
@@ -52,6 +55,7 @@ export const RunCreateBodySchema = z.object({
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
   trigger: TriggerSchema.optional(),
   vars: z.record(z.unknown()).optional(),
+  approvePlan: ApprovePlanSchema,
 });
 
 const RepositoryPathSchema = z
@@ -75,6 +79,7 @@ export const CodeReviewCreateBodySchema = z.object({
   goal: z.string().trim().min(1).max(8_000).optional(),
   modelId: z.string().uuid('modelId must be a valid UUID').optional(),
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
+  approvePlan: ApprovePlanSchema,
 });
 
 export const CodeReviewContextSchema = z.object({
@@ -282,6 +287,7 @@ export const ComplianceAssessmentCreateBodySchema = z.object({
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
   trigger: TriggerSchema.optional(),
   focus: ComplianceAssessmentFocusSchema.optional(),
+  approvePlan: ApprovePlanSchema,
 });
 
 export const RunActionResponseSchema = z.object({

@@ -383,10 +383,10 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         modelCategory,
         trigger = 'manual',
         vars,
+        approvePlan = false,
       } = parsedBody.data;
       await ensureSelectedModelAvailable(modelId, modelCategory);
       await scopeService.getById(orgId, scopeId);
-      const effectiveAutoApprove = true;
 
       const startResult = await startRunService.startPlannerRun({
         orgId,
@@ -398,7 +398,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         trigger: trigger as 'manual' | 'scheduled' | 'event',
         vars,
         toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
       if (startResult.idempotentReplay) {
@@ -468,7 +468,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       if (!parsedBody.success) {
         return sendInvalidRequest(res, parsedBody.error);
       }
-      const { scopeId, allowedPaths, excludedPaths, goal, modelId, modelCategory } = parsedBody.data;
+      const { scopeId, allowedPaths, excludedPaths, goal, modelId, modelCategory, approvePlan = false } = parsedBody.data;
       await scopeService.getById(orgId, scopeId);
       const codeSource = await codeSourceService.getForScope(orgId, scopeId);
       if (!codeSource) {
@@ -540,7 +540,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       };
 
-      const effectiveAutoApprove = true;
       const normalizedGoal =
         goal ??
         `Perform a security-focused Code Review of ${snapshot.fullName} at immutable commit ${snapshot.immutableCommitSha}.`;
@@ -559,7 +558,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         codeReviewManifestFiles: snapshot.files,
         codeReviewRepositoryBrief: snapshot.reviewBrief,
         plannerPromptProfile: 'code-review-planner',
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
       if (!startResult.idempotentReplay) {
@@ -798,6 +797,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         modelCategory,
         trigger = 'manual',
         focus = 'assessment',
+        approvePlan = false,
       } = parsedBody.data;
       const evidenceMappingFocus = focus === 'evidence_mapping';
       const explicitControlIds = controlIds ? Array.from(new Set(controlIds)) : [];
@@ -906,7 +906,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         pciDssProfileStatus,
       };
 
-      const effectiveAutoApprove = true;
       const goal = evidenceMappingFocus
         ? [
             `Dedicated ${frameworkLabel} evidence mapping review.`,
@@ -960,7 +959,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         plannerPromptProfile: 'compliance-planner',
         planningSkillSlugs: ['compliance-planning'],
         toolPolicy: COMPLIANCE_PLANNER_TOOL_POLICY,
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
       await auditRequest(auditService, req, orgId, {

@@ -823,6 +823,7 @@ export const useCreateRunMutation = () => {
       modelCategory?: string;
       trigger?: string;
       vars?: Record<string, unknown>;
+      approvePlan?: boolean;
     }) => apiPost<{ run: Run; sessionId: string; warnings?: StartWarning[] }>('/runs', body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
@@ -843,6 +844,7 @@ export const useStartCodeReviewMutation = () => {
       goal?: string;
       modelId?: string;
       modelCategory?: string;
+      approvePlan?: boolean;
     }) =>
       apiPost<{
         run: Run;
@@ -904,6 +906,7 @@ export const useStartComplianceAssessmentMutation = () => {
       modelCategory?: string;
       trigger?: string;
       focus?: 'assessment' | 'evidence_mapping';
+      approvePlan?: boolean;
     }) =>
       apiPost<{
         run: Run;

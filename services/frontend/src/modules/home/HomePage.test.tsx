@@ -88,6 +88,7 @@ const run = (fields: Partial<Run>): Partial<Run> => ({
 describe('Home', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     Object.assign(mocks, {
       isStarting: false, isModelMissing: false, hasScope: true, codeSource: null, runs: [], efforts: ['medium'], targets: 'verified',
     });
@@ -103,7 +104,7 @@ describe('Home', () => {
 
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-1'));
       expect(mocks.startPentest).toHaveBeenCalledWith({
-        scopeId: 'scope-1', goal: expect.stringContaining('Scope: Shop\n'), modelCategory: 'medium', trigger: 'manual',
+        scopeId: 'scope-1', goal: expect.stringContaining('Scope: Shop\n'), modelCategory: 'medium', trigger: 'manual', approvePlan: false,
       });
       expect(mocks.toast.success).toHaveBeenCalledWith('Assessment started', {});
     });
@@ -136,7 +137,7 @@ describe('Home', () => {
 
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-2'));
       expect(mocks.startCompliance).toHaveBeenCalledWith({
-        scopeId: 'scope-1', framework: 'soc2', title: 'SOC 2 Readiness Assessment', modelCategory: 'medium',
+        scopeId: 'scope-1', framework: 'soc2', title: 'SOC 2 Readiness Assessment', modelCategory: 'medium', approvePlan: false,
       });
     });
 
@@ -148,7 +149,7 @@ describe('Home', () => {
       press('Start the review');
 
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-3'));
-      expect(mocks.startCodeReview).toHaveBeenCalledWith({ scopeId: 'scope-1', modelCategory: 'medium' });
+      expect(mocks.startCodeReview).toHaveBeenCalledWith({ scopeId: 'scope-1', modelCategory: 'medium', approvePlan: false });
     });
 
     it('and says what is left out', async () => {
@@ -262,6 +263,19 @@ describe('Home', () => {
     mocks.efforts = ['low', 'medium'];
     show();
     expect(screen.getByRole('combobox', { name: 'Model effort' })).toHaveTextContent('medium');
+  });
+
+  it('lets the plan wait for approval, and remembers that for the next assessment', async () => {
+    const { unmount } = show();
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveTextContent('Starts by itself');
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Plan' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('option', { name: 'Waits for my approval' }));
+    unmount();
+
+    show();
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveTextContent('Waits for my approval');
+    press('Start the assessment');
+    await waitFor(() => expect(mocks.startPentest).toHaveBeenCalledWith(expect.objectContaining({ approvePlan: true })));
   });
 
   it('says what is known about the scope, and points at its open risks', () => {

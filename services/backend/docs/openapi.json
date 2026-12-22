@@ -4261,6 +4261,9 @@
                     "additionalProperties": {
                       "nullable": true
                     }
+                  },
+                  "approvePlan": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -4750,6 +4753,9 @@
                       "high",
                       "extra_high"
                     ]
+                  },
+                  "approvePlan": {
+                    "type": "boolean"
                   }
                 },
                 "required": [

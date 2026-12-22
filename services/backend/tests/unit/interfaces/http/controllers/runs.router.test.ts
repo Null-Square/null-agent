@@ -214,6 +214,16 @@ describe('POST /api/app/runs/code-reviews', () => {
     }));
   });
 
+  it('goes on by itself, or waits for the person to approve the plan', async () => {
+    const { app } = makeApp();
+
+    await request(app).post('/api/app/runs/code-reviews').send({ scopeId: SCOPE_ID });
+    expect(mocks.startPlannerRun).toHaveBeenLastCalledWith(expect.objectContaining({ autoApproveOnPlanning: true }));
+
+    await request(app).post('/api/app/runs/code-reviews').send({ scopeId: SCOPE_ID, approvePlan: true });
+    expect(mocks.startPlannerRun).toHaveBeenLastCalledWith(expect.objectContaining({ autoApproveOnPlanning: false }));
+  });
+
   it('refuses a scope with no code source', async () => {
     const { app, codeSourceService } = makeApp();
     codeSourceService.getForScope.mockResolvedValue(null);

@@ -1813,6 +1813,7 @@ export interface paths {
                         vars?: {
                             [key: string]: unknown;
                         };
+                        approvePlan?: boolean;
                     };
                 };
             };
@@ -1981,6 +1982,7 @@ export interface paths {
                         modelId?: string;
                         /** @enum {string} */
                         modelCategory?: "low" | "medium" | "high" | "extra_high";
+                        approvePlan?: boolean;
                     };
                 };
             };
