@@ -1331,6 +1331,22 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     }
   });
 
+  // GET /api/app/runs/:id/helpers - the agents that its phases gave a part of the work
+  router.get('/:id/helpers', async (req, res) => {
+    try {
+      const orgId = await getOrgId(req);
+      const detail = await runService.getById(orgId, req.params.id);
+      const stored = await sessionRepository.listWorkerTasksByRunId(detail.id);
+      // A session that is at work here knows more than what was last stored of it.
+      const helpers = stored.flatMap(
+        ({ sessionId, workerTasks }) => deps.services?.sessionStore?.get(sessionId)?.workerTasks ?? workerTasks,
+      );
+      res.json({ helpers });
+    } catch (error) {
+      sendRouteError(res, error, 'Failed to get the helpers of this run', { runId: req.params.id });
+    }
+  });
+
   // GET /api/app/runs/:id/activity - run activity summary
   router.get('/:id/activity', async (req, res) => {
     try {

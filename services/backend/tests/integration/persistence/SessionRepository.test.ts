@@ -55,6 +55,26 @@ maybeDescribe('SessionRepository (integration)', () => {
     expect(updated?.title).toBe('new');
   });
 
+  itMaybe('finds the helpers of every session of a run, and of no other run', async () => {
+    if (!harness) return;
+    const [runId, otherRunId] = [newId(), newId()];
+    const ofRun = (id: string, metadata: object = {}) =>
+      insertAgentSession(harness!.db, { metadata: { flags: { securityops: { runId: id } }, ...metadata } });
+    const recon = await ofRun(runId, { workerTasks: [{ taskId: 'w1' }] });
+    const enumeration = await ofRun(runId, { workerTasks: [{ taskId: 'w2' }, { taskId: 'w3' }] });
+    const planner = await ofRun(runId);
+    await ofRun(otherRunId, { workerTasks: [{ taskId: 'other' }] });
+
+    const found = await repo.listWorkerTasksByRunId(runId);
+
+    expect(Object.fromEntries(found.map(({ sessionId, workerTasks }) => [sessionId, workerTasks.map(({ taskId }) => taskId)]))).toEqual({
+      [recon]: ['w1'],
+      [enumeration]: ['w2', 'w3'],
+      [planner]: [],
+    });
+    expect(await repo.listWorkerTasksByRunId(newId())).toEqual([]);
+  });
+
   itMaybe('sets and clears blocked reason with metadata', async () => {
     if (!harness) return;
     const sessionId = await insertAgentSession(harness.db);

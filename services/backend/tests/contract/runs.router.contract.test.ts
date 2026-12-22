@@ -729,6 +729,32 @@ describe('runs.router contract', () => {
     ]);
   });
 
+  it('lists the helpers of every phase, from the session itself while it is at work', async () => {
+    runServiceMocks.getById.mockResolvedValueOnce({ id: 'run-helpers', scopeId: 'scope-1', status: 'running' });
+    const helper = (taskId: string, parentSessionId: string, status: string) => ({ taskId, parentSessionId, status });
+    const listWorkerTasksByRunId = vi.fn().mockResolvedValue([
+      { sessionId: 'session-recon', workerTasks: [helper('w1', 'session-recon', 'completed')] },
+      { sessionId: 'session-enumeration', workerTasks: [helper('w2', 'session-enumeration', 'pending')] },
+    ]);
+    const app = createTestApp({
+      sessionRepository: { listWorkerTasksByRunId },
+      sessionStore: {
+        get: vi.fn((id: string) => (
+          id === 'session-enumeration' ? { workerTasks: [helper('w2', 'session-enumeration', 'running')] } : undefined
+        )),
+      },
+    });
+
+    const response = await request(app).get('/api/app/runs/run-helpers/helpers');
+
+    expect(response.status).toBe(200);
+    expect(listWorkerTasksByRunId).toHaveBeenCalledWith('run-helpers');
+    expect(response.body.helpers.map(({ taskId, status }: { taskId: string; status: string }) => [taskId, status])).toEqual([
+      ['w1', 'completed'],
+      ['w2', 'running'],
+    ]);
+  });
+
   it('returns stale unfinished phases as completed when the run is completed', async () => {
     runServiceMocks.getById.mockResolvedValueOnce({
       id: 'run-phases-completed',
@@ -769,13 +795,13 @@ describe('runs.router contract', () => {
         id: 'phase-validation',
         phase: 'validation',
         status: 'completed',
-        rawStatus: 'completed',
+        rawStatus: 'handoff_submitted',
       },
       {
         id: 'phase-reporting',
         phase: 'reporting',
         status: 'completed',
-        rawStatus: 'completed',
+        rawStatus: 'active',
       },
     ]);
   });
