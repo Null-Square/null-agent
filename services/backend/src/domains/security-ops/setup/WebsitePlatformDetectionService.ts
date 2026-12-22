@@ -4,6 +4,8 @@ import { isIP } from 'net';
 import { normalizeScopeTargetValue } from '@/domains/security-ops/scopes/ScopeService';
 import { isNonPublicHost, isNonPublicIpv4Address } from '@/domains/security-ops/scopes/networkTargetPolicy';
 
+const MAX_REDIRECTS = 5;
+
 export type WebsitePlatformDetectionConfidence = 'high' | 'medium' | 'low';
 export type WebsiteVerificationRecommendationMethod = 'manual';
 export type WebsitePlatformProvider = 'wordpress' | 'shopify' | 'wix' | 'squarespace';
@@ -289,23 +291,13 @@ export class WebsitePlatformDetectionService {
     }
 
     const hostname = new URL(siteUrl).hostname;
-    if (isNonPublicHost(hostname)) {
-      return manualResult(domain, siteUrl, 'Domain must resolve to a public website hostname.');
-    }
+    const refusal = await this.refusalFor(hostname);
+    if (refusal) return manualResult(domain, siteUrl, refusal);
 
     const scores = createScores();
     let cnameRecords: string[] = [];
     let response: Response | null = null;
     let body = '';
-
-    try {
-      const addresses = await this.lookupHost(hostname);
-      if (addresses.some((entry) => isBlockedResolvedAddress(entry.address))) {
-        return manualResult(domain, siteUrl, 'Domain resolves to a private or reserved address.');
-      }
-    } catch {
-      return manualResult(domain, siteUrl, 'Domain could not be resolved.');
-    }
 
     try {
       cnameRecords = await this.resolveCname(hostname);
@@ -317,15 +309,7 @@ export class WebsitePlatformDetectionService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      response = await this.fetchImpl(siteUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'NullAI-Setup-Recommendation/1.0',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        },
-      });
+      response = await this.fetchPage(siteUrl, controller.signal);
       addHeaderSignals(scores, response.headers);
       body = await readResponseText(response, this.maxBodyBytes);
       addBodySignals(scores, body);
@@ -354,5 +338,47 @@ export class WebsitePlatformDetectionService {
         matchedMarkers,
       },
     };
+  }
+
+  /** Why this server must not ask a host for a page, or null when it is an ordinary public website. */
+  private async refusalFor(hostname: string): Promise<string | null> {
+    if (isNonPublicHost(hostname)) return 'Domain must resolve to a public website hostname.';
+    try {
+      const addresses = await this.lookupHost(hostname);
+      return addresses.some((entry) => isBlockedResolvedAddress(entry.address))
+        ? 'Domain resolves to a private or reserved address.'
+        : null;
+    } catch {
+      return 'Domain could not be resolved.';
+    }
+  }
+
+  /**
+   * Loads a page. Where it redirects to is checked like the address itself, because a website must not
+   * be able to send this server to an address inside of its own network.
+   */
+  private async fetchPage(siteUrl: string, signal: AbortSignal): Promise<Response> {
+    let url = siteUrl;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const response = await this.fetchImpl(url, {
+        method: 'GET',
+        redirect: 'manual',
+        signal,
+        headers: {
+          'User-Agent': 'NullAI-Setup-Recommendation/1.0',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+      if (!location) return response;
+      await response.body?.cancel();
+
+      const next = new URL(location, url);
+      if (!['http:', 'https:'].includes(next.protocol)) throw new Error('The website redirects to something that is not a web page.');
+      const refusal = await this.refusalFor(next.hostname);
+      if (refusal) throw new Error(`The website redirects to ${next.hostname}. ${refusal}`);
+      url = next.toString();
+    }
+    throw new Error('The website redirects too often.');
   }
 }
