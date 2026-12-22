@@ -16,7 +16,6 @@ import './paths/notifications';
 import './paths/runs';
 import './paths/scopes';
 import './paths/findings';
-import './paths/context-setup';
 import './paths/model';
 
 // Export schemas for external use

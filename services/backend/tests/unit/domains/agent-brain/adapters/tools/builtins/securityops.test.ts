@@ -834,7 +834,7 @@ describe('SecurityOps builtins', () => {
     expect(progress?.lastUpdatedAt).toEqual(expect.any(String));
   });
 
-  it('hydrates a runner-backed scanner artifact into the local workspace before ingest', async () => {
+  it('brings a scanner artifact from the sandbox into the workspace before ingest', async () => {
     const session = await store.create({
       userId: 'user-1',
       mode: 'automated',
@@ -844,8 +844,6 @@ describe('SecurityOps builtins', () => {
         securityops: {
           organizationId: 'org-1',
           runId: 'run-1',
-          executionTarget: 'scope_runner',
-          runnerId: 'runner-1',
         },
       },
       scopeId: 'scope-1',
@@ -915,7 +913,7 @@ describe('SecurityOps builtins', () => {
     expect(localArtifact).toContain('api.example.com');
   });
 
-  it('hydrates a container-backed scanner artifact before ingest without a scope runner binding', async () => {
+  it('brings an artifact of a session without an assessment from the sandbox before ingest', async () => {
     const session = await store.create({
       userId: 'user-1',
       mode: 'automated',
@@ -1072,7 +1070,7 @@ describe('SecurityOps builtins', () => {
     expect(progress?.lastIngestFailureParser).toBeUndefined();
   });
 
-  it('hydrates runner-backed evidence files before report_service persists canonical service inventory', async () => {
+  it('brings evidence files from the sandbox before report_service persists canonical service inventory', async () => {
     const session = await store.create({
       userId: 'user-1',
       mode: 'automated',
@@ -1082,8 +1080,6 @@ describe('SecurityOps builtins', () => {
         securityops: {
           organizationId: 'org-1',
           runId: 'run-1',
-          executionTarget: 'scope_runner',
-          runnerId: 'runner-1',
         },
       },
       scopeId: 'scope-1',

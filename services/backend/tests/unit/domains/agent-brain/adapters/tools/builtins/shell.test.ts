@@ -71,15 +71,10 @@ describe('ShellRun', () => {
     });
   });
 
-  it('blocks private network targets in SecurityOps cloud sessions', async () => {
+  it('blocks private network targets', async () => {
     const session = {
       id: 'session-1',
       turn: 0,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = {
       exec: vi.fn(),
@@ -95,22 +90,17 @@ describe('ShellRun', () => {
     expect(result.ok).toBe(false);
     expect(result.data).toMatchObject({
       success: false,
-      error: expect.stringContaining('private runner'),
+      error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
     });
     expect(ctx.guards.cmdGuard.validate).not.toHaveBeenCalled();
     expect(sandbox.exec).not.toHaveBeenCalled();
     expect(sandbox.startManagedShellJob).not.toHaveBeenCalled();
   });
 
-  it('blocks alternate private address forms in SecurityOps cloud shell commands', async () => {
+  it('blocks private addresses written in another form', async () => {
     const session = {
       id: 'session-1',
       turn: 0,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = {
       exec: vi.fn(),

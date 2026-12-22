@@ -8,10 +8,8 @@ const mocks = vi.hoisted(() => ({
   ensureContainer: vi.fn(),
   destroyContainer: vi.fn(),
   listContainers: vi.fn(),
-  restartContainer: vi.fn(),
-  pauseContainer: vi.fn(),
-  unpauseContainer: vi.fn(),
-  stopContainer: vi.fn(),
+  removeRun: vi.fn(),
+  stopAllJobs: vi.fn(),
   getAppliedPolicy: vi.fn(),
   setSidecarCleaner: vi.fn(),
   execExecute: vi.fn(),
@@ -61,10 +59,7 @@ vi.mock('@/domains/agent-brain/adapters/sandbox/SandboxLifecycle', () => ({
     ensureContainer = mocks.ensureContainer;
     destroy = mocks.destroyContainer;
     list = mocks.listContainers;
-    restart = mocks.restartContainer;
-    pause = mocks.pauseContainer;
-    unpause = mocks.unpauseContainer;
-    stop = mocks.stopContainer;
+    removeRun = mocks.removeRun;
   },
 }));
 
@@ -81,6 +76,12 @@ vi.mock('@/domains/agent-brain/adapters/sandbox/ContainerLifecycleManager', () =
   ContainerLifecycleManager: class MockContainerLifecycleManager {
     setSidecarCleaner = mocks.setSidecarCleaner;
     getAppliedPolicy = mocks.getAppliedPolicy;
+  },
+}));
+
+vi.mock('@/domains/agent-brain/adapters/sandbox/ManagedShellJobService', () => ({
+  ManagedShellJobService: class MockManagedShellJobService {
+    stopAll = mocks.stopAllJobs;
   },
 }));
 
@@ -256,7 +257,7 @@ describe('SandboxManager', () => {
     expect(result).toEqual(execResult);
   });
 
-  it('stops active execution when stop is invoked', async () => {
+  it('stops the command it waits for and those left running', async () => {
     const manager = makeManager();
     const stopFn = vi.fn();
     (manager as any).activeExecutions.set(session.id, { stop: stopFn });
@@ -264,6 +265,7 @@ describe('SandboxManager', () => {
     await manager.stop(session, 'because');
 
     expect(stopFn).toHaveBeenCalledWith('because');
+    expect(mocks.stopAllJobs).toHaveBeenCalledWith(session, 'because');
   });
 
   it('uses a default stop reason when none is provided', async () => {
@@ -354,18 +356,10 @@ describe('SandboxManager', () => {
     expect(policy).toEqual({ network: 'bridge' });
   });
 
-  it('routes lifecycle operations (restart/pause/unpause/stop) to SandboxLifecycle', async () => {
-    const manager = makeManager();
+  it('removes the sandboxes of a run', async () => {
+    await makeManager().removeRunSandboxes('run-1');
 
-    await manager.restartSandbox('c-1');
-    await manager.pauseSandbox('c-1');
-    await manager.unpauseSandbox('c-1');
-    await manager.stopSandbox('c-1');
-
-    expect(mocks.restartContainer).toHaveBeenCalledWith('c-1');
-    expect(mocks.pauseContainer).toHaveBeenCalledWith('c-1');
-    expect(mocks.unpauseContainer).toHaveBeenCalledWith('c-1');
-    expect(mocks.stopContainer).toHaveBeenCalledWith('c-1');
+    expect(mocks.removeRun).toHaveBeenCalledWith('run-1');
   });
 
   it('proxies filesystem operations to FSService', async () => {

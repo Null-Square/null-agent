@@ -4,8 +4,6 @@ import path from 'path';
 
 import type { SessionState } from '@/domains/agent-brain/domain/types';
 
-export type WorkspaceTargetKind = 'local' | 'runner';
-
 export interface WorkspaceFilePort {
   ensureDir(relativePath: string): Promise<void>;
   writeFileAtomic(relativePath: string, content: string | Buffer): Promise<void>;
@@ -16,7 +14,6 @@ export interface WorkspaceFilePort {
 export interface WorkspaceTarget {
   runId: string;
   workspacePath: string;
-  kind: WorkspaceTargetKind;
   filePort: WorkspaceFilePort;
 }
 
@@ -178,7 +175,6 @@ export const createLocalWorkspaceTarget = (params: {
 }): WorkspaceTarget => ({
   runId: params.runId,
   workspacePath: params.workspacePath,
-  kind: 'local',
   filePort: new LocalWorkspaceFilePort(params.workspacePath),
 });
 
@@ -189,6 +185,5 @@ export const createSandboxWorkspaceTarget = (params: {
 }): WorkspaceTarget => ({
   runId: params.runId,
   workspacePath: params.session.workspaceDir,
-  kind: 'runner',
   filePort: new SandboxWorkspaceFilePort(params.session.workspaceDir, params.session, params.sandbox),
 });

@@ -9,7 +9,7 @@ import {
 } from '../orchestration/utils/sessionStatusEvents';
 
 /** What stops a lead agent and its helpers together, and lets them go on together. */
-const SHARED_WITH_WORKERS = ['user_paused', 'credits_exhausted', 'runner_unavailable'] as const;
+const SHARED_WITH_WORKERS = ['user_paused', 'credits_exhausted'] as const;
 export type PropagatedParentBlockedReason = (typeof SHARED_WITH_WORKERS)[number];
 
 const isSharedWithWorkers = (reason: string | null): reason is PropagatedParentBlockedReason =>
@@ -29,6 +29,8 @@ export class WorkerStartStopPolicy {
       events: SessionEventPublisher;
       traceRecorder?: SessionTraceRecorder;
       log: AppLogger;
+      /** Ends the commands that a helper still runs in its sandbox. */
+      stopCommands: (session: SessionState, reason: string) => Promise<void>;
     },
   ) {}
 
@@ -84,6 +86,7 @@ export class WorkerStartStopPolicy {
           this.deps.log.warn({ err, parentSessionId, childSessionId, blockedReason }, 'Failed to abort child worker turn');
         });
       }
+      await this.deps.stopCommands(childSession, blockedReason);
 
       const updatedChild = this.deps.sessionStore.get(childSessionId);
       emitSessionStatusEvent(

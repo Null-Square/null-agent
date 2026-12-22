@@ -17,15 +17,11 @@ import {
 } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
 import type { SessionJournalRecoveryService } from '@/domains/agent-brain/application/services/SessionJournalRecoveryService';
 import { workCancellationRegistry } from '@/domains/agent-brain/application/orchestration/services/WorkContinuationGuard';
-import { RUNNER_RECHECK_MS } from '@/domains/security-ops/runners/pauseWorkOfRunner';
-import { findMissingRunner, type RunnerConnections } from '@/domains/security-ops/runners/runnerSession';
 import { logger } from '@/shared/logger';
 
 import type { RunService } from './RunService';
 import { RunPhaseReplanRepository } from './RunPhaseReplanRepository';
 import type { StartRunService } from './StartRunService';
-import type { CapacityLeaseService } from './scheduling/CapacityLeaseService';
-import type { CloudRunSchedulingConfig } from './scheduling/CloudRunSchedulingConfig';
 
 const CLAIM_TTL_MS = 60_000;
 const CLAIM_HEARTBEAT_MS = 15_000;
@@ -43,7 +39,6 @@ const MANUAL_PREREQUISITE_RUN_STATUSES = new Set([
 const REPLAN_PREREQUISITE_RUN_STATUSES = new Set([
   ...MANUAL_PREREQUISITE_RUN_STATUSES,
   'credits_exhausted',
-  'runner_unavailable',
 ]);
 const REPLAN_MAX_ATTEMPTS = 3;
 
@@ -56,11 +51,8 @@ type RecoveryWorkerDeps = {
     'onSessionStatusChange' | 'transitionStatusIfCurrent' | 'authorizeRecoveryExecution' | 'recordRunEvent'
   >;
   startRunService: Pick<StartRunService, 'dispatchClaimedPhaseReplan'>;
-  leases: Pick<CapacityLeaseService, 'ensurePlatformCloudRunner' | 'verifyLocalRecoveryOwnership'>;
-  config: CloudRunSchedulingConfig;
   agentServices: Pick<AgentApiServices, 'sessionStore' | 'orchestrator'>;
   journalRecovery: Pick<SessionJournalRecoveryService, 'reconcile'>;
-  runnerConnections?: RunnerConnections;
   workerId?: string;
   now?: () => Date;
   random?: () => number;
@@ -157,11 +149,6 @@ export class SystemRecoveryWorker {
     if (this.inFlight) return summary;
     this.inFlight = true;
     try {
-      if (this.deps.config.queueCloudRuns) {
-        await this.deps.leases.ensurePlatformCloudRunner().catch((error) => {
-          this.log.warn({ err: error }, 'Local cloud runner identity is not ready for recovery');
-        });
-      }
       let sessionSlots = SESSION_BATCH_SIZE;
       const sessionDrains = Array.from({ length: SESSION_CONCURRENCY }, async () => {
         while (sessionSlots > 0) {
@@ -319,35 +306,16 @@ export class SystemRecoveryWorker {
       : null;
     // A terminal assessment remains terminal as a business aggregate, but it
     // cannot make the underlying session history unstartable. Run an unfinished
-    // journal continuation detached from terminal run transitions and capacity.
+    // journal continuation detached from terminal run transitions.
     const run = resolvedRun && TERMINAL_RUN_STATUSES.has(resolvedRun.status)
       ? null
       : resolvedRun;
-    if (run?.status === 'queued') {
-      await this.deferJournalContinuation(session.id, claimToken, 'run_queued', 30_000);
-      return 'deferred';
-    }
     if (
       run
       && MANUAL_PREREQUISITE_RUN_STATUSES.has(run.status)
       && releasedPrerequisite !== run.status
     ) {
       await this.deferJournalContinuation(session.id, claimToken, `run_prerequisite:${run.status}`, 30_000);
-      return 'deferred';
-    }
-
-    // Looking again whether a runner is back is no news: it leaves no trace in the history, and the
-    // assessment does not flicker between "running" and "waiting". A session that does not know yet
-    // that its runner is missing goes on and finds out before its next turn (PreTurnChecks).
-    if (
-      (session.blockedReason === 'runner_unavailable' || recovery.fold.pendingCloseout)
-      && findMissingRunner(session.metadata?.flags as Record<string, unknown> | undefined, this.deps.runnerConnections)
-    ) {
-      await this.deps.sessions.deferClaimedContinuation({
-        sessionId: session.id,
-        claimToken,
-        nextAttemptAt: new Date(this.now().getTime() + RUNNER_RECHECK_MS),
-      });
       return 'deferred';
     }
 
@@ -358,16 +326,6 @@ export class SystemRecoveryWorker {
       // second acknowledgement would race against the successful write.
       await this.deps.runService.onSessionStatusChange(session.id, 'completed');
       return 'recovered';
-    }
-
-    const capacity = await this.verifyCapacity(run);
-    if (capacity === 'wrong_host' || capacity === 'runner_unavailable') {
-      await this.deferJournalContinuation(session.id, claimToken, `capacity:${capacity}`, 15_000);
-      return 'deferred';
-    }
-    if (capacity === 'missing') {
-      await this.deferJournalContinuation(session.id, claimToken, 'capacity:missing', 30_000);
-      return 'deferred';
     }
 
     const began = await this.deps.sessions.beginClaimedContinuation({
@@ -474,11 +432,6 @@ export class SystemRecoveryWorker {
         return failed ? 'failed' : 'deferred';
       }
       const { run, phase } = context;
-      if (run.status === 'queued') {
-        return await this.failReplan(run, replan, claimToken, 'A queued Run cannot dispatch phase recovery.')
-          ? 'failed'
-          : 'deferred';
-      }
       if (TERMINAL_RUN_STATUSES.has(run.status)) {
         const failed = await this.deps.replans.failClaimed({
           replanId: replan.id,
@@ -494,20 +447,6 @@ export class SystemRecoveryWorker {
           nextAttemptAt: new Date(this.now().getTime() + 30_000),
         });
         return 'deferred';
-      }
-      const capacity = await this.verifyCapacity(run);
-      if (capacity === 'wrong_host' || capacity === 'runner_unavailable') {
-        await this.deps.replans.deferClaimWithoutAttempt({
-          replanId: replan.id,
-          claimToken,
-          nextAttemptAt: new Date(this.now().getTime() + 15_000),
-        });
-        return 'deferred';
-      }
-      if (capacity === 'missing') {
-        return await this.failReplan(run, replan, claimToken, 'The active Run capacity lease is missing.')
-          ? 'failed'
-          : 'deferred';
       }
       if (replan.dispatchAttempts > REPLAN_MAX_ATTEMPTS) {
         return await this.failReplan(run, replan, claimToken, 'Phase replan exhausted its dispatch attempts.')
@@ -601,20 +540,6 @@ export class SystemRecoveryWorker {
     return run ?? null;
   }
 
-  private async verifyCapacity(
-    run: RunRow | null,
-  ): Promise<'owned' | 'not_required' | 'missing' | 'wrong_host' | 'runner_unavailable'> {
-    if (
-      !run ||
-      run.executionTarget !== 'cloud' ||
-      !this.deps.config.queueCloudRuns
-    ) {
-      return 'not_required';
-    }
-    if (run.admissionEpoch <= 0) return 'missing';
-    return this.deps.leases.verifyLocalRecoveryOwnership(run.id, run.admissionEpoch);
-  }
-
   private async loadReplanContext(
     replan: RunPhaseReplanRow,
   ): Promise<{ run: RunRow; phase: RunPhaseRow } | null> {
@@ -655,7 +580,6 @@ export class SystemRecoveryWorker {
     const {
       credits_exhausted: _creditsExhausted,
       user_paused: _userPaused,
-      runner_unavailable: _runnerUnavailable,
       system_paused: _systemPaused,
       ...restFlags
     } = live.flags ?? {};
@@ -665,11 +589,9 @@ export class SystemRecoveryWorker {
         : undefined;
     const cacheContinuationReason = live.blockedReason === 'user_paused'
       ? 'user_resumed'
-      : live.blockedReason === 'runner_unavailable'
-        ? 'runner_reconnected'
-        : live.blockedReason === 'credits_exhausted'
-          ? 'credits_restored'
-          : 'system_recovered';
+      : live.blockedReason === 'credits_exhausted'
+        ? 'credits_restored'
+        : 'system_recovered';
     live.blockedReason = undefined;
     live.blockedMeta = undefined;
     live.flags = {

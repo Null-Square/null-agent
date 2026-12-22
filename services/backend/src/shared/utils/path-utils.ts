@@ -23,8 +23,7 @@ export function validateShellCommand(command: string): string | null {
   
   // Newlines are allowed to support multi-line scripts/commands in the sandbox.
 
-  // NOTE (Jan 2026): Removed $(), backtick, and heredoc blocks.
-  // Model runs in isolated Docker sandbox - shell scripting is allowed.
+  // $(), backticks and heredocs are allowed too: commands run in the isolated sandbox.
 
   return null; // Command is valid
 }

@@ -55,40 +55,6 @@ export const sessionUpdateBodySchema = z.object({
 });
 
 // Helpers
-const normalizeExecutionTarget = (value: unknown): 'cloud' | 'scope_runner' | undefined => {
-  if (value === 'scope_runner') {
-    return 'scope_runner';
-  }
-  if (value === 'cloud') {
-    return 'cloud';
-  }
-  return undefined;
-};
-
-const resolveExecutionMetadata = (
-  liveSession: SessionState | undefined,
-  metadata: unknown,
-): {
-  executionTarget?: 'cloud' | 'scope_runner';
-  runnerId: string | null;
-  runnerName: string | null;
-} => {
-  const { liveSecurityOps, metadataSecurityOps } = getSecurityOpsRecord(liveSession, metadata);
-  const executionTarget =
-    normalizeExecutionTarget(liveSecurityOps?.executionTarget) ??
-    normalizeExecutionTarget(metadataSecurityOps?.executionTarget);
-  const runnerId =
-    getStringProp(liveSecurityOps, 'runnerId') ??
-    getStringProp(metadataSecurityOps, 'runnerId') ??
-    null;
-  const runnerName =
-    getStringProp(liveSecurityOps, 'runnerName') ??
-    getStringProp(metadataSecurityOps, 'runnerName') ??
-    null;
-
-  return { executionTarget, runnerId, runnerName };
-};
-
 const resolveWorkerMetadata = (
   liveSession: SessionState | undefined,
   metadata: unknown,
@@ -184,7 +150,6 @@ export class SessionCrudController extends BaseSessionController {
       const updatedAt = this.responseBuilder.toMillis(updatedAtRaw, lastActive);
 
       const metadata = row?.metadata;
-      const execution = resolveExecutionMetadata(liveSession, metadata);
       const recentActivityState = this.responseBuilder.deriveRuntimeState({
         row: row ?? { lastActiveAt: new Date(lastActive) },
         metadata,
@@ -224,9 +189,6 @@ export class SessionCrudController extends BaseSessionController {
         updatedAt,
         summary: liveSession?.summary ?? row?.summary,
         task: liveSession?.task ? { id: liveSession.task.id, title: liveSession.task.title } : undefined,
-        executionTarget: execution.executionTarget,
-        runnerId: execution.runnerId,
-        runnerName: execution.runnerName,
       }];
     });
 
@@ -281,7 +243,6 @@ export class SessionCrudController extends BaseSessionController {
         completed: effectiveCompleted,
       });
       const visibleMessages = this.responseBuilder.filterVisibleMessages(liveSession.messages ?? []);
-      const execution = resolveExecutionMetadata(liveSession, persistedRow?.metadata);
       const workerMetadata = resolveWorkerMetadata(liveSession, persistedRow?.metadata);
       const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
 
@@ -315,9 +276,6 @@ export class SessionCrudController extends BaseSessionController {
           liveToolStreams: liveSession.liveToolStreams ?? {},
           timeline: liveSession.timeline ?? [],
           task: liveSession.task ? { id: liveSession.task.id, title: liveSession.task.title } : undefined,
-          executionTarget: execution.executionTarget,
-          runnerId: execution.runnerId,
-          runnerName: execution.runnerName,
           coordination: workerMetadata.coordination,
           workerTasks: workerMetadata.workerTasks ?? [],
           workerResult: workerMetadata.workerResult ?? null,
@@ -343,7 +301,6 @@ export class SessionCrudController extends BaseSessionController {
     const page = await this.messageRepository.listBySessionPaged(sessionId, { limit: 500 });
     const messages = page.data;
     const metadata = row.metadata;
-    const execution = resolveExecutionMetadata(undefined, metadata);
     const workerMetadata = resolveWorkerMetadata(undefined, metadata);
     const taskTitle = getStringProp(metadata, 'taskTitle');
     const flags = isRecord(metadata.flags) ? metadata.flags : undefined;
@@ -388,108 +345,6 @@ export class SessionCrudController extends BaseSessionController {
         usageHistory: sessionUsageHistory(flags),
         liveToolStreams: liveToolStreams,
         timeline: timeline,
-        executionTarget: execution.executionTarget,
-        runnerId: execution.runnerId,
-        runnerName: execution.runnerName,
-        coordination: workerMetadata.coordination,
-        workerTasks: workerMetadata.workerTasks ?? [],
-        workerResult: workerMetadata.workerResult ?? null,
-      },
-    });
-  }
-
-  /**
-   * GET /sessions/:sessionId/topology - Get lightweight coordination/worker topology
-   */
-  async getSessionTopology(req: Request, res: Response): Promise<void> {
-    const { sessionId } = req.params;
-    const authedReq = req as AuthenticatedRequest;
-
-    const liveSession = this.services.sessionStore.get(sessionId);
-    if (liveSession) {
-      ensureSessionExists(liveSession, sessionId);
-      ensureSessionAccess(liveSession, authedReq);
-
-      const persistedRow = await this.sessionRepository.findById(sessionId).catch(() => null);
-      const dbBlockedReason =
-        persistedRow?.blockedReason ??
-        await this.sessionRepository.getBlockedReason?.(sessionId).catch(() => null) ??
-        null;
-      const dbCompleted =
-        persistedRow?.completed ??
-        await this.sessionRepository.getCompleted?.(sessionId).catch(() => false) ??
-        false;
-      const effectiveCompleted =
-        dbCompleted ||
-        liveSession.completed === true ||
-        (liveSession.flags?.session as Record<string, unknown>)?.completed === true;
-      const derivedState = this.responseBuilder.deriveRuntimeState({
-        row: persistedRow ?? null,
-        liveSession,
-        metadata: persistedRow?.metadata ?? null,
-        blockedReason: dbBlockedReason,
-        completed: effectiveCompleted,
-      });
-      const execution = resolveExecutionMetadata(liveSession, persistedRow?.metadata);
-      const workerMetadata = resolveWorkerMetadata(liveSession, persistedRow?.metadata);
-      const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
-
-      res.status(200).json({
-        session: {
-          id: liveSession.id,
-          ...executionReadModel,
-          title: liveSession.title ?? liveSession.task?.title ?? null,
-          status: derivedState.status,
-          pause_reason: derivedState.pauseReason,
-          interaction_type: derivedState.interactionType,
-          blocked_reason: derivedState.blockedReason ?? undefined,
-          blocked_meta: getBlockedMeta(persistedRow?.metadata, liveSession),
-          completed: derivedState.completed,
-          executionTarget: execution.executionTarget,
-          runnerId: execution.runnerId,
-          runnerName: execution.runnerName,
-          coordination: workerMetadata.coordination,
-          workerTasks: workerMetadata.workerTasks ?? [],
-          workerResult: workerMetadata.workerResult ?? null,
-        },
-      });
-      return;
-    }
-
-    const row = await this.sessionRepository.findById(sessionId);
-    if (!row) {
-      throw ErrorFactory.session.notFound(sessionId);
-    }
-
-    const requester = authedReq.user?.id;
-    if (row.userId && requester && row.userId !== requester) {
-      throw ErrorFactory.auth.insufficientPermissions('session', { context: { sessionId, userId: requester } });
-    }
-
-    const metadata = row.metadata;
-    const execution = resolveExecutionMetadata(undefined, metadata);
-    const workerMetadata = resolveWorkerMetadata(undefined, metadata);
-    const taskTitle = getStringProp(isRecord(metadata) ? metadata : undefined, 'taskTitle');
-    const derivedState = this.responseBuilder.deriveRuntimeState({
-      row,
-      metadata,
-    });
-    const executionReadModel = await this.services.sessionStore.getExecutionReadModel(sessionId);
-
-    res.status(200).json({
-      session: {
-        id: row.id,
-        ...executionReadModel,
-        title: row.title ?? taskTitle ?? null,
-        status: derivedState.status,
-        pause_reason: derivedState.pauseReason,
-        interaction_type: derivedState.interactionType,
-        blocked_reason: row.blockedReason ?? undefined,
-        blocked_meta: getBlockedMeta(metadata),
-        completed: row.completed ?? false,
-        executionTarget: execution.executionTarget,
-        runnerId: execution.runnerId,
-        runnerName: execution.runnerName,
         coordination: workerMetadata.coordination,
         workerTasks: workerMetadata.workerTasks ?? [],
         workerResult: workerMetadata.workerResult ?? null,

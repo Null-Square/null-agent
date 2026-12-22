@@ -25,12 +25,9 @@ import { CVE_VERIFICATION_TOOL_POLICY } from '@/domains/security-ops/runs/StartR
 import { createDashboardRouter } from '@/interfaces/http/controllers/dashboard.router';
 import { createComplianceRouter } from '@/interfaces/http/controllers/compliance.router';
 import { createChatRouter } from '@/interfaces/http/controllers/chat.router';
-import { createRunnersRouter } from '@/interfaces/http/controllers/runners.router';
-import { createRunnerAgentRouter } from '@/interfaces/http/controllers/runner-agent.router';
 import { createAutomationsRouter } from '@/interfaces/http/controllers/automations.router';
 import { createAttentionRouter } from '@/interfaces/http/controllers/attention.router';
 import { createAuditLogsRouter } from '@/interfaces/http/controllers/audit-logs.router';
-import { createContextSetupRouter } from '@/interfaces/http/controllers/context-setup.router';
 import {
   securityOpsAuditService,
   securityOpsOrganizationService,
@@ -51,10 +48,7 @@ import { createPlatformKernel } from '@/app/platform/kernel';
 export const createHttpApp = (appContext: AppContext): Application => {
   const app: Application = express();
 
-  // Trust the first hop reverse proxy (Caddy in production).
-  // Without this, Express ignores X-Forwarded-Proto / X-Forwarded-For and
-  // req.protocol is always 'http' even when the client used HTTPS, causing
-  // the runner HTTPS guard to fire with a 400 in production.
+  // Trust the first hop: the web app's own web server passes every request on, and says who asked and how.
   app.set('trust proxy', 1);
 
   const config = appContext.config;
@@ -163,9 +157,6 @@ export const createHttpApp = (appContext: AppContext): Application => {
   // normal application budget per user. Nested routers retain their auth
   // middleware for standalone composition, but authMiddleware short-circuits
   // once this boundary has populated req.user.
-  // A private runner proves itself with its own runner token (runnerTokenAuth), not the owner key,
-  // so its routes answer before the owner's /api/app boundary.
-  app.use('/api/app/runner-agent', createRunnerAgentRouter());
   app.use(
     '/api/app',
     trafficLimits.authenticatedIngress,
@@ -191,7 +182,6 @@ export const createHttpApp = (appContext: AppContext): Application => {
   app.use('/api/app', createAttentionRouter({ orgService: securityOpsOrganizationService }));
 
   // SecurityOps app routes (Phase 2)
-  app.use('/api/app/context-setup', authMiddleware, createContextSetupRouter({ config }));
   app.use(
     '/api/app/runs',
     authMiddleware,
@@ -256,7 +246,6 @@ export const createHttpApp = (appContext: AppContext): Application => {
       enableWorkers: appContext.enableWorkers,
     }),
   );
-  app.use('/api/app/runners', authMiddleware, createRunnersRouter({ services: appContext.agentServices }));
   app.use(
     '/api/app/automations',
     authMiddleware,

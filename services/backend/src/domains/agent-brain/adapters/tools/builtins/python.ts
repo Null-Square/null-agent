@@ -6,7 +6,7 @@ import { registerToolContract } from '@/domains/agent-brain/application/tools/To
 import { executePythonSession, type PythonSessionArgs } from '../runtime/pythonSessionRuntime';
 
 const PYTHON_SESSION_DESCRIPTION = [
-  'Run Python in a persistent per-run interpreter inside the sandbox or attached private runner. Variables, imports, helper objects, and PoC state persist across python_session exec calls until reset or run teardown.',
+  'Run Python in a persistent per-run interpreter inside the sandbox. Variables, imports, helper objects, and PoC state persist across python_session exec calls until reset or run teardown.',
   '',
   'WHEN TO USE:',
   '- Use python_session for stateful exploit development, multi-step PoCs, custom parsers, response diffing, replay harnesses, and proof scripts that benefit from persistent Python objects.',

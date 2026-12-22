@@ -18,7 +18,6 @@ import { OrganizationService } from '@/domains/security-ops/organization/Organiz
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeAccessMaterialService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { FailedEventService } from '@/domains/security-ops/resilience/FailedEventService';
 import {
@@ -55,7 +54,7 @@ import type { AttackResultV1 } from '@/domains/agent-brain/domain/workers/attack
 import { FindingDispositionVerificationService } from '@/domains/security-ops/findings/FindingDispositionVerificationService';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { auditRequest } from './auditRequest';
-import { customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
+import { withRunUiFlags } from './runPublicProjection';
 import { organizationOfRequest } from './organizationOfRequest';
 import {
   DIRECTLY_EDITABLE_RISK_STATES,
@@ -151,7 +150,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const failedEventService = new FailedEventService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
@@ -183,7 +181,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -743,7 +740,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             goal: runGoal,
             lifecycleMode: mode,
             runStatus: run.status,
-            runnerId: startResult.runner?.id ?? null,
           },
         },
       });
@@ -791,16 +787,9 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         createdAt: now,
       });
 
-      const queued = run.status === 'queued';
-      res.status(queued ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(run),
-          runnerName: customerRunnerName(run, startResult.runnerName),
-        },
+      res.status(201).json({
+        run: withRunUiFlags(run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
-        runner: run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(run),
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to start lifecycle run', { findingId: req.params.id, mode });

@@ -7,7 +7,6 @@ const existing: ScopeContract = {
   roots: [{ type: 'domain', value: 'example.com' }],
   exclusions: [{ type: 'domain', value: 'billing.example.com' }],
   impactTolerance: 'poc',
-  executionNetwork: 'external',
 };
 
 /**

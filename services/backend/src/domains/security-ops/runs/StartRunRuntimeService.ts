@@ -1,16 +1,13 @@
-import type { RunPhaseRow, RunRow, RunnerRow, RunTrigger, RunWorkflowDiscipline } from '@/db/schema';
+import type { RunPhaseRow, RunRow, RunTrigger, RunWorkflowDiscipline } from '@/db/schema';
 import type { AgentApiServices } from '@/app/services/agent/types';
-import { MemoryManager } from '@/domains/agent-brain/domain/helpers/MemoryManager';
 import type { Message, MessageSource } from '@/domains/agent-brain/domain/types';
 import { createTimelineEntry } from '@/domains/agent-brain/application/orchestration/utils/timelineEntries';
-import type { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { logger } from '@/shared/logger';
-import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
+import { AppError, ERROR_CODES } from '@/shared/errors';
 import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
-import { resolvePolicyForRunnerType, type RunService } from './RunService';
-import { normalizeExecutionTarget, type ExecutionTarget } from './executionTargets';
+import type { RunService } from './RunService';
 import {
   normalizePhaseKey,
   phaseProfileRegistry,
@@ -28,7 +25,8 @@ import {
   type PhaseHandoffPayload,
 } from './StartRunPromptHelpers';
 
-type RunStartRunnerSummary = Pick<RunnerRow, 'id' | 'name' | 'type' | 'status'>;
+/** The sandbox rules every assessment works under (config/policies). */
+export const RUN_POLICY_SLUG = 'network-enabled';
 
 export const resolvePlannerKickoffPrompt = (
   workflowDiscipline: unknown,
@@ -56,16 +54,12 @@ export const resolvePlannerKickoffPrompt = (
 export type StartPlannerRunReplayResult = {
   run: RunRow;
   sessionId: string | null;
-  policySlug: string;
   warnings: [];
-  runner: RunStartRunnerSummary | null;
-  runnerName: string | null;
   idempotentReplay: true;
 };
 
 export type StartRunRuntimeServiceDeps = {
   runService: RunService;
-  runnerService: RunnerService;
   agentServices: Pick<AgentApiServices, 'sessionStore' | 'orchestrator'>;
 };
 
@@ -129,109 +123,25 @@ export class StartRunRuntimeService {
     );
   }
 
-  async recordExecutionEnvironmentTimeline(
-    sessionId: string,
-    executionTarget: ExecutionTarget,
-    runnerName: string | null,
-  ): Promise<void> {
-    const normalizedTarget = normalizeExecutionTarget(executionTarget);
-    const title =
-      normalizedTarget === 'scope_runner'
-        ? 'Tests run on a private runner'
-        : 'Tests run on this computer';
-    const detail =
-      normalizedTarget === 'scope_runner'
-        ? `Commands, browsing and network requests come from ${runnerName ?? 'the private runner of this scope'}, inside its own network. What may be tested still follows the scope.`
-        : 'Commands, browsing and network requests come from the computer that runs Null AI.';
-
+  async recordExecutionEnvironmentTimeline(sessionId: string): Promise<void> {
     await this.deps.agentServices.sessionStore.recordTimelineEntryAsync(
       sessionId,
       createTimelineEntry({
         sessionId,
         kind: 'context',
         status: 'success',
-        title,
-        detail,
+        title: 'Tests run on this computer',
+        detail: 'Commands, browsing and network requests come from the computer that runs Null AI.',
         source: 'securityops',
         importance: 'high',
         replaceKey: 'execution-environment',
-        metadata: {
-          executionTarget: normalizedTarget,
-          ...(runnerName ? { runnerName } : {}),
-        },
       }),
     );
   }
 
-  async buildReplayResult(run: RunRow, policySlug: string): Promise<StartPlannerRunReplayResult> {
-    const runner = run.runnerId
-      ? await this.deps.runnerService
-          .getRunner(run.organizationId, run.runnerId)
-          .then((detail) => ({
-            id: detail.id,
-            name: detail.name,
-            type: detail.type,
-            status: detail.status,
-          }))
-          .catch(() => null)
-      : null;
-
-    return {
-      run,
-      sessionId: run.sessionId,
-      policySlug,
-      warnings: [],
-      runner,
-      runnerName: runner?.name ?? null,
-      idempotentReplay: true,
-    };
-  }
-
-  async resolvePolicySlugForRunner(orgId: string, runnerId: string | null | undefined): Promise<string> {
-    if (!runnerId) {
-      return resolvePolicyForRunnerType(null);
-    }
-
-    const runnerType = await this.deps.runnerService
-      .getRunner(orgId, runnerId)
-      .then((runner) => runner.type)
-      .catch(() => null);
-
-    return resolvePolicyForRunnerType(runnerType);
-  }
-
-  async seedExecutorMemoryFromStrategicNotes(
-    sessionId: string,
-    orgId: string,
-    scopeId: string,
-  ): Promise<void> {
-    try {
-      const notes = await this.deps.runService.getStrategicNotesForMemorySeed(orgId, scopeId);
-      if (notes.length === 0) {
-        return;
-      }
-
-      const seededMemory = MemoryManager.seedFromNotes(notes);
-      const stats = MemoryManager.getStats(seededMemory);
-      if (stats.attemptsCount === 0 && stats.failuresCount === 0 && stats.endpointsCount === 0) {
-        return;
-      }
-
-      await this.deps.agentServices.sessionStore.setMemoryAsync(
-        sessionId,
-        seededMemory as unknown as Record<string, unknown>,
-      );
-      logger.info(
-        { sessionId, orgId, scopeId, attempts: stats.attemptsCount, failures: stats.failuresCount },
-        '[runs] Seeded executor memory from strategic notes',
-      );
-    } catch (error) {
-      const err = toAppError(error);
-      logger.warn(
-        { err, sessionId, orgId, scopeId },
-        '[runs] Failed to seed executor memory from strategic notes',
-      );
-    }
+  /** The run that this launch already created. */
+  buildReplayResult(run: RunRow): StartPlannerRunReplayResult {
+    return { run, sessionId: run.sessionId, warnings: [], idempotentReplay: true };
   }
 
   async readPhaseHandoffPayload(

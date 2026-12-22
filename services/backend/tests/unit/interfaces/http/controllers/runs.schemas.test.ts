@@ -34,7 +34,7 @@ describe('Code Review run API schema', () => {
       sessionId: '33333333-3333-4333-8333-333333333333',
       goal: 'Review the selected immutable revision.',
       workflowDiscipline: 'code_review',
-      status: 'queued',
+      status: 'running',
       trigger: 'manual',
       displayId: 'RUN-001',
       scopeName: 'Repository review',

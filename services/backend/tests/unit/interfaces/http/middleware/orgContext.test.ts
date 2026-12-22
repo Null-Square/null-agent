@@ -41,7 +41,7 @@ vi.mock('@/shared/auth/resolveOrgMembership', () => membershipMock);
 import {
   ensurePrimaryOrgContext,
   requirePrimaryOrgContext,
-  requireRunnerOrgContext,
+  requireScopeOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import type { AuthenticatedRequest } from '@/shared/types/express';
@@ -61,10 +61,10 @@ describe('orgContext middleware', () => {
 
   it('resolves resource organization context from the requested resource', async () => {
     dbMock.setRows([[{ organizationId: 'org-resource' }], [{ role: 'viewer' }]]);
-    const req = createReq({ params: { id: 'runner-1' } });
+    const req = createReq({ params: { id: 'scope-1' } });
     const next = vi.fn();
 
-    await requireRunnerOrgContext()(req, {} as any, next);
+    await requireScopeOrgContext()(req, {} as any, next);
 
     expect(next).toHaveBeenCalledWith();
     expect(req.organizationId).toBe('org-resource');
@@ -75,10 +75,10 @@ describe('orgContext middleware', () => {
 
   it('rejects when the user is not a member of the resource organization', async () => {
     dbMock.setRows([[{ organizationId: 'org-resource' }], []]);
-    const req = createReq({ params: { id: 'runner-1' } });
+    const req = createReq({ params: { id: 'scope-1' } });
     const next = vi.fn();
 
-    await requireRunnerOrgContext()(req, {} as any, next);
+    await requireScopeOrgContext()(req, {} as any, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(AppError));
     const error = next.mock.calls[0]?.[0] as AppError;
@@ -92,10 +92,10 @@ describe('orgContext middleware', () => {
       organizationId: 'org-primary',
       role: 'admin',
     });
-    const req = createReq({ params: { id: 'runner-1' } });
+    const req = createReq({ params: { id: 'scope-1' } });
     const next = vi.fn();
 
-    await requireRunnerOrgContext()(req, {} as any, next);
+    await requireScopeOrgContext()(req, {} as any, next);
 
     expect(next).toHaveBeenCalledWith();
     expect(req.organizationId).toBe('org-resource');
@@ -122,12 +122,12 @@ describe('orgContext middleware', () => {
   it('keeps system actors scoped to the resolved resource organization', async () => {
     dbMock.setRows([[{ organizationId: 'org-resource' }]]);
     const req = createReq({
-      params: { id: 'runner-1' },
+      params: { id: 'scope-1' },
       user: { id: 'agent-internal', email: 'agent-internal@null.ai', role: 'system' },
     });
     const next = vi.fn();
 
-    await requireRunnerOrgContext()(req, {} as any, next);
+    await requireScopeOrgContext()(req, {} as any, next);
 
     expect(next).toHaveBeenCalledWith();
     expect(req.organizationId).toBe('org-resource');

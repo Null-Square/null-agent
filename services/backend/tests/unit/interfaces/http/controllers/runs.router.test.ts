@@ -45,7 +45,6 @@ vi.mock('@/domains/security-ops/runs/StartRunService', async (importOriginal) =>
   ...(await importOriginal<typeof StartRunServiceModule>()),
   StartRunService: class {
     startPlannerRun = mocks.startPlannerRun;
-    usesQueuedCloudAdmission = () => false;
   },
 }));
 
@@ -135,16 +134,11 @@ describe('POST /api/app/runs/code-reviews', () => {
         scopeId: SCOPE_ID,
         goal: 'review',
         status: 'running',
-        executionTarget: 'cloud',
-        runnerId: null,
         workflowDiscipline: 'code_review',
         createdAt: new Date('2026-11-26T10:00:00.000Z'),
       },
       sessionId: '44444444-4444-4444-8444-444444444444',
-      policySlug: 'network-enabled',
       warnings: [],
-      runner: null,
-      runnerName: null,
       idempotentReplay: false,
     });
   });
@@ -162,13 +156,9 @@ describe('POST /api/app/runs/code-reviews', () => {
       excludedPaths: [],
     });
     expect(response.body).toMatchObject({
-      run: { id: '33333333-3333-4333-8333-333333333333', executionTarget: 'cloud', runnerId: null, runnerName: null },
+      run: { id: '33333333-3333-4333-8333-333333333333', status: 'running' },
       sessionId: '44444444-4444-4444-8444-444444444444',
-      policySlug: 'network-enabled',
       warnings: [],
-      idempotentReplay: false,
-      runner: null,
-      scheduling: { state: 'started', reason: null },
       codeReview: {
         repository: 'acme/app',
         immutableCommitSha: COMMIT,
@@ -187,7 +177,6 @@ describe('POST /api/app/runs/code-reviews', () => {
       userId: 'user-1',
       scopeId: SCOPE_ID,
       goal: `Perform a security-focused Code Review of acme/app at immutable commit ${COMMIT}.`,
-      executionTarget: 'cloud',
       workflowDiscipline: 'code_review',
       codeReviewOperation: 'repository_review',
       plannerPromptProfile: 'code-review-planner',

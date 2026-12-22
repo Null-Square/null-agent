@@ -5,13 +5,11 @@ on:
     branches: [main]
     paths:
       - "services/sandbox/**"
-      - "services/shell-server/**"
       - ".github/workflows/sandbox.yml"
   pull_request:
     branches: [main, dev]
     paths:
       - "services/sandbox/**"
-      - "services/shell-server/**"
       - ".github/workflows/sandbox.yml"
 
 concurrency:

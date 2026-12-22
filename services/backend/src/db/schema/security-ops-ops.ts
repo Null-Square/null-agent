@@ -86,8 +86,7 @@ export type AutomationEventType =
   | "finding_created"
   | "risk_state_changed"
   | "run_completed"
-  | "asset_discovered"
-  | "runner_offline";
+  | "asset_discovered";
 
 export type AutomationEventFilter = Record<string, unknown> & {
   goal_contains?: string;
@@ -118,7 +117,6 @@ export const automations = pgTable(
     // Code Review automation remains disabled until the PR-review child workflow is locked.
     workflowDiscipline: text("workflow_discipline").$type<AutomationWorkflowDiscipline>().notNull().default("pentest"),
     complianceFrameworkKey: text("compliance_framework_key").$type<ComplianceFrameworkKey>(),
-    executionTarget: text("execution_target").notNull().default("cloud"),
     goal: text("goal").notNull(),
     triggerType: text("trigger_type").notNull(),
     triggerConfig: jsonb("trigger_config").$type<TriggerConfig>().notNull(),

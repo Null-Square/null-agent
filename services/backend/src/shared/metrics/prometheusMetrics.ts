@@ -100,16 +100,8 @@ export const httpRequestLatency = new Histogram({
 export const sessionDurationSeconds = new Histogram({
   name: 'session_duration_seconds',
   help: 'Total session duration in seconds',
-  labelNames: ['status', 'mode', 'tier'] as const, // completed/failed/aborted, automated/interactive, free/pro/enterprise
+  labelNames: ['status', 'mode', 'tier'] as const, // completed/failed/aborted, automated/interactive
   buckets: [10, 30, 60, 120, 300, 600, 1800, 3600],
-  registers: [registry],
-});
-
-export const cloudRunAdmissionLatency = new Histogram({
-  name: 'cloud_run_admission_latency_ms',
-  help: 'Time spent processing a claimed shared-cloud Run admission',
-  labelNames: ['scheduling_class', 'result'] as const,
-  buckets: [10, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000],
   registers: [registry],
 });
 
@@ -188,16 +180,6 @@ export const apiErrorTotal = new Counter({
 });
 
 /**
- * Credit checks that could not resolve organization scope.
- */
-export const creditMissingOrganizationTotal = new Counter({
-  name: 'credit_missing_organization_total',
-  help: 'Credit enforcement events that were skipped because organizationId was missing',
-  labelNames: ['source'] as const, // credit_gate, pre_turn_checks, usage_recorder
-  registers: [registry],
-});
-
-/**
  * Next attempt scheduling
  */
 export const nextAttemptTotal = new Counter({
@@ -224,20 +206,6 @@ export const orphanContainerCleanupTotal = new Counter({
   name: 'orphan_container_cleanup_total',
   help: 'Orphan container cleanup events',
   labelNames: ['result'] as const, // found, reaped, error
-  registers: [registry],
-});
-
-export const cloudRunAdmissionTotal = new Counter({
-  name: 'cloud_run_admission_total',
-  help: 'Claimed shared-cloud Run admissions by scheduling class and bounded result',
-  labelNames: ['scheduling_class', 'result'] as const,
-  registers: [registry],
-});
-
-export const cloudRunRecoveryTotal = new Counter({
-  name: 'cloud_run_recovery_total',
-  help: 'Capacity lease reconciliation outcomes',
-  labelNames: ['result'] as const,
   registers: [registry],
 });
 
@@ -385,65 +353,6 @@ export const dbHealthGauge = new Gauge({
   registers: [registry],
 });
 
-export const cloudRunQueueDepthGauge = new Gauge({
-  name: 'cloud_run_queue_depth',
-  help: 'Unadmitted shared-cloud Runs currently queued by bounded scheduling class',
-  labelNames: ['scheduling_class'] as const,
-  registers: [registry],
-});
-
-export const cloudRunOldestWaitSecondsGauge = new Gauge({
-  name: 'cloud_run_oldest_wait_seconds',
-  help: 'Age of the oldest unadmitted shared-cloud Run',
-  registers: [registry],
-});
-
-export const cloudRunCapacityGauge = new Gauge({
-  name: 'cloud_run_capacity',
-  help: 'Effective and leased shared-cloud capacity by runner and bounded resource',
-  labelNames: ['runner', 'resource', 'kind'] as const,
-  registers: [registry],
-});
-
-export const cloudRunRunnerReadyGauge = new Gauge({
-  name: 'cloud_run_runner_ready',
-  help: 'Whether a shared-cloud runner is accepting, fresh, and automatic-capacity ready',
-  labelNames: ['runner'] as const,
-  registers: [registry],
-});
-
-export const cloudRunReadyRunnersGauge = new Gauge({
-  name: 'cloud_run_ready_runners',
-  help: 'Number of shared-cloud runners currently safe to admit work',
-  registers: [registry],
-});
-
-export const cloudRunRunnerHeartbeatAgeSecondsGauge = new Gauge({
-  name: 'cloud_run_runner_heartbeat_age_seconds',
-  help: 'Age of the most recent shared-cloud runner heartbeat',
-  labelNames: ['runner'] as const,
-  registers: [registry],
-});
-
-export const cloudRunCleanupDisagreementsGauge = new Gauge({
-  name: 'cloud_run_cleanup_disagreements',
-  help: 'Live leases that disagree with terminal/releasing runtime state',
-  labelNames: ['runner'] as const,
-  registers: [registry],
-});
-
-export const cloudRunAutomaticAdmissionGauge = new Gauge({
-  name: 'cloud_run_automatic_admission',
-  help: 'Whether automatic shared-cloud admission is active for this deployment',
-  registers: [registry],
-});
-
-export const cloudRunStarvationThresholdSecondsGauge = new Gauge({
-  name: 'cloud_run_starvation_threshold_seconds',
-  help: 'Configured age-promotion threshold for queued customer Runs',
-  registers: [registry],
-});
-
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
@@ -529,83 +438,6 @@ export function recordAPIError(
   provider: string = 'unknown',
 ): void {
   apiErrorTotal.inc({ category, provider });
-}
-
-/**
- * Record a credit enforcement path with missing organization context.
- */
-export function recordCreditMissingOrganization(source: string): void {
-  creditMissingOrganizationTotal.inc({ source });
-}
-
-export function recordCloudRunAdmission(
-  schedulingClass: 'free' | 'paid' | 'pro' | 'internal',
-  result: 'started' | 'deferred' | 'failed',
-  durationMs: number,
-): void {
-  const labels = { scheduling_class: schedulingClass, result };
-  cloudRunAdmissionTotal.inc(labels);
-  cloudRunAdmissionLatency.observe(labels, durationMs);
-}
-
-export function recordCloudRunRecovery(result: 'released' | 'requeued' | 'failed', count = 1): void {
-  if (count > 0) cloudRunRecoveryTotal.inc({ result }, count);
-}
-
-export function recordCloudCapacitySnapshot(snapshot: {
-  automaticAdmission: boolean;
-  starvationThresholdMs: number;
-  queue: { depth: number; oldestWaitMs: number; byClass: Record<'free' | 'paid' | 'pro' | 'internal', number> };
-  runners: Array<{
-    name: string;
-    schedulingMode: string;
-    heartbeatStale: boolean;
-    automaticCapacityReady: boolean;
-    lastHeartbeatAt: string | null;
-    detectedMemoryMb: number | null;
-    admissionMemoryMb: number | null;
-    leasedMemoryMb: number;
-    detectedContainerSlots: number | null;
-    leasedContainerSlots: number;
-    derivedActiveRuns: number | null;
-    leasedActiveRuns: number;
-    cleanupDisagreements: number;
-  }>;
-}): void {
-  cloudRunQueueDepthGauge.reset();
-  cloudRunCapacityGauge.reset();
-  cloudRunRunnerReadyGauge.reset();
-  cloudRunRunnerHeartbeatAgeSecondsGauge.reset();
-  cloudRunCleanupDisagreementsGauge.reset();
-  cloudRunAutomaticAdmissionGauge.set(snapshot.automaticAdmission ? 1 : 0);
-  cloudRunStarvationThresholdSecondsGauge.set(snapshot.starvationThresholdMs / 1_000);
-  for (const schedulingClass of ['free', 'paid', 'pro', 'internal'] as const) {
-    cloudRunQueueDepthGauge.set({ scheduling_class: schedulingClass }, snapshot.queue.byClass[schedulingClass]);
-  }
-  cloudRunOldestWaitSecondsGauge.set(snapshot.queue.oldestWaitMs / 1_000);
-  cloudRunReadyRunnersGauge.set(snapshot.runners.filter((runner) =>
-    runner.schedulingMode === 'accepting' && !runner.heartbeatStale && runner.automaticCapacityReady).length);
-  for (const runner of snapshot.runners) {
-    cloudRunRunnerReadyGauge.set(
-      { runner: runner.name },
-      runner.schedulingMode === 'accepting' && !runner.heartbeatStale && runner.automaticCapacityReady ? 1 : 0,
-    );
-    const heartbeatAge = runner.lastHeartbeatAt
-      ? Math.max(0, (Date.now() - Date.parse(runner.lastHeartbeatAt)) / 1_000)
-      : 1_000_000_000;
-    cloudRunRunnerHeartbeatAgeSecondsGauge.set({ runner: runner.name }, heartbeatAge);
-    cloudRunCleanupDisagreementsGauge.set({ runner: runner.name }, runner.cleanupDisagreements);
-    const resources = [
-      ['memory_mb', runner.detectedMemoryMb ?? 0, runner.leasedMemoryMb],
-      ['admission_memory_mb', runner.admissionMemoryMb ?? 0, runner.leasedMemoryMb],
-      ['container_slots', runner.detectedContainerSlots ?? 0, runner.leasedContainerSlots],
-      ['active_runs', runner.derivedActiveRuns ?? 0, runner.leasedActiveRuns],
-    ] as const;
-    for (const [resource, limit, leased] of resources) {
-      cloudRunCapacityGauge.set({ runner: runner.name, resource, kind: 'limit' }, limit);
-      cloudRunCapacityGauge.set({ runner: runner.name, resource, kind: 'leased' }, leased);
-    }
-  }
 }
 
 // ============================================================================

@@ -162,6 +162,25 @@ describe('OpenAIChatProvider', () => {
     expect(appError.context?.provider).toBe('openai');
   });
 
+  it.each([
+    ['a quota that is used up, though sent as 429', 429, '429 You exceeded your current quota, please check your plan and billing details.', ERROR_CODES.LLM_OUT_OF_CREDIT],
+    ['an account without balance', 402, '402 Insufficient Balance', ERROR_CODES.LLM_OUT_OF_CREDIT],
+    ['too little credit, though sent as 400', 400, 'Your credit balance is too low to access the API.', ERROR_CODES.LLM_OUT_OF_CREDIT],
+    ['a prompt that does not fit', 400, 'prompt is too long: 201234 tokens > 200000 maximum', ERROR_CODES.LLM_CONTEXT_LENGTH_EXCEEDED],
+    ['a model that cannot call tools', 400, '400 registry.ollama.ai/library/gemma does not support tools', ERROR_CODES.LLM_REQUEST_REFUSED],
+    ['a request the provider cannot process', 422, 'Unprocessable Entity', ERROR_CODES.LLM_REQUEST_REFUSED],
+  ])('does not try again on %s', (_what, status, message, code) => {
+    const appError = new OpenAIChatProvider(makeConfig()).mapError(Object.assign(new Error(message), { status }));
+
+    expect([appError.code, appError.retryable]).toEqual([code, false]);
+  });
+
+  it('tries again when the refusal may pass by itself', () => {
+    const conflict = Object.assign(new Error('Conflict'), { status: 409 });
+
+    expect(new OpenAIChatProvider(makeConfig()).mapError(conflict).retryable).toBe(true);
+  });
+
   it('maps provider socket-close stream termination to NETWORK_CONNECTION_FAILED', () => {
     const provider = new OpenAIChatProvider(makeConfig());
     const socketCause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });

@@ -132,8 +132,9 @@ export class S3WorkspaceManager implements WorkspaceManager {
     private async ensureWorkspaceOnce(workspaceDir: string, sessionId?: string): Promise<void> {
         await ensureSandboxWritableDirectory(workspaceDir);
 
-        // Restore from S3 if session ID provided
-        if (sessionId) {
+        // Only an empty folder is filled from storage. A folder with files is as new as its last snapshot or newer,
+        // so after a restart the snapshot would take back what was written since.
+        if (sessionId && (await fs.readdir(workspaceDir)).length === 0) {
             await this.restoreWorkspace(workspaceDir, sessionId);
         }
 

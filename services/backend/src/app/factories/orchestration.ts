@@ -46,7 +46,6 @@ import {
   createScopeVerificationPort,
 } from '@/app/adapters/portFactories';
 import { ModelService } from '@/domains/platform/models/ModelService';
-import { runnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
 import { notifyAppEvent } from '@/domains/platform/notifications/notificationService';
 import { UsageTracker } from '@/domains/platform/usage/infrastructure/usageTracker';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
@@ -214,7 +213,6 @@ export const createOrchestrator = (
     checkpointManager: deps.checkpointManager,
     notificationPort,
     scopeVerificationPort,
-    runnerConnections: runnerConnectionRegistry,
     tokenGuard: deps.tokenGuard,
     maxToolCallsPerTurn: deps.maxToolCallsPerTurn,
     modelRequestPort: deps.modelRequestPort,

@@ -46,7 +46,6 @@ export class ConfigService {
     if (process.env.SANDBOX_MODE !== undefined) {
       throw new Error('[Config] SANDBOX_MODE is no longer supported; docker-only execution is enforced.');
     }
-    // REMOVED Dec 2025: SANDBOX_HOST_FALLBACK check - removed from schema
     // Batch-fetch all settings in a single DB query, then let individual getters hit cache
     await settingsService.preload([
       'sandbox', 'runtime', 'trace',
@@ -101,8 +100,6 @@ export class ConfigService {
         stdoutLimitBytes: requireSetting(sandboxSettings.stdoutLimitBytes, 'sandbox.stdoutLimitBytes'),
       },
       runtime: {
-        // DB-only (Dec 2025) - models are seeded in DB with API keys
-        // NOTE: apiBaseUrl/apiKey populated from model DB table, not env vars
         turnTimeoutMs: requireSetting(runtimeSettings.turnTimeoutMs, 'runtime.turnTimeoutMs'),
         maxToolCallsPerTurn: requireSetting(runtimeSettings.maxToolCallsPerTurn, 'runtime.maxToolCallsPerTurn'),
         shellTimeoutMs: requireSetting(runtimeSettings.shellTimeoutMs, 'runtime.shellTimeoutMs'),
@@ -111,7 +108,6 @@ export class ConfigService {
         sessionTTLMinutes: requireSetting(runtimeSettings.sessionTTLMinutes, 'runtime.sessionTTLMinutes'),
       },
       policy: {
-        // SIMPLIFIED Dec 2025: verbose logging based on NODE_ENV
         verboseLogging: env.NODE_ENV === 'development',
       },
       automation: {
@@ -138,7 +134,6 @@ export class ConfigService {
         artifactMaxChars: requireSetting(traceSettings.artifactMaxChars, 'trace.artifactMaxChars'),
         s3FlushIntervalMs: env.TRACE_S3_FLUSH_INTERVAL_MS ?? 5_000,
         s3FlushMaxEvents: env.TRACE_S3_FLUSH_MAX_EVENTS ?? 25,
-        // REMOVED Dec 2025: keepLocalCopy, localMirrorPath (unused)
       },
       workspace: {
         maxBytesPerWorkspace: env.WORKSPACE_MAX_BYTES,

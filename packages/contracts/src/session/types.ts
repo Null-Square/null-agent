@@ -45,7 +45,6 @@ export type SessionExecutionCondition =
   | 'executing'
   | 'waiting_approval'
   | 'waiting_credits'
-  | 'waiting_runner'
   | 'waiting_prerequisite'
   | 'recovering'
   | 'completed'
@@ -55,7 +54,6 @@ export const SESSION_EXECUTION_CONDITIONS = [
   'executing',
   'waiting_approval',
   'waiting_credits',
-  'waiting_runner',
   'waiting_prerequisite',
   'recovering',
   'completed',
@@ -72,13 +70,12 @@ export interface SessionExecutionReadModel {
 /**
  * Why a paused session is blocked.
  */
-export type SessionPauseReason = 'manual' | 'approval' | 'credits' | 'runner' | 'system';
+export type SessionPauseReason = 'manual' | 'approval' | 'credits' | 'system';
 
 export const SESSION_PAUSE_REASONS = [
   'manual',
   'approval',
   'credits',
-  'runner',
   'system',
 ] as const;
 
@@ -101,7 +98,6 @@ export type BlockedReason =
   | 'awaiting_approval'
   | 'guard_exhausted'
   | 'aborted_by_user'
-  | 'runner_unavailable'
   | 'system_paused'
   | 'error'
   | string; // Allow custom reasons
@@ -125,7 +121,6 @@ export const BLOCKED_REASONS = [
   'awaiting_approval',
   'guard_exhausted',
   'aborted_by_user',
-  'runner_unavailable',
   SYSTEM_PAUSED_BLOCKED_REASON,
   'error',
 ] as const;

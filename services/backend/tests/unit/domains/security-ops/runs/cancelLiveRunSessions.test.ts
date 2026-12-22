@@ -39,6 +39,9 @@ describe('abortLiveRunSessions', () => {
         stopSandbox: vi.fn(async () => {
           order.push('stopSandbox');
         }),
+        removeRunSandboxes: vi.fn(async () => {
+          order.push('removeRunSandboxes');
+        }),
       },
     };
     const sessionRepository = {
@@ -65,7 +68,8 @@ describe('abortLiveRunSessions', () => {
       reason: 'run_cancelled_by_operator',
       force: true,
     });
-    expect(order).toEqual(['abort', 'set', 'stopSandbox', 'settled', 'cleanup']);
+    expect(services.agentEngine.removeRunSandboxes).toHaveBeenCalledWith('run-1');
+    expect(order).toEqual(['abort', 'set', 'stopSandbox', 'removeRunSandboxes', 'settled', 'cleanup']);
   });
 
   it('treats a replayed cancellation for an idle session as an idempotent stop', async () => {
@@ -83,7 +87,7 @@ describe('abortLiveRunSessions', () => {
         waitForCurrentTurnToSettleAsync: vi.fn(async () => true),
         cleanupRunWorkspaceAsync: vi.fn(async () => undefined),
       },
-      agentEngine: { stopSandbox: vi.fn(async () => undefined) },
+      agentEngine: { stopSandbox: vi.fn(async () => undefined), removeRunSandboxes: vi.fn(async () => undefined) },
     };
 
     await abortLiveRunSessions({
@@ -122,7 +126,7 @@ describe('abortLiveRunSessions', () => {
         waitForCurrentTurnToSettleAsync: vi.fn(async () => true),
         cleanupRunWorkspaceAsync: vi.fn(async () => undefined),
       },
-      agentEngine: { stopSandbox: vi.fn(async () => undefined) },
+      agentEngine: { stopSandbox: vi.fn(async () => undefined), removeRunSandboxes: vi.fn(async () => undefined) },
     };
 
     await abortLiveRunSessions({
@@ -152,7 +156,7 @@ describe('abortLiveRunSessions', () => {
         waitForCurrentTurnToSettleAsync: vi.fn(async () => false),
         cleanupRunWorkspaceAsync: vi.fn(async () => undefined),
       },
-      agentEngine: { stopSandbox: vi.fn(async () => undefined) },
+      agentEngine: { stopSandbox: vi.fn(async () => undefined), removeRunSandboxes: vi.fn(async () => undefined) },
     };
     const sessionRepository = {
       listIdsByRunId: vi.fn(async () => ['session-1']),

@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import { ManagedShellJobService } from '@/domains/agent-brain/adapters/sandbox/ManagedShellJobService';
 
@@ -26,6 +29,7 @@ const makeHarness = (initialFiles: Record<string, string> = {}) => {
   };
   const docker = {
     execDetached: vi.fn().mockResolvedValue(undefined),
+    endCommands: vi.fn().mockResolvedValue(undefined),
     exec: vi.fn(async (_containerId: string, options: { cmd: string }) => {
       if (options.cmd.startsWith('test -f ')) {
         return { stdout: '', stderr: '', exitCode: 1, timedOut: false, aborted: false };
@@ -66,6 +70,8 @@ describe('ManagedShellJobService', () => {
     expect(lifecycle.ensureContainer).toHaveBeenCalledWith(session);
     expect(docker.execDetached).toHaveBeenCalledWith('cid-1', expect.objectContaining({
       cmd: expect.stringContaining('/workspace/.artifacts/shell-jobs/'),
+      sessionId: 'session-1',
+      commandId: result.jobId,
     }));
     expect(result.status).toBe('running');
     expect(result.commandFinished).toBe(false);
@@ -194,12 +200,43 @@ describe('ManagedShellJobService', () => {
     const result = await service.cancel(session, jobId, 'test_cancel');
     const writtenStatus = JSON.parse(files.get(`${base}/status.json`)!.toString('utf8'));
 
-    expect(docker.exec).toHaveBeenCalledWith('cid-1', expect.objectContaining({
-      cmd: expect.stringContaining('kill -TERM'),
-      timeoutMs: 5000,
-    }));
+    expect(docker.endCommands).toHaveBeenCalledWith('cid-1', `session-1/${jobId}`);
     expect(writtenStatus).toMatchObject({ status: 'cancelled', cancelled: true, cancellationReason: 'test_cancel' });
     expect(result.status).toBe('cancelled');
     expect(result.success).toBe(false);
+  });
+
+  const jobFiles = (jobId: string, status: Record<string, unknown>) => ({
+    [`.artifacts/shell-jobs/${jobId}/status.json`]: JSON.stringify({ jobId, sessionId: 'session-1', ...status }),
+  });
+
+  it('keeps the result of a job that was done before it was cancelled', async () => {
+    const { service, session, traceRecorder } = makeHarness(jobFiles('done', { status: 'completed', exitCode: 0 }));
+
+    await expect(service.cancel(session, 'done')).resolves.toMatchObject({ status: 'completed', exitCode: 0 });
+    expect(traceRecorder.write).not.toHaveBeenCalled();
+  });
+
+  it('ends everything of a session and marks its unfinished jobs, not those of another session', async () => {
+    const workspaceDir = await mkdtemp(path.join(tmpdir(), 'shell-jobs-'));
+    try {
+      const { service, session, docker, files } = makeHarness({
+        ...jobFiles('mine', { status: 'running', exitCode: null }),
+        ...jobFiles('done', { status: 'completed', exitCode: 0 }),
+        ...jobFiles('theirs', { status: 'running', sessionId: 'session-2', exitCode: null }),
+      });
+      for (const jobId of ['mine', 'done', 'theirs']) {
+        await mkdir(path.join(workspaceDir, '.artifacts/shell-jobs', jobId), { recursive: true });
+      }
+      const status = (jobId: string) =>
+        JSON.parse(files.get(`.artifacts/shell-jobs/${jobId}/status.json`)!.toString('utf8')).status;
+
+      await service.stopAll({ ...(session as object), workspaceDir } as never, 'paused');
+
+      expect(docker.endCommands.mock.calls).toEqual([['cid-1', 'session-1/']]);
+      expect([status('mine'), status('done'), status('theirs')]).toEqual(['cancelled', 'completed', 'running']);
+    } finally {
+      await rm(workspaceDir, { recursive: true, force: true });
+    }
   });
 });

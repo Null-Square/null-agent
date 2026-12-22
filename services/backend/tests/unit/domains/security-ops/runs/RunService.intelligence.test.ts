@@ -10,8 +10,6 @@ const ORG_CONTEXT: OrgContext = {
 
 const SCOPE_CONTEXT: ScopeContext = {
   name: 'Production',
-  executionNetwork: 'external',
-  attachedRunner: null,
   targets: [{ type: 'domain', value: 'example.com', verified: true, verificationMethod: 'dns_txt' }],
   exclusions: [],
   mission: null,

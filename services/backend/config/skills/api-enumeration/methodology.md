@@ -141,7 +141,7 @@ Suppress wildcard routes, universal SPA shells, gateway-generated `401`/`403`/`4
 
 ## Missing Prerequisites and Blocked Behavior
 
-Classify prerequisites as available, provisionable, blocked, or prohibited. Provision public evaluator identities or objects when permitted. Record exact missing roles, client builds, specs, protocol tooling, or private-runner access; never convert absence into a negative security result.
+Classify prerequisites as available, provisionable, blocked, or prohibited. Provision public evaluator identities or objects when permitted. Record exact missing roles, client builds, specs, protocol tooling, or access to a private network; never convert absence into a negative security result.
 
 ## Tool Selection and Fallback
 

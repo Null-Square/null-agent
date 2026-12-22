@@ -487,16 +487,9 @@ describe('evaluateRunPrerequisites', () => {
     );
   });
 
-  it('tests a private range from a private runner only, unless nothing touches the network', () => {
-    const targets = [privateRange];
-    expect(evaluate({ targets, executionTarget: 'cloud' }).blockMessage).toMatch(/192\.168\.1\.0\/24.*private runner/);
-    expect(evaluate({ targets, executionTarget: 'scope_runner' }).blockMessage).toBeUndefined();
-    expect(evaluate({
-      targets,
-      executionTarget: 'cloud',
-      goal: 'Generate report',
-      networkActivityRequired: false,
-    }).blockMessage).toBeUndefined();
+  it('starts on a private range that the person named', () => {
+    expect(evaluate({ targets: [privateRange], namedNetworks: ['192.168.0.0/16'] })).toEqual({ warnings: [] });
+    expect(evaluate({ targets: [privateRange], namedNetworks: ['10.0.0.0/8'] }).blockMessage).toMatch(/NULL_AI_PRIVATE_NETWORKS/);
   });
 
   it('warns when a vulnerability scan has nothing discovered to work on', () => {
@@ -506,19 +499,9 @@ describe('evaluateRunPrerequisites', () => {
   });
 });
 
-describe('buildScopeRunContext private-runner preflight', () => {
+describe('buildScopeRunContext', () => {
   const baseScope = {
     name: 'Internal',
-    executionNetwork: 'internal',
-    attachedRunner: {
-      id: 'runner-1',
-      name: 'Home Runner',
-      status: 'online',
-      type: 'private',
-      metadata: {
-        runnerNetworkAddresses: 'eth0:172.17.0.2/16,wlan0:192.168.1.20/24',
-      },
-    },
     mission: null,
     stealthPosture: 'coordinated',
     impactTolerance: 'non_destructive',
@@ -535,26 +518,29 @@ describe('buildScopeRunContext private-runner preflight', () => {
     accessMaterials: [],
   };
 
-  it('warns private-runner sessions when no private CIDR is authorized', () => {
+  it('says that private addresses are out of reach when none was named', () => {
     const context = buildScopeRunContext({
       ...baseScope,
       targets: [{ type: 'domain', value: 'example.com', verified: true }],
-    } as never, 'scope_runner');
+    } as never);
 
-    expect(context).toContain('PRIVATE RUNNER NETWORK PREFLIGHT');
-    expect(context).toContain('No verified private CIDR targets are authorized');
-    expect(context).toContain('eth0:172.17.0.2/16');
+    expect(context).toContain('=== EXECUTION ENVIRONMENT ===');
+    expect(context).toContain('run in a sandbox on the computer that runs Null AI');
+    expect(context).toContain('Private and internal addresses are out of reach');
   });
 
-  it('shows authorized private CIDRs and runner interfaces', () => {
+  it('names the private networks that are open to the sandbox', () => {
     const context = buildScopeRunContext({
       ...baseScope,
-      targets: [{ type: 'cidr', value: '192.168.1.0/24', verified: true }],
-    } as never, 'scope_runner');
+      targets: [
+        { type: 'cidr', value: '192.168.1.0/24', verified: true },
+        { type: 'cidr', value: '10.9.0.0/24', verified: false },
+      ],
+    } as never);
 
-    expect(context).toContain('Authorized private CIDR targets');
-    expect(context).toContain('192.168.1.0/24');
-    expect(context).toContain('wlan0:192.168.1.20/24');
+    const environment = context.slice(context.indexOf('=== EXECUTION ENVIRONMENT ==='));
+    expect(environment).toContain('192.168.1.0/24');
+    expect(context).not.toContain('10.9.0.0/24');
   });
 
   it('separates verified authority from unverified observations', () => {
@@ -572,7 +558,7 @@ describe('buildScopeRunContext private-runner preflight', () => {
     expect(context).not.toContain('observed.example.net');
   });
 
-  it('keeps reporting context free of runner, repository, and credential delivery', () => {
+  it('keeps reporting context free of environment, repository, and credential delivery', () => {
     const context = buildScopeRunContext({
       ...baseScope,
       targets: [{ type: 'domain', value: 'app.example.com', verified: true }],
@@ -581,11 +567,10 @@ describe('buildScopeRunContext private-runner preflight', () => {
       connectedRepositories: [{ id: 'repo-1', provider: 'github', fullName: 'org/private-app' }],
       accessMaterialCount: 1,
       accessMaterials: [{ id: 'access-1', label: 'Test account', kind: 'credentials' }],
-    } as never, 'scope_runner', 'reporting');
+    } as never, 'reporting');
 
     expect(context).toContain('=== AUTHORIZED TARGETS ===');
     expect(context).not.toContain('EXECUTION ENVIRONMENT');
-    expect(context).not.toContain('PRIVATE RUNNER NETWORK PREFLIGHT');
     expect(context).not.toContain('CONNECTED REPOSITORIES');
     expect(context).not.toContain('SCOPE ACCESS MATERIAL');
   });

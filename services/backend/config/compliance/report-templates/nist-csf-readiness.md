@@ -27,7 +27,7 @@ substitute for an organization-owned CSF Profile.
      single score.
    - Count every backend status from compliance-context: passing, partial,
      failing, missing, stale, not_applicable, and not_supported.
-   - State that the matrix is a NullSquare readiness view over the CSF
+   - State that the matrix is a Null AI readiness view over the CSF
    Functions, not a certification.
    - Include the backend-provided Function readiness rollup for Govern,
      Identify, Protect, Detect, Respond, and Recover. Do not recalculate it.

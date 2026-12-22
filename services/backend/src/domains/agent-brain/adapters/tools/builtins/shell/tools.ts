@@ -3,7 +3,7 @@ import type { ManagedShellJobResult, SandboxExecutionResult } from '@/domains/ag
 import { type ToolImpl } from '@/domains/agent-brain/application/tools/runtime/Tool';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import { runWithGuards } from '@/domains/agent-brain/application/tools/runtime/ToolRunner';
-import { findCloudBlockedNetworkTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutOfReach, findOutOfReachTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 
@@ -20,7 +20,6 @@ import {
   hasManagedShellJobs,
   isManagedShellJobResponseOk,
   isManagedShellUnsupported,
-  isSecurityOpsCloudSession,
   isTerminalManagedShellStatus,
   MAX_MANAGED_CHECK_WAIT_MS,
   normalizeWaitForShellJobMs,
@@ -96,19 +95,9 @@ export const ShellRun: ToolImpl = {
           };
         }
 
-        if (isSecurityOpsCloudSession(session)) {
-          const blockedTargets = findCloudBlockedNetworkTargetsInCommand(rawCommand);
-          if (blockedTargets.length > 0) {
-            return {
-              ok: false,
-              data: {
-                success: false,
-                error:
-                  `Cloud execution cannot target private or reserved network addresses (${blockedTargets.join(', ')}). ` +
-                  'Select an attached private runner for internal CIDR assessment.',
-              },
-            };
-          }
+        const outOfReach = findOutOfReachTargetsInCommand(rawCommand);
+        if (outOfReach.length > 0) {
+          return { ok: false, data: { success: false, error: describeOutOfReach(outOfReach) } };
         }
 
         const scannerOutputContractFailure = validateScannerOutputContract(rawCommand);

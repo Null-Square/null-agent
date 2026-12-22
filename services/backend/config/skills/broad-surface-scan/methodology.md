@@ -131,7 +131,7 @@ Use random-label controls, body fingerprints, exact namespace decisions, fresh-s
 
 ## Missing Prerequisites and Blocked Behavior
 
-Record the exact missing surface and prerequisite: DNS egress, current authorization, browser capability, public signup, evaluator account, protocol tooling, or private-runner access. A provisionable synthetic prerequisite is work to perform, not a permanent blocker. An actually blocked or prohibited prerequisite does not become a negative test result.
+Record the exact missing surface and prerequisite: DNS egress, current authorization, browser capability, public signup, evaluator account, protocol tooling, or access to a private network. A provisionable synthetic prerequisite is work to perform, not a permanent blocker. An actually blocked or prohibited prerequisite does not become a negative test result.
 
 ## Tool Selection and Fallback
 

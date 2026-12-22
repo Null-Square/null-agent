@@ -123,7 +123,7 @@ describe('WorkerDelegationService', () => {
     };
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -293,7 +293,7 @@ describe('WorkerDelegationService', () => {
       traceRecorder as any,
     );
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -359,7 +359,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -471,7 +471,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -594,7 +594,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -653,7 +653,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage: vi.fn().mockResolvedValue(undefined) } as any,
     });
 
@@ -730,7 +730,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -796,7 +796,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -891,7 +891,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -968,7 +968,7 @@ describe('WorkerDelegationService', () => {
     };
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1038,7 +1038,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1117,7 +1117,7 @@ describe('WorkerDelegationService', () => {
       .mockResolvedValue(true);
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1213,7 +1213,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1282,7 +1282,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1382,7 +1382,7 @@ describe('WorkerDelegationService', () => {
     };
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1479,7 +1479,7 @@ describe('WorkerDelegationService', () => {
     };
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1535,7 +1535,7 @@ describe('WorkerDelegationService', () => {
       .mockResolvedValue(true);
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1844,7 +1844,7 @@ describe('WorkerDelegationService', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1876,7 +1876,7 @@ describe('WorkerDelegationService', () => {
     const traceRecorder = { write: vi.fn().mockResolvedValue(undefined) };
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -1946,7 +1946,7 @@ describe('WorkerDelegationService', () => {
     });
     const service = new WorkerDelegationService(store, new ToolPolicyChecker(), traceRecorder as any);
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 
@@ -2003,7 +2003,7 @@ describe('WorkerDelegationService', () => {
     });
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined) } as any,
+      agentEngine: { initializeSession: vi.fn().mockResolvedValue(undefined), destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 

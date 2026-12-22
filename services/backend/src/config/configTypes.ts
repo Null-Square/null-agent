@@ -6,7 +6,6 @@ export type SandboxConfigLayer = {
   image?: string;
   network?: string;
   devUnsafe?: boolean;
-  // REMOVED Dec 2025: stageProfile, prodProfile - use single defaultProfile
   user?: string;
   /** Health check interval in ms (default: 30000 = 30 seconds) */
   healthCheckIntervalMs?: number;
@@ -56,7 +55,6 @@ export type TraceConfigLayer = {
   artifactMaxChars: number;
   s3FlushIntervalMs: number;
   s3FlushMaxEvents: number;
-  // REMOVED Dec 2025: keepLocalCopy, localMirrorPath - unused
 };
 
 export type WorkspaceConfigLayer = {
@@ -89,12 +87,7 @@ export type HttpConfigLayer = {
   uploadsMaxBytes: number;
 };
 
-/**
- * Session retention config (Gemini-style simple retention)
- * 
- * SIMPLIFIED Dec 2025: Replaced complex archive/purge lifecycle with simple TTL.
- * Old fields (autoArchiveDays, purgeAfterArchiveDays, jobCron) removed.
- */
+/** How long sessions are kept. */
 export type SessionLifecycleConfigLayer = {
   /** Maximum age in days before deletion (default: 30, 0 = never delete) */
   maxAgeDays: number;

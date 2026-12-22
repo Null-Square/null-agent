@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { organizations, runners, runs, scopes, users } from '@/db/schema';
+import { organizations, runs, scopes, users } from '@/db/schema';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { RunService } from '@/domains/security-ops/runs/RunService';
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
@@ -57,29 +57,25 @@ maybeDescribe('the list of assessments (integration)', () => {
         { organizationId, userId, name: 'Blog' },
       ])
       .returning({ id: scopes.id });
-    const [runner] = await db
-      .insert(runners)
-      .values({ organizationId, name: 'Office network', type: 'private' })
-      .returning({ id: runners.id });
 
     await insertRun('Oldest', 40);
     await insertRun('Needs an answer', 30, { status: 'awaiting_approval' });
     await insertRun('On the blog', 20, { scopeId: blogId, trigger: 'scheduled' });
-    await insertRun('Inside', 10, { status: 'running', executionTarget: 'scope_runner', runnerId: runner.id });
+    await insertRun('Inside', 10, { status: 'running' });
   });
 
   afterAll(async () => {
     await harness?.dispose();
   });
 
-  it('lists the newest first, with the names of scope and runner', async () => {
+  it('lists the newest first, with the names of their scopes', async () => {
     const list = await service.list(organizationId, { limit: 50 });
 
-    expect(list.map((run) => [run.title, run.scopeName, run.runnerName])).toEqual([
-      ['Inside', 'Shop', 'Office network'],
-      ['On the blog', 'Blog', null],
-      ['Needs an answer', 'Shop', null],
-      ['Oldest', 'Shop', null],
+    expect(list.map((run) => [run.title, run.scopeName])).toEqual([
+      ['Inside', 'Shop'],
+      ['On the blog', 'Blog'],
+      ['Needs an answer', 'Shop'],
+      ['Oldest', 'Shop'],
     ]);
   });
 

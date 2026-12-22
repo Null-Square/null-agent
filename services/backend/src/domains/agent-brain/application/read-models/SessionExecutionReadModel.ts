@@ -68,13 +68,6 @@ export const projectSessionExecutionReadModel = (
     };
   }
 
-  if (blockedReason === 'runner_unavailable') {
-    return {
-      desiredExecution: fold.desiredExecution,
-      condition: 'waiting_runner',
-    };
-  }
-
   if (
     !ignoredCompatibilityReason(blockedReason)
     && blockedReason !== null

@@ -69,6 +69,7 @@ maybeDescribe('verifying targets (integration)', () => {
   beforeEach(async () => {
     lookForProof.mockReset();
     publish();
+    vi.stubEnv('NULL_AI_PRIVATE_NETWORKS', '10.0.0.0/8');
     // Each test looks at every scope in the database; leave only its own.
     await db.delete(scopeTargets);
     const slug = `verify-${randomUUID()}`;
@@ -103,7 +104,7 @@ maybeDescribe('verifying targets (integration)', () => {
       expect(byFile).toMatchObject({ verified: false, verificationMethod: 'http_well_known' });
     });
 
-    it('takes a private range as it is, and one public address with a file to publish', async () => {
+    it('takes a private range that the person named, and one public address with a file to publish', async () => {
       expect(await service.addTarget(scopeId, { type: 'cidr', value: '10.0.0.0/16' })).toMatchObject({
         verified: true,
         verificationMethod: 'none',
@@ -122,6 +123,7 @@ maybeDescribe('verifying targets (integration)', () => {
       ['0.0.0.0/0', /reserved for special use/],
       ['127.0.0.1', /reserved for special use/],
       ['169.254.169.254', /reserved for special use/],
+      ['192.168.1.0/24', /private network.*Name it in NULL_AI_PRIVATE_NETWORKS/],
     ])('refuses %s, which nobody could ever verify', async (value, reason) => {
       await expect(service.addTarget(scopeId, { type: 'cidr', value })).rejects.toThrow(reason);
       expect(await readTarget(value)).toBeUndefined();
@@ -300,15 +302,17 @@ maybeDescribe('verifying targets (integration)', () => {
       for (const value of ['api.example.com', 'shop.example.com']) {
         await provenTarget(value, { verifiedAt: start, verificationToken: parent.verificationToken, proofDomain: 'example.com' });
       }
-      await insertTarget({ type: 'cidr', value: '10.0.0.0/16', verified: true, verificationMethod: 'none', verificationToken: null });
-      publish('dns_txt example.com');
+      await provenTarget('10.0.0.0/16', { type: 'cidr', verifiedAt: start, verificationMethod: 'none', verificationToken: null });
+      publish('dns_txt example.com', 'none 10.0.0.0/16');
 
       expect(await recheckAt(new Date(start.getTime() + 23 * HOUR))).toEqual({ checked: 0, missing: 0, lapsed: 0 });
       const later = new Date(start.getTime() + 25 * HOUR);
-      expect(await recheckAt(later)).toEqual({ checked: 1, missing: 0, lapsed: 0 });
-      expect(lookForProof).toHaveBeenCalledExactlyOnceWith(
+      expect(await recheckAt(later)).toEqual({ checked: 2, missing: 0, lapsed: 0 });
+      expect(lookForProof).toHaveBeenCalledTimes(2);
+      expect(lookForProof).toHaveBeenCalledWith(
         expect.objectContaining({ method: 'dns_txt', host: 'example.com', token: parent.verificationToken }),
       );
+      expect(lookForProof).toHaveBeenCalledWith(expect.objectContaining({ method: 'none', host: '10.0.0.0/16' }));
       expect((await readTarget('shop.example.com')).proofCheckedAt).toEqual(later);
       expect(told).toEqual([]);
     });

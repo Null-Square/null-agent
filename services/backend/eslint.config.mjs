@@ -80,7 +80,7 @@ export default tseslint.config(
       // Folders of the app itself, which no sandbox can reach.
       "src/domains/agent-brain/infrastructure/{manifests,telemetry,usage}/**",
       "src/domains/agent-brain/adapters/PolicyConfigRepositoryAdapter.ts",
-      "src/domains/security-ops/{code-sources,runners,setup,skills}/**",
+      "src/domains/security-ops/{code-sources,setup,skills}/**",
       "src/domains/security-ops/runs/scheduling/AutomaticHostCapacity.ts",
       "src/interfaces/http/controllers/compliance.router.ts",
     ],
@@ -327,9 +327,6 @@ export default tseslint.config(
       "src/interfaces/http/controllers/integrations.router.ts",
       "src/interfaces/http/controllers/organization.router.ts",
       "src/interfaces/http/controllers/public.ts",
-      "src/interfaces/http/controllers/runner-agent.router.ts",
-      "src/interfaces/http/controllers/runner-agent.websocket.ts",
-      "src/interfaces/http/controllers/runners.router.ts",
       "src/interfaces/http/controllers/runs.router.ts",
       "src/interfaces/http/controllers/scopes.router.ts",
     ],

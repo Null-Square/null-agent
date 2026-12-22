@@ -49,6 +49,18 @@ const getMessage = (error: unknown): string => {
   return String(error ?? 'Unknown error');
 };
 
+/** How providers say that the account has no credit. Some send it as 429, which would read as "wait a moment". */
+const OUT_OF_CREDIT = [
+  'insufficient_quota',
+  'exceeded your current quota',
+  'credit balance is too low',
+  'insufficient balance',
+  'insufficient credit',
+];
+
+/** These may pass by themselves: a timeout, a conflict, a request sent too early. */
+const PASSING_REFUSALS = [408, 409, 425];
+
 const collectErrorSignals = (error: unknown, depth = 0): string => {
   if (depth > 4 || !error) {
     return '';
@@ -254,6 +266,11 @@ export abstract class BaseChatProvider implements ChatProvider {
       return new AppError(ERROR_CODES.LLM_TIMEOUT, message, { retryAfterMs, context: baseContext, cause });
     }
 
+    const errorCode = isRecord(error) && typeof error['code'] === 'string' ? error['code'].toLowerCase() : '';
+    if (status === 402 || OUT_OF_CREDIT.some((sign) => errorCode === sign || lowerMessage.includes(sign))) {
+      return new AppError(ERROR_CODES.LLM_OUT_OF_CREDIT, message, { context: baseContext, cause });
+    }
+
     if (status === 429 || lowerMessage.includes('rate limit') || lowerMessage.includes('too many requests')) {
       return ErrorFactory.llm.rateLimitExceeded({ retryAfterMs, context: baseContext, cause });
     }
@@ -269,8 +286,9 @@ export abstract class BaseChatProvider implements ChatProvider {
     }
 
     if (
-      lowerMessage.includes('context') &&
-      (lowerMessage.includes('length') || lowerMessage.includes('exceed') || lowerMessage.includes('too long'))
+      lowerMessage.includes('prompt is too long') ||
+      (lowerMessage.includes('context') &&
+        (lowerMessage.includes('length') || lowerMessage.includes('exceed') || lowerMessage.includes('too long')))
     ) {
       return new AppError(ERROR_CODES.LLM_CONTEXT_LENGTH_EXCEEDED, message, { context: baseContext, cause });
     }
@@ -322,6 +340,10 @@ export abstract class BaseChatProvider implements ChatProvider {
       errorSignals.includes('ssl')
     ) {
       return new AppError(ERROR_CODES.NETWORK_CONNECTION_FAILED, message, { retryAfterMs, context: baseContext, cause });
+    }
+
+    if (typeof status === 'number' && status >= 400 && status < 500 && !PASSING_REFUSALS.includes(status)) {
+      return new AppError(ERROR_CODES.LLM_REQUEST_REFUSED, message, { context: baseContext, cause });
     }
 
     return new AppError(ERROR_CODES.INTERNAL_UNEXPECTED, message, { context: baseContext, cause });

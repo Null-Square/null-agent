@@ -105,6 +105,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
     events: services.ports.events,
     traceRecorder: services.traceRecorder,
     log,
+    stopCommands: (session, reason) => services.agentEngine.stopSandbox(session, reason),
   });
   // Create shared controller context
   const controllerContext: SessionControllerContext = {
@@ -200,13 +201,6 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
   router.get(
     '/sessions',
     asyncHandler(async (req, res) => crudController.listSessions(req, res)),
-  );
-
-  // GET /sessions/:sessionId/topology - Get lightweight session coordination topology
-  router.get(
-    '/sessions/:sessionId/topology',
-    validate({ params: sessionIdParamSchema }),
-    asyncHandler(async (req, res) => crudController.getSessionTopology(req, res)),
   );
 
   // GET /sessions/:sessionId - Get session details
@@ -521,6 +515,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
       // Abort coordination is independent of the presentation state machine.
       // A lease-owned approval tool may be active while that projection is idle.
       await services.sessionStore.abortCurrentTurnAsync(sessionId, reason);
+      await services.agentEngine.stopSandbox(session, reason);
       session.blockedReason = 'user_paused';
       session.blockedMeta = {
         stoppedAt,

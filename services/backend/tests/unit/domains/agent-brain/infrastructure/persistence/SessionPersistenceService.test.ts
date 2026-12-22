@@ -372,7 +372,7 @@ describe('SessionPersistenceService', () => {
       metadata: {},
       plan: [],
       summary: null,
-      blockedReason: 'runner_unavailable',
+      blockedReason: 'system_paused',
       createdAt: new Date(now - 1000),
       updatedAt: new Date(now - 1000),
       lastActiveAt: new Date(now - 1000),
@@ -387,7 +387,7 @@ describe('SessionPersistenceService', () => {
 
     const session = await service.hydrateSession('s-blocked');
 
-    expect(session?.blockedReason).toBe('runner_unavailable');
+    expect(session?.blockedReason).toBe('system_paused');
   });
 });
 

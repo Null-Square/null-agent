@@ -10,7 +10,6 @@ import type {
   ManagedShellJobCheckOptions,
   ManagedShellJobResult,
   ManagedShellJobStartOptions,
-  RuntimeBundleOwnership,
   SandboxDestroyOptions,
   SandboxConfig,
   NamespaceAttachment,
@@ -313,17 +312,13 @@ export class SandboxManager {
     };
   }
 
-  async stop(session: SessionState | string, reason?: string): Promise<void> {
-    const sessionId = typeof session === 'string' ? session : session.id;
-    const active = this.activeExecutions.get(sessionId);
-    if (!active) {
-      return;
-    }
-
+  /** Ends every command of the session, those it waits for and those it left running. The sandbox stays. */
+  async stop(session: SessionState, reason = 'Aborted by operator'): Promise<void> {
     try {
-      active.stop(reason ?? 'Aborted by operator');
+      this.activeExecutions.get(session.id)?.stop(reason);
+      await this.managedShellJobs.stopAll(session, reason);
     } catch (error) {
-      this.log.warn({ err: error, sessionId }, 'Failed to stop active execution');
+      this.log.warn({ err: error, sessionId: session.id }, 'Failed to stop the commands of a session');
     }
   }
 
@@ -403,13 +398,6 @@ export class SandboxManager {
       this.log.error({ err: error, sessionId: session.id }, 'Error destroying sandbox');
       throw error;
     }
-  }
-
-  async destroyOwnedBundleAndVerify(ownership: RuntimeBundleOwnership): Promise<void> {
-    if (this.sandboxMode !== 'docker') {
-      throw new Error('sandbox_docker_required');
-    }
-    await this.containerManager.destroyOwnedBundleAndVerify(ownership);
   }
 
   async init(_config: SandboxConfig): Promise<void> {
@@ -524,20 +512,8 @@ export class SandboxManager {
     return this.lifecycle.list();
   }
 
-  async restartSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.restart(containerId);
-  }
-
-  async pauseSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.pause(containerId);
-  }
-
-  async unpauseSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.unpause(containerId);
-  }
-
-  async stopSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.stop(containerId);
+  async removeRunSandboxes(runId: string): Promise<void> {
+    await this.lifecycle.removeRun(runId);
   }
 
   private normalizeWorkspaceTargetPath(targetPath: string): string | null {

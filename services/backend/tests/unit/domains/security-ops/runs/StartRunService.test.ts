@@ -12,7 +12,6 @@ import {
 import { buildRunContext } from '@/domains/security-ops/runs/RunService';
 import { buildCodeReviewManifestHash } from '@/domains/security-ops/runs/codeReviewRunContext';
 import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
-import type { CloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 
 const makeRunDetail = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -27,7 +26,6 @@ const makeRunDetail = (overrides: Record<string, unknown> = {}) =>
     plannerSessionId: 'planner-session',
     assignedSkillSlugs: null,
     plan: '# Attack Surface Discovery\n\n1. Check auth',
-    runnerId: null,
     modelId: 'gpt-5',
     ...overrides,
   }) as any;
@@ -84,25 +82,18 @@ const buildService = (
     createSession?: any;
     sandboxWriteFile?: any;
     sessionRepository?: any;
+    sandboxRequireReady?: any;
     runServiceOverrides?: Record<string, unknown>;
-    runnerServiceOverrides?: Record<string, unknown>;
     sessionStoreUpdateAsync?: any;
     sessionStoreUpdatePlanAsync?: any;
     sessionStoreRecordInternalContinuationInputAsync?: any;
     sessionStoreRecordInputAndStartRequestedAsync?: any;
     sessionStoreGetJournalProjection?: any;
     workspaceProjectionService?: any;
-    cloudScheduling?: {
-      config: CloudRunSchedulingConfig;
-      queue?: any;
-      leases?: any;
-    };
   } = {},
 ) => {
   const scopeContext: ScopeContext = {
     name: 'Internal Scope',
-    executionNetwork: 'external',
-    attachedRunner: { id: 'runner-1', name: 'Private Runner', status: 'online', type: 'private' },
     targets: [{ type: 'cidr', value: '10.0.0.0/24', verified: true, verificationMethod: 'none' }],
     mission: null,
     impactTolerance: 'non_destructive',
@@ -120,7 +111,7 @@ const buildService = (
   const createSession = options.createSession ?? vi.fn().mockResolvedValue({
     session: {
       id: 'executor-session',
-      workspaceDir: 'C:/tmp/null-workspace',
+      workspaceDir: join(tmpdir(), 'null-workspace-that-is-not-there'),
     },
     model: {
       id: 'resolved-model-id',
@@ -142,12 +133,10 @@ const buildService = (
     async (
       _orgId: string,
       providedScopeContext: ScopeContext,
-      executionTarget: 'cloud' | 'scope_runner' = 'cloud',
       recipient: 'planner' | 'executor' | 'reporting' = 'planner',
     ) => buildRunContext(
       { name: 'Acme', context: 'Handles customer data' },
       providedScopeContext,
-      executionTarget,
       recipient,
     ),
   );
@@ -160,14 +149,6 @@ const buildService = (
       plannerSessionId: 'executor-session',
       status: 'running',
     },
-  });
-  const attachSessionToAdmittedRun = vi.fn().mockResolvedValue({
-    ...makeRunDetail(runOverrides),
-    id: 'run-1',
-    sessionId: 'executor-session',
-    plannerSessionId: 'executor-session',
-    status: 'queued',
-    admittedAt: new Date(),
   });
   const reconcileBySessionId = vi.fn().mockResolvedValue({
     ...makeRunDetail(runOverrides),
@@ -267,7 +248,6 @@ const buildService = (
       buildPriorRunContext,
       getStrategicNotesForMemorySeed,
       createRunRecord,
-      attachSessionToAdmittedRun,
       reconcileBySessionId,
       findNextReadyReportingPhase,
       findNextReadyValidationPhase,
@@ -294,24 +274,8 @@ const buildService = (
       ...(options.runServiceOverrides ?? {}),
     } as any,
     scopeService: {
-      getById: vi.fn().mockResolvedValue({ scope: { executionNetwork: 'external' } }),
+      getById: vi.fn().mockResolvedValue({ scope: {} }),
       getScopeContext: vi.fn().mockResolvedValue(scopeContext),
-    } as any,
-    runnerService: {
-      getAttachedRunner: vi.fn().mockResolvedValue(null),
-      resolveRunner: vi.fn().mockResolvedValue({
-        id: 'runner-1',
-        name: 'Private Runner',
-        type: 'private',
-        status: 'online',
-      }),
-      getRunner: vi.fn().mockResolvedValue({
-        id: 'runner-1',
-        name: 'Private Runner',
-        type: 'private',
-        status: 'online',
-      }),
-      ...(options.runnerServiceOverrides ?? {}),
     } as any,
     sessionService: {
       createSession,
@@ -343,6 +307,7 @@ const buildService = (
       sandbox: {
         writeFile: sandboxWriteFile,
         destroy: sandboxDestroy,
+        requireReady: options.sandboxRequireReady ?? vi.fn().mockResolvedValue(undefined),
       },
     } as any,
     sessionRepository: options.sessionRepository ?? {
@@ -352,7 +317,6 @@ const buildService = (
     },
     scopeAccessMaterialService: options.scopeAccessMaterialService,
     workspaceProjectionService: options.workspaceProjectionService,
-    cloudScheduling: options.cloudScheduling,
   });
 
   return {
@@ -369,7 +333,6 @@ const buildService = (
       enforceRunPrerequisites,
       buildExtraContextFromParts,
       createRunRecord,
-      attachSessionToAdmittedRun,
       processMessage,
       sandboxWriteFile,
       sandboxDestroy,
@@ -414,88 +377,19 @@ const buildService = (
   };
 };
 
-describe('StartRunService cloud admission boundary', () => {
-  it('persists launch intent without creating a session or sandbox before automatic admission', async () => {
-    const createSession = vi.fn();
-    const queuedRun = makeRunDetail({
-      status: 'queued',
-      sessionId: null,
-      plannerSessionId: null,
-      runnerId: null,
-      admissionEpoch: 1,
-      launchPayload: { version: 1, kind: 'planner', params: {} },
-    });
-    const createQueuedRun = vi.fn().mockResolvedValue({ created: true, run: queuedRun });
-    const config: CloudRunSchedulingConfig = {
-      queueCloudRuns: true,
-      runnerName: 'test-cloud',
-      claimTtlMs: 60_000,
-      heartbeatMaxAgeMs: 90_000,
-      planStarvationMs: 60_000,
-      backlogByClass: { free: 1, paid: 3, pro: 5, internal: 10 },
-      profiles: {
-        control: { version: 1, memoryMb: 0, containerSlots: 0, cpuMillis: null, pidLimit: null },
-        standard: { version: 1, memoryMb: 1_024, containerSlots: 1, cpuMillis: 1_000, pidLimit: 256 },
-        heavy: { version: 1, memoryMb: 2_048, containerSlots: 2, cpuMillis: 2_000, pidLimit: 512 },
-      },
-    };
-    const { service } = buildService({}, {
-      createSession,
-      cloudScheduling: { config },
-      runServiceOverrides: { createRunRecord: createQueuedRun },
-    });
-
-    const result = await service.startPlannerRun({
-      orgId: 'org-1',
-      userId: 'user-1',
-      scopeId: 'scope-1',
-      goal: 'Assess the target safely',
-      trigger: 'manual',
-      executionTarget: 'cloud',
-      toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
-      maxConcurrentRuns: 1,
-      schedulingClass: 'free',
-    });
-
-    expect(result.run.status).toBe('queued');
-    expect(result.sessionId).toBeNull();
-    expect(createSession).not.toHaveBeenCalled();
-    expect(createQueuedRun).toHaveBeenCalledWith(expect.objectContaining({
-      initialStatus: 'queued',
-      sessionId: null,
-      capacityProfile: 'heavy',
-      maxConcurrentRuns: 1,
-      maxQueuedBacklog: 1,
-      launchPayload: expect.objectContaining({ version: 1, kind: 'planner' }),
-    }));
-  });
-
+describe('StartRunService launch keys', () => {
   it('uses a scheduler key to create a new Run after a failed idempotent attempt', async () => {
-    const config: CloudRunSchedulingConfig = {
-      queueCloudRuns: true,
-      runnerName: 'test-cloud',
-      claimTtlMs: 60_000,
-      heartbeatMaxAgeMs: 90_000,
-      planStarvationMs: 60_000,
-      backlogByClass: { free: 1, paid: 3, pro: 5, internal: 10 },
-      profiles: {
-        control: { version: 1, memoryMb: 0, containerSlots: 0, cpuMillis: null, pidLimit: null },
-        standard: { version: 1, memoryMb: 1_024, containerSlots: 1, cpuMillis: 1_000, pidLimit: 256 },
-        heavy: { version: 1, memoryMb: 2_048, containerSlots: 2, cpuMillis: 2_000, pidLimit: 512 },
-      },
-    };
     const failedRun = makeRunDetail({ status: 'failed', idempotencyKey: 'watch-assessment:period-1' });
     const getByIdempotencyKey = vi.fn().mockResolvedValue(failedRun);
     const createRunRecord = vi.fn().mockResolvedValue({
       created: true,
       run: makeRunDetail({
         id: 'replacement-run',
-        status: 'queued',
+        status: 'running',
         idempotencyKey: 'watch-assessment:period-1',
       }),
     });
     const { service, mocks } = buildService({}, {
-      cloudScheduling: { config },
       runServiceOverrides: { getByIdempotencyKey, createRunRecord },
     });
 
@@ -505,12 +399,9 @@ describe('StartRunService cloud admission boundary', () => {
       scopeId: 'scope-1',
       goal: 'Run the bounded Website Watch assessment',
       trigger: 'watch_scheduled',
-      executionTarget: 'cloud',
       toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
       idempotencyKey: 'watch-assessment:period-1',
       replaceFailedIdempotentRun: true,
-      maxConcurrentRuns: 1,
-      schedulingClass: 'paid',
     });
 
     expect(result.run.id).toBe('replacement-run');
@@ -521,66 +412,6 @@ describe('StartRunService cloud admission boundary', () => {
       replaceFailedIdempotentRun: true,
     }));
   });
-
-  it('does not make an admitted Run reject the scope slot it already reserved', async () => {
-    vi.useFakeTimers();
-    const config: CloudRunSchedulingConfig = {
-      queueCloudRuns: true,
-      runnerName: 'test-cloud',
-      claimTtlMs: 60_000,
-      heartbeatMaxAgeMs: 90_000,
-      planStarvationMs: 60_000,
-      backlogByClass: { free: 1, paid: 3, pro: 5, internal: 10 },
-      profiles: {
-        control: { version: 1, memoryMb: 0, containerSlots: 0, cpuMillis: null, pidLimit: null },
-        standard: { version: 1, memoryMb: 1_024, containerSlots: 1, cpuMillis: 1_000, pidLimit: 256 },
-        heavy: { version: 1, memoryMb: 2_048, containerSlots: 2, cpuMillis: 2_000, pidLimit: 512 },
-      },
-    };
-    const markStarted = vi.fn().mockResolvedValue(makeRunDetail({
-      status: 'running',
-      sessionId: 'executor-session',
-      plannerSessionId: 'executor-session',
-      executionTarget: 'cloud',
-    }));
-    const activateLease = vi.fn().mockResolvedValue(undefined);
-    const { service, mocks } = buildService({ executionTarget: 'cloud' }, {
-      cloudScheduling: {
-        config,
-        queue: { markStarted },
-        leases: { activateLease },
-      },
-    });
-
-    const result = await service.startPlannerRun({
-      orgId: 'org-1',
-      userId: 'user-1',
-      scopeId: 'scope-1',
-      goal: 'Assess the target safely',
-      trigger: 'manual',
-      executionTarget: 'cloud',
-      toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
-      admission: {
-        runId: 'run-1',
-        admissionEpoch: 1,
-        claimOwner: 'worker-a',
-        leaseId: 'lease-1',
-        runner: { id: 'platform-runner', name: 'cloud', type: 'cloud', status: 'online' } as any,
-      },
-    });
-
-    expect(result.run.status).toBe('running');
-    expect(mocks.enforceScopeConcurrencyLimit).not.toHaveBeenCalled();
-    expect(mocks.attachSessionToAdmittedRun).toHaveBeenCalledOnce();
-    expect(activateLease).toHaveBeenCalledWith({ leaseId: 'lease-1', sessionId: 'executor-session' });
-    expect(markStarted).toHaveBeenCalledWith({
-      runId: 'run-1',
-      owner: 'worker-a',
-      sessionId: 'executor-session',
-    });
-    vi.clearAllTimers();
-  });
-
 });
 
 describe('StartRunService executor prior run context', () => {
@@ -793,6 +624,24 @@ describe('StartRunService executor prior run context', () => {
     expect(mocks.createRunRecord).not.toHaveBeenCalled();
   });
 
+  it('creates nothing when the sandbox is not ready', async () => {
+    const { service, mocks } = buildService({}, {
+      sandboxRequireReady: vi.fn().mockRejectedValue(new Error('no sandbox')),
+    });
+
+    await expect(service.startPlannerRun({
+      orgId: 'org-1',
+      userId: 'user-1',
+      scopeId: 'scope-1',
+      goal: 'Test the shop',
+      trigger: 'manual',
+      toolPolicy: { allow: [] },
+    })).rejects.toThrow('no sandbox');
+
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(mocks.createRunRecord).not.toHaveBeenCalled();
+  });
+
   it('terminalizes a created Code Review run when its immutable memory snapshot cannot persist', async () => {
     const manifestFiles = [{ path: 'src/auth.ts', blobSha: 'c'.repeat(40), size: 120 }];
     const codeReviewContext = {
@@ -912,7 +761,7 @@ describe('StartRunService executor prior run context', () => {
       'wait_for_worker',
     ]));
     expect(createSessionArgs?.extraContext).toContain('=== SCOPE CONTEXT ===');
-    expect(createSessionArgs?.extraContext).toContain('Selected Execution Target: cloud');
+    expect(createSessionArgs?.extraContext).toContain('run in a sandbox on the computer that runs Null AI');
     expect(createSessionArgs?.extraContext).toContain('=== PRIOR RUN CONTEXT ===');
     expect(createSessionArgs?.extraContext).toContain('=== ACTIVE RUN PHASE ===');
     expect(createSessionArgs?.planSeed).toEqual([
@@ -1132,10 +981,7 @@ describe('StartRunService executor prior run context', () => {
     expect(kickoffPrompt).toContain('list_relevant_skills({ missionId, phase');
     expect(kickoffPrompt).toContain('Treat prior blockers as targets');
     expect(kickoffPrompt).toContain('new_hypothesis');
-    expect(mocks.enforceRunPrerequisites).toHaveBeenCalledWith(expect.objectContaining({
-      executionTarget: 'cloud',
-      networkActivityRequired: true,
-    }));
+    expect(mocks.enforceRunPrerequisites).toHaveBeenCalledWith(expect.objectContaining({ networkActivityRequired: true }));
 
     vi.clearAllTimers();
   });
@@ -1462,12 +1308,9 @@ describe('StartRunService executor prior run context', () => {
     vi.clearAllTimers();
   });
 
-  it('grounds executor sessions with the selected private-runner environment', async () => {
+  it('tells the executor which private networks its sandbox reaches', async () => {
     vi.useFakeTimers();
-    const { service, mocks } = buildService({
-      executionTarget: 'scope_runner',
-      runnerId: 'runner-1',
-    });
+    const { service, mocks } = buildService();
 
     await service.approveRun({
       orgId: 'org-1',
@@ -1477,7 +1320,7 @@ describe('StartRunService executor prior run context', () => {
 
     const createSessionArgs = mocks.createSession.mock.calls[0]?.[0];
     expect(createSessionArgs?.extraContext).toContain('=== EXECUTION ENVIRONMENT ===');
-    expect(createSessionArgs?.extraContext).toContain('private runner');
+    expect(createSessionArgs?.extraContext).toContain('10.0.0.0/24');
     expect(createSessionArgs?.extraContext).toContain('Stay within the verified targets and Rules of Engagement');
 
     vi.clearAllTimers();
@@ -2904,12 +2747,7 @@ describe('StartRunService executor prior run context', () => {
             ? {
                 id: 'enumeration-session',
                 workspaceDir: sourceWorkspace,
-                flags: {
-                  securityops: {
-                    executionTarget: 'scope_runner',
-                    runnerId: 'runner-1',
-                  },
-                },
+                flags: {},
               }
             : null,
       );
@@ -3005,21 +2843,7 @@ describe('StartRunService executor prior run context', () => {
       await expect(readFile(join(sourceWorkspace, '.artifacts', 'scans', 'broad', 'httpx.jsonl'), 'utf8')).resolves.toContain('app.example.com');
       await expect(readFile(join(sourceWorkspace, '.artifacts', 'shell-jobs', 'job-1', 'stdout.log'), 'utf8')).resolves.toContain('old stdout');
       await expect(readFile(join(sourceWorkspace, '.artifacts', 'proxy', 'mitmproxy.log'), 'utf8')).resolves.toContain('proxy started');
-      expect(mocks.sandboxWriteFile).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'enumeration-session' }),
-        '.artifacts/scans/broad/httpx.jsonl',
-        expect.any(Buffer),
-      );
-      expect(mocks.sandboxWriteFile).not.toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'enumeration-session' }),
-        '.artifacts/shell-jobs/job-1/stdout.log',
-        expect.any(Buffer),
-      );
-      expect(mocks.sandboxWriteFile).not.toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'enumeration-session' }),
-        '.artifacts/proxy/mitmproxy.log',
-        expect.any(Buffer),
-      );
+      expect(mocks.sandboxWriteFile).not.toHaveBeenCalled();
       expect(createSessionArgs.flags.securityops).toEqual(
         expect.objectContaining({
           activePhaseId: 'phase-enumeration',

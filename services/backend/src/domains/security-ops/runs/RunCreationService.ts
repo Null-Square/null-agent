@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '@/db/client';
 import {
   assets,
@@ -7,8 +7,6 @@ import {
   type CodeReviewContext,
   type CodeReviewOperation,
   type RunRow,
-  type RunAdmissionPurpose,
-  type RunSchedulingClass,
   type RunWorkflowDiscipline,
   type RunTrigger,
 } from '@/db/schema';
@@ -17,11 +15,6 @@ import { AppError, ERROR_CODES } from '@/shared/errors';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
 import {
-  DEFAULT_EXECUTION_TARGET,
-  type ExecutionTarget,
-} from './executionTargets';
-import {
-  PLAN_CONCURRENT_RUN_STATUSES,
   RUN_ACTIVE_STATUSES,
   VULNERABILITY_GOAL_HINTS,
   evaluateRunPrerequisites,
@@ -99,21 +92,11 @@ export class RunCreationService {
     codeReviewContext?: CodeReviewContext | null;
     complianceFrameworkKey?: ComplianceFrameworkKey | null;
     trigger: RunTrigger;
-    executionTarget?: ExecutionTarget;
-    runnerId?: string | null;
-    initialStatus?: 'queued' | 'running';
     idempotencyKey?: string | null;
     replaceFailedIdempotentRun?: boolean;
-    maxConcurrentRuns?: number | null;
-    maxQueuedBacklog?: number | null;
-    admissionPurpose?: RunAdmissionPurpose | null;
-    schedulingClass?: RunSchedulingClass | null;
-    capacityProfile?: 'control' | 'standard' | 'heavy' | null;
-    capacityProfileVersion?: number | null;
     launchPayload?: Record<string, unknown> | null;
   }): Promise<CreateRunRecordResult> {
     const now = new Date();
-    const initialStatus = params.initialStatus ?? 'queued';
     const idempotencyKey = params.idempotencyKey?.trim() || null;
     const normalizedGoal = params.goal.trim();
     if (!normalizedGoal) {
@@ -152,18 +135,9 @@ export class RunCreationService {
       complianceFrameworkKey: params.complianceFrameworkKey ?? null,
       trigger: params.trigger,
       idempotencyKey,
-      executionTarget: params.executionTarget ?? DEFAULT_EXECUTION_TARGET,
-      status: initialStatus,
-      runnerId: params.runnerId ?? null,
-      admissionEpoch: initialStatus === 'queued' ? 1 : 0,
-      admissionPurpose: params.admissionPurpose ?? (initialStatus === 'queued' ? 'planning' : null),
-      schedulingClass: params.schedulingClass ?? null,
-      capacityProfile: params.capacityProfile ?? (initialStatus === 'queued' ? 'control' : null),
-      capacityProfileVersion: params.capacityProfileVersion ?? (initialStatus === 'queued' ? 1 : null),
+      status: 'running',
       launchPayload: params.launchPayload ?? null,
-      ...(initialStatus === 'running'
-        ? { startedAt: now, epochStartedAt: now }
-        : { queuedAt: now, eligibleAt: now, capacityWaitReason: 'waiting_for_admission' }),
+      startedAt: now,
     };
 
     const result = await this.db.transaction(async (tx) => {
@@ -228,56 +202,6 @@ export class RunCreationService {
         );
       }
 
-      if (initialStatus === 'running' && params.maxConcurrentRuns !== null && params.maxConcurrentRuns !== undefined) {
-        const [planRow] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(runs)
-          .where(
-            and(
-              eq(runs.organizationId, params.orgId),
-              or(
-                inArray(runs.status, PLAN_CONCURRENT_RUN_STATUSES),
-                and(eq(runs.status, 'queued'), sql`${runs.admittedAt} IS NOT NULL`),
-              ),
-            ),
-          );
-        const activeCount = Number(planRow?.count ?? 0);
-        if (activeCount >= params.maxConcurrentRuns) {
-          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, `${activeCount} assessments are already running, which is the limit set on this server`, {
-            httpStatus: 429,
-            context: {
-              feature: 'maxConcurrentRuns',
-              limit: params.maxConcurrentRuns,
-              activeRuns: activeCount,
-            },
-          });
-        }
-      }
-
-      if (initialStatus === 'queued' && params.maxQueuedBacklog !== null && params.maxQueuedBacklog !== undefined) {
-        const [backlogRow] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(runs)
-          .where(
-            and(
-              eq(runs.organizationId, params.orgId),
-              eq(runs.status, 'queued'),
-              sql`${runs.admittedAt} IS NULL`,
-            ),
-          );
-        const backlogCount = Number(backlogRow?.count ?? 0);
-        if (backlogCount >= params.maxQueuedBacklog) {
-          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, `${backlogCount} assessments are already waiting, which is the limit set on this server`, {
-            httpStatus: 429,
-            context: {
-              feature: 'maxQueuedRuns',
-              limit: params.maxQueuedBacklog,
-              queuedRuns: backlogCount,
-            },
-          });
-        }
-      }
-
       const [run] = idempotencyKey
         ? await tx
             .insert(runs)
@@ -299,8 +223,8 @@ export class RunCreationService {
       }
 
       await tx.insert(runEvents).values([
-        { runId: run.id, type: initialStatus },
-        { runId: run.id, type: initialStatus === 'queued' ? 'run.queued' : 'run.started' },
+        { runId: run.id, type: 'running' },
+        { runId: run.id, type: 'run.started' },
       ]);
       return { run, created: true };
     });
@@ -319,60 +243,11 @@ export class RunCreationService {
     return result;
   }
 
-  async attachSessionToAdmittedRun(params: {
-    runId: string;
-    claimOwner: string;
-    admissionEpoch: number;
-    sessionId: string;
-    modelId?: string | null;
-    modelCategory?: ModelCategory | null;
-    sessionRole?: 'planner' | 'executor';
-  }): Promise<RunRow> {
-    const now = new Date();
-    return this.db.transaction(async (tx) => {
-      const [run] = await tx
-        .update(runs)
-        .set({
-          sessionId: params.sessionId,
-          ...(params.sessionRole === 'executor'
-            ? { executorSessionId: params.sessionId }
-            : { plannerSessionId: params.sessionId }),
-          modelId: params.modelId?.trim() || null,
-          modelCategory: params.modelCategory ?? null,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(runs.id, params.runId),
-            eq(runs.status, 'queued'),
-            eq(runs.claimOwner, params.claimOwner),
-            eq(runs.admissionEpoch, params.admissionEpoch),
-            sql`${runs.admittedAt} IS NOT NULL`,
-          ),
-        )
-        .returning();
-      if (!run) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-          'The queued run admission claim changed before its session was attached.',
-          { httpStatus: 409 },
-        );
-      }
-      await tx.insert(runEvents).values({
-        runId: run.id,
-        type: 'run.session_attached',
-        note: `epoch=${params.admissionEpoch}`,
-      });
-      return run;
-    });
-  }
-
   async enforceRunPrerequisites(params: {
     orgId: string;
     scopeId: string;
     goal: string;
     scopeContext: ScopeContext;
-    executionTarget?: ExecutionTarget;
     networkActivityRequired?: boolean;
   }): Promise<RunPrerequisiteWarning[]> {
     const { targets } = params.scopeContext;
@@ -392,7 +267,6 @@ export class RunCreationService {
       scopeArchived: params.scopeContext.archived,
       targets,
       assetsCount,
-      executionTarget: params.executionTarget,
       networkActivityRequired: params.networkActivityRequired,
     });
 
@@ -407,7 +281,6 @@ export class RunCreationService {
             totalTargetsCount: targets.length,
             verifiedTargetsCount: targets.filter((target) => target.verified).length,
             assetsCount,
-            executionTarget: params.executionTarget ?? DEFAULT_EXECUTION_TARGET,
             networkActivityRequired: params.networkActivityRequired ?? true,
           },
         },

@@ -18,7 +18,6 @@ export type SessionDisplayKind =
   | 'recovering'
   | 'waiting_approval'
   | 'waiting_credits'
-  | 'waiting_runner'
   | 'waiting_prerequisite'
   | 'completed';
 
@@ -29,7 +28,6 @@ export const SESSION_DISPLAY_KINDS = [
   'recovering',
   'waiting_approval',
   'waiting_credits',
-  'waiting_runner',
   'waiting_prerequisite',
   'completed',
 ] as const;
@@ -78,7 +76,6 @@ const DISPLAY_META: Record<SessionDisplayKind, Pick<SessionPresentation, 'label'
   recovering: { label: 'Recovering', pulseAnimate: true },
   waiting_approval: { label: 'Waiting for approval', pulseAnimate: true },
   waiting_credits: { label: 'Waiting for model credit', pulseAnimate: false },
-  waiting_runner: { label: 'Waiting for the runner', pulseAnimate: false },
   waiting_prerequisite: { label: 'Waiting', pulseAnimate: false },
   completed: { label: 'Completed', pulseAnimate: false },
 };
@@ -108,7 +105,6 @@ const legacyExecutionPair = (
   if (status === 'paused') {
     if (pauseReason === 'approval') return { desiredExecution, condition: 'waiting_approval' };
     if (pauseReason === 'credits') return { desiredExecution, condition: 'waiting_credits' };
-    if (pauseReason === 'runner') return { desiredExecution, condition: 'waiting_runner' };
     if (pauseReason === 'system') return { desiredExecution, condition: 'recovering' };
   }
   // Legacy failed/error alone cannot prove unfinished journal work.
@@ -149,7 +145,6 @@ const legacyPauseReasonFor = (
   switch (condition) {
     case 'waiting_approval': return 'approval';
     case 'waiting_credits': return 'credits';
-    case 'waiting_runner': return 'runner';
     case 'waiting_prerequisite':
     case 'recovering': return 'system';
     default: return null;
@@ -182,7 +177,6 @@ export function resolveSessionDisplayKind(input: SessionPresentationInput = {}):
     case 'recovering': return 'recovering';
     case 'waiting_approval': return 'waiting_approval';
     case 'waiting_credits': return 'waiting_credits';
-    case 'waiting_runner': return 'waiting_runner';
     case 'waiting_prerequisite': return 'waiting_prerequisite';
     case 'completed': return 'completed';
     case 'idle':

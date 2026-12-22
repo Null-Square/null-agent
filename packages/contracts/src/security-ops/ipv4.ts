@@ -83,9 +83,9 @@ export const singleAddressOf = (target: string): string | null => {
 };
 
 /**
- * What an address or a range is, which decides how it can become a target: `private` needs no proof
- * and is tested from a private runner, `address` proves itself with a file, nobody can prove a
- * `public_range`, and nothing at a `reserved` one may be tested.
+ * What an address or a range is, which decides how it can become a target: `private` is tested when
+ * the person named it in NULL_AI_PRIVATE_NETWORKS, `address` proves itself with a file, nobody can
+ * prove a `public_range`, and nothing at a `reserved` one may be tested.
  */
 export type NetworkTargetKind = 'private' | 'address' | 'public_range' | 'reserved';
 

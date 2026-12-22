@@ -146,33 +146,21 @@ describe('BrowserAction', () => {
     );
   });
 
-  it('blocks private network URLs in SecurityOps cloud browser sessions', async () => {
-    const ctx = makeContext({
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
-    });
+  it('blocks private network URLs', async () => {
+    const ctx = makeContext({});
 
     const result = await BrowserAction.run({ action: 'launch', url: 'http://localhost:3000' }, ctx);
 
     expect(result.ok).toBe(false);
     expect(result.data).toMatchObject({
       success: false,
-      error: expect.stringContaining('private runner'),
+      error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
     });
     expect(browserSessionManagerMocks.launch).not.toHaveBeenCalled();
   });
 
-  it('blocks alternate private URL host encodings in SecurityOps cloud browser sessions', async () => {
-    const ctx = makeContext({
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
-    });
+  it('blocks private URLs written in another form', async () => {
+    const ctx = makeContext({});
 
     const result = await BrowserAction.run({ action: 'launch', url: 'http://127.1' }, ctx);
 

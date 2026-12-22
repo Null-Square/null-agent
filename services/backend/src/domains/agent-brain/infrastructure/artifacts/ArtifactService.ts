@@ -13,24 +13,12 @@ import { CompletionBlockedError } from '../../domain/errors';
 import type { SessionTraceRecorder } from '../telemetry';
 import { createTimelineEntry } from '../../application/orchestration/utils/timelineEntries';
 import { isStagingNoiseArtifactPath, normalizeArtifactRelativePath } from '@/shared/utils/artifact-path-filters';
-import {
-    remoteExecAdapter,
-    type RemoteExecAdapter,
-} from '@/domains/security-ops/runners/RemoteExecAdapter';
-import {
-    isScopeRunnerBinding,
-    resolveRunnerSessionBinding,
-    resolveRunnerWorkspaceKey,
-} from '@/domains/security-ops/runners/runnerSession';
 import { shouldRequireReportForSession } from '../../domain/workers/workerContracts';
-
-const REMOTE_ARTIFACT_BASE_PATHS = ['summary.md', 'report.md', '.artifacts'] as const;
 
 export class ArtifactService implements ArtifactServicePort {
     private readonly storageRoot: string;
     private readonly summaryFileName = 'summary.md';
     private readonly reportFileName = 'report.md';
-    // REMOVED Dec 2025: keepLocalCopy - debug mirror feature removed
     private readonly log = logger.child({ scope: 'ArtifactService' });
 
     constructor(
@@ -39,30 +27,22 @@ export class ArtifactService implements ArtifactServicePort {
         storageRoot?: string,
         private readonly s3?: { bucket: string; client: S3StorageService },
         private readonly config?: ResolvedConfig,
-        private readonly remoteExec: RemoteExecAdapter = remoteExecAdapter,
     ) {
         const resolvedRoot = storageRoot ?? config?.workspace.artifactStorageRoot;
         this.storageRoot = resolvedRoot
             ? path.resolve(process.cwd(), resolvedRoot)
             : path.resolve(process.cwd(), 'storage', 'artifacts');
-        // REMOVED Dec 2025: keepLocalCopy - debug mirror feature removed
     }
 
     /**
-     * Save artifacts using explicit output contract (Dec 2025).
-     * 
-     * PROVIDER-ALIGNED: Like Codex/Claude, only persist explicit outputs:
+     * Saves the outputs a session names, and nothing else:
      * 1. Mandatory: summary.md, report.md (root-level)
      * 2. Allowlist: .artifacts/** directory
      * 3. Optional: files listed in .artifacts/publish.json manifest
-     * 
-     * This replaces recursive workspace scanning which was noisy and unpredictable.
      */
     async saveArtifacts(session: SessionState): Promise<void> {
         this.log.debug({ sessionId: session.id }, 'Saving artifacts for session (explicit contract)');
-        await this.syncRemoteArtifactsIntoWorkspace(session);
 
-        // CHANGED Dec 2025: Use explicit output contract instead of recursive scanning
         const sessionArtifacts = await this.collectExplicitArtifacts(session);
         await this.ensureSyntheticSummary(session, sessionArtifacts);
         // derive summary/report before mutating paths for S3
@@ -196,55 +176,6 @@ export class ArtifactService implements ArtifactServicePort {
         return artifacts;
     }
 
-    private async syncRemoteArtifactsIntoWorkspace(session: SessionState): Promise<void> {
-        const remoteRunner = this.resolveRemoteRunnerId(session);
-        if (!remoteRunner || !session.workspaceDir || !(await fs.exists(session.workspaceDir))) {
-            return;
-        }
-
-        try {
-            const workspaceKey = resolveRunnerWorkspaceKey(session);
-            const baseArtifacts = await this.remoteExec.fetchArtifacts({
-                runnerId: remoteRunner,
-                sessionId: session.id,
-                workspaceKey,
-                paths: [...REMOTE_ARTIFACT_BASE_PATHS],
-            });
-            await this.persistRemoteArtifacts(session.workspaceDir, baseArtifacts);
-
-            const includePaths = await this.readPublishManifest(session.workspaceDir);
-            if (includePaths.length === 0) {
-                return;
-            }
-
-            const publishedArtifacts = await this.remoteExec.fetchArtifacts({
-                runnerId: remoteRunner,
-                sessionId: session.id,
-                workspaceKey,
-                paths: includePaths,
-            });
-            await this.persistRemoteArtifacts(session.workspaceDir, publishedArtifacts);
-        } catch (error) {
-            this.log.warn({ err: error, sessionId: session.id }, 'Remote artifact sync skipped');
-        }
-    }
-
-    private async persistRemoteArtifacts(workspaceDir: string, artifacts: Map<string, Buffer>): Promise<void> {
-        for (const [name, content] of artifacts) {
-            const relativePath = normalizeArtifactRelativePath(name);
-            if (!relativePath) {
-                continue;
-            }
-            try {
-                const destination = fs.pathInside(workspaceDir, relativePath);
-                await fs.mkdir(path.dirname(destination), { recursive: true });
-                await fs.writeFile(destination, content);
-            } catch (error) {
-                this.log.warn({ err: error, path: relativePath }, 'Failed to persist remote artifact file');
-            }
-        }
-    }
-
     /**
      * What .artifacts/publish.json lists beyond the files that are published anyway. The agent writes that
      * file, so names that lead out of the workspace are dropped here.
@@ -274,11 +205,6 @@ export class ArtifactService implements ArtifactServicePort {
             this.log.warn({ err: error, manifestPath }, 'Failed to parse .artifacts/publish.json manifest');
             return [];
         }
-    }
-
-    private resolveRemoteRunnerId(session: SessionState): string | null {
-        const binding = resolveRunnerSessionBinding(session);
-        return isScopeRunnerBinding(binding) ? binding.runnerId : null;
     }
 
     /** The files below .artifacts, except the manifest and leftovers of the tools. */
@@ -442,7 +368,6 @@ export class ArtifactService implements ArtifactServicePort {
         if (!this.s3) return;
         await this.s3.client.ensureBucket();
 
-        // REMOVED Dec 2025: localMirrorPath - debug mirror feature removed
         let failed = false;
 
         for (const artifact of artifacts) {
@@ -455,8 +380,6 @@ export class ArtifactService implements ArtifactServicePort {
                 artifact.storage = 's3';
                 artifact.bucket = this.s3.bucket;
                 artifact.localPath = originalPath;
-
-                // REMOVED Dec 2025: debug mirror feature (keepLocalCopy/localMirrorPath)
 
                 // Always clean staging files after S3 upload (staging is internal)
                 await fs.rm(absolutePath, { force: true });

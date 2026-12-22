@@ -181,7 +181,7 @@ export const notifications = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    type: text("type").notNull(), // 'task_completed' | 'credits_low' | 'session_error' | 'action_required' | 'system'
+    type: text("type").notNull(), // 'task_completed' | 'session_error' | 'action_required' | 'system'
     title: text("title").notNull(),
     message: text("message").notNull(),
     link: text("link"), // Optional deep link to related resource

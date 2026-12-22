@@ -6,8 +6,6 @@ import {
   automations,
   codeSources,
   runs,
-  runnerScopeAssignments,
-  runners,
   scopeAccessMaterials,
   scopes,
   scopeTargets,
@@ -50,7 +48,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
         });
       }
 
-      const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows, runnerRows] = await Promise.all([
+      const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows] = await Promise.all([
         db
           .select({
             total: count(),
@@ -70,11 +68,6 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
           .select({ count: count() })
           .from(automations)
           .where(and(eq(automations.organizationId, orgId), eq(automations.scopeId, scopeId), eq(automations.isActive, true))),
-        db
-          .select({ status: runners.status })
-          .from(runnerScopeAssignments)
-          .innerJoin(runners, eq(runners.id, runnerScopeAssignments.runnerId))
-          .where(and(eq(runnerScopeAssignments.scopeId, scopeId), eq(runners.organizationId, orgId))),
       ]);
 
       const targetCount = Number(targetCountsRows[0]?.total ?? 0);
@@ -83,23 +76,12 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
       const connectedRepoCount = Number(repoCountRows[0]?.count ?? 0);
       const accessMaterialsCount = Number(accessMaterialCountRows[0]?.count ?? 0);
       const activeAutomations = Number(automationCountRows[0]?.count ?? 0);
-      const assignedRunnerCount = runnerRows.length;
-      const onlineRunnerCount = runnerRows.filter((runner) => ['online', 'busy'].includes(normalizeString(runner.status))).length;
 
       res.json({
         scopeId,
         targetState: targetCount === 0 ? 'missing' : verifiedTargetCount > 0 ? 'verified' : 'pending',
         targetCount,
         verifiedTargetCount,
-        scopeExecutionNetwork: 'external',
-        runnerState:
-          assignedRunnerCount === 0
-            ? 'not_required'
-            : onlineRunnerCount === 0
-              ? 'offline'
-              : 'ready',
-        assignedRunnerCount,
-        onlineRunnerCount,
         accessMaterialsCount,
         connectedRepoCount,
         whiteboxEnabled: connectedRepoCount > 0,

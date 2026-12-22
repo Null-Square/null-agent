@@ -461,48 +461,6 @@ export class FindingDispositionVerificationWorker {
         },
       });
       linkedRunId = result.run.id;
-      if (!result.sessionId) {
-        const now = this.now();
-        const linked = await this.deps.db.transaction(async (tx) => {
-          const [updated] = await tx
-            .update(findingDispositionVerifications)
-            .set({
-              status: 'running',
-              runId: result.run.id,
-              sessionId: null,
-              waitReason: result.run.capacityWaitReason ?? 'waiting_for_capacity',
-              failureCode: null,
-              failureReason: null,
-              leaseOwner: null,
-              leaseExpiresAt: null,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(findingDispositionVerifications.id, verification.id),
-                eq(findingDispositionVerifications.status, 'launching'),
-                eq(findingDispositionVerifications.leaseOwner, this.workerId),
-              ),
-            )
-            .returning({ id: findingDispositionVerifications.id });
-          if (!updated) return false;
-          await tx.insert(findingEvents).values({
-            organizationId: verification.organizationId,
-            userId: verification.requestedByUserId,
-            findingId: verification.findingId,
-            type: 'disposition_verification_queued',
-            note: `Verification ${verification.id} queued in Run ${result.run.id}`,
-            createdAt: now,
-          });
-          return true;
-        });
-        if (!linked) {
-          throw new AppError(
-            ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-            'Verification was cancelled or superseded before its queued Run was linked',
-          );
-        }
-      }
       logger.info({
         workerId: this.workerId,
         verificationId: verification.id,
@@ -515,7 +473,6 @@ export class FindingDispositionVerificationWorker {
         repaired: result.idempotentReplay,
         queueToLaunchMs: Math.max(0, this.now().getTime() - verification.createdAt.getTime()),
       }, '[FindingDispositionWorker] Verification Run linked');
-      if (!result.sessionId) return 'waiting';
       return result.idempotentReplay ? 'repaired' : 'started';
     } catch (error) {
       if (linkedRunId) {
@@ -545,10 +502,6 @@ export class FindingDispositionVerificationWorker {
     }
     if (err.code === ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED) {
       await this.markWaiting(verification, 'credits_exhausted', err.message, 15 * 60_000, true);
-      return 'waiting';
-    }
-    if (reason === 'RUNNER_OFFLINE' || reason === 'RUNNER_NOT_ASSIGNED' || reason === 'RUNNER_INCOMPATIBLE') {
-      await this.markWaiting(verification, reason.toLowerCase(), err.message, 60_000, true);
       return 'waiting';
     }
     if (

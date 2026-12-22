@@ -18,14 +18,13 @@ import {
   valueMatchesToken,
   type TargetProofMethod,
 } from '@null-ai/contracts';
-import { localSettings } from '@/config/configSchema';
 import {
   assertPublicHost,
-  isPrivateHostname,
   isPublicAddress,
   type HostGuardResult,
   type HostRejectionReason,
 } from '@/shared/net/publicHostGuard';
+import { howToNamePrivateNetwork, isLabTarget, isNamedPrivateNetwork } from './ownNetwork';
 
 export type VerificationReason =
   | 'verified'
@@ -195,23 +194,10 @@ const describeRefusedHost = (host: string, reason: HostRejectionReason): string 
 };
 
 /**
- * A practice target the person runs beside Null AI (the compose `lab` profile's Juice Shop) has no
- * DNS zone or web root they could put a proof on. Its proof is that the person named its host, exactly,
- * in NULL_AI_LAB_TARGETS (comma-separated host names). Nothing else verifies this way: a name that
- * exists on the internet is ignored there, because its owner can prove it.
+ * A proof that can be looked at again: something published, or what the person named in `.env`
+ * (`lab` a practice target, `none` a private range; see ownNetwork).
  */
-export const labTargetHosts = (env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> =>
-  new Set(localSettings(env).NULL_AI_LAB_TARGETS.filter(isPrivateHostname));
-
-/** What NULL_AI_LAB_TARGETS lists but cannot make a practice target. Said once at start. */
-export const ignoredLabTargets = (env: NodeJS.ProcessEnv = process.env): string[] =>
-  localSettings(env).NULL_AI_LAB_TARGETS.filter((host) => !isPrivateHostname(host));
-
-export const isLabTarget = (host: string, hosts: ReadonlySet<string> = labTargetHosts()): boolean =>
-  hosts.has(host.trim().toLowerCase());
-
-/** A proof that can be looked at again: something published, or the person's own list. */
-export type StandingProofMethod = TargetProofMethod | 'lab';
+export type StandingProofMethod = TargetProofMethod | 'lab' | 'none';
 
 export interface StandingProof {
   method: StandingProofMethod;
@@ -224,6 +210,11 @@ export interface StandingProof {
 export const lookForProof = async ({ method, host, token }: StandingProof): Promise<VerificationCheck> => {
   if (method === 'dns_txt') return checkDnsTxt(host, token);
   if (method === 'http_well_known') return checkHttpWellKnown(host, token);
+  if (method === 'none') {
+    return isNamedPrivateNetwork(host)
+      ? { verified: true, reason: 'verified', message: `${host} is on a network you named in NULL_AI_PRIVATE_NETWORKS.` }
+      : { verified: false, reason: 'not_found', message: howToNamePrivateNetwork(host) };
+  }
   return isLabTarget(host)
     ? { verified: true, reason: 'verified', message: `${host} is a practice target.` }
     : { verified: false, reason: 'not_found', message: `${host} is not listed in NULL_AI_LAB_TARGETS.` };

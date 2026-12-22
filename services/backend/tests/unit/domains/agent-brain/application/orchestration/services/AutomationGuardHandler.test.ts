@@ -16,7 +16,7 @@ import { InMemoryUsageStore } from '@/domains/platform/usage/infrastructure/usag
 const buildGuardResult = (overrides: Partial<GuardHandlingResult> = {}): GuardHandlingResult => ({
   suppressDone: false,
   scheduleAutoRetry: false,
-  exhausted: false, // P0 FIX: New required field
+  exhausted: false,
   ...overrides,
 });
 

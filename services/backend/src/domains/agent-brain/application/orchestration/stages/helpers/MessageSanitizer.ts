@@ -7,7 +7,7 @@ import type { Message } from '../../../../domain/types';
 import { getToolCallId, getToolCalls } from './messageUtils';
 
 /**
- * P0 FIX (Dec 2025): Sanitize history for LLM
+ * Sanitize history for LLM
  * 1. Skip empty assistant messages without tool_calls
  * 2. COLLAPSE consecutive assistant messages (not just identical ones)
  *    This prevents LLM from perceiving loops when abort/guard messages polluted history

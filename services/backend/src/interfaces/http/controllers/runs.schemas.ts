@@ -6,7 +6,6 @@ export const MAX_RUN_LIST_LIMIT = 1000;
 export const DEFAULT_RUN_LIST_LIMIT = 500;
 
 const ListStatusSchema = z.enum([
-  'queued',
   'running',
   'paused',
   'completed',
@@ -14,8 +13,7 @@ const ListStatusSchema = z.enum([
   'cancelled',
 ]);
 
-const PauseReasonSchema = z.enum(['manual', 'awaiting_user', 'approval', 'credits', 'runner', 'system']).nullable();
-const ExecutionTargetSchema = z.enum(['cloud', 'scope_runner']);
+const PauseReasonSchema = z.enum(['manual', 'awaiting_user', 'approval', 'credits', 'system']).nullable();
 const InteractionTypeSchema = z.enum(['none', 'plan_approval']);
 
 const TriggerSchema = z.enum(['manual', 'scheduled', 'event']);
@@ -52,7 +50,6 @@ export const RunCreateBodySchema = z.object({
   goal: z.string().trim().min(1, 'goal is required'),
   modelId: z.string().uuid('modelId must be a valid UUID').optional(),
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
-  executionTarget: ExecutionTargetSchema.optional(),
   trigger: TriggerSchema.optional(),
   vars: z.record(z.unknown()).optional(),
 });
@@ -269,7 +266,6 @@ export const ComplianceReportCreateBodySchema = z.object({
   sourceRunId: z.string().uuid('sourceRunId must be a valid UUID').nullable().optional(),
   modelId: z.string().uuid('modelId must be a valid UUID').optional(),
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
-  executionTarget: ExecutionTargetSchema.optional(),
   trigger: TriggerSchema.optional(),
 });
 
@@ -284,7 +280,6 @@ export const ComplianceAssessmentCreateBodySchema = z.object({
     .optional(),
   modelId: z.string().uuid('modelId must be a valid UUID').optional(),
   modelCategory: z.enum(MODEL_CATEGORIES).optional(),
-  executionTarget: ExecutionTargetSchema.optional(),
   trigger: TriggerSchema.optional(),
   focus: ComplianceAssessmentFocusSchema.optional(),
 });
@@ -310,7 +305,6 @@ export const RunSummarySchema = z.object({
   modelCategory: z.enum(MODEL_CATEGORIES).nullable().optional(),
   title: z.string().nullable().optional(),
   goal: z.string(),
-  executionTarget: ExecutionTargetSchema.optional(),
   workflowDiscipline: WorkflowDisciplineSchema.optional(),
   codeReviewOperation: z
     .enum(['repository_review', 'pull_request_review', 'finding_fix'])
@@ -327,19 +321,6 @@ export const RunSummarySchema = z.object({
   impactTolerance: z.enum(['non_destructive', 'poc', 'full']).optional(),
   findingsDiscovered: z.number().optional(),
   inventoryChanges: z.string().optional(),
-  runnerId: z.string().uuid().nullable().optional(),
-  runnerName: z.string().nullable().optional(),
-  queuedAt: z.coerce.date().nullable().optional(),
-  capacityWaitReason: z
-    .enum([
-      'waiting_for_capacity',
-      'waiting_for_plan_slot',
-      'preparing_secure_environment',
-      'launch_recovered',
-      'unable_to_schedule_safely',
-    ])
-    .nullable()
-    .optional(),
   startedAt: z.coerce.date().nullable().optional(),
   completedAt: z.coerce.date().nullable().optional(),
   createdAt: z.coerce.date().optional(),
@@ -379,32 +360,8 @@ export const RunDetailSchema = RunSummarySchema.extend({
 export const RunStartResponseSchema = z.object({
   run: RunSummarySchema,
   sessionId: z.string().uuid().nullable(),
-  policySlug: z.string().nullable().optional(),
   warnings: z.array(z.string()).optional(),
   idempotentReplay: z.boolean().optional(),
-  runner: z
-    .object({
-      id: z.string().uuid(),
-      name: z.string(),
-      type: z.string().optional(),
-      status: z.string().optional(),
-    })
-    .nullable()
-    .optional(),
-  scheduling: z.object({
-    state: z.enum(['queued', 'preparing', 'started']),
-    reason: z
-      .enum([
-        'waiting_for_capacity',
-        'waiting_for_plan_slot',
-        'preparing_secure_environment',
-        'launch_recovered',
-        'unable_to_schedule_safely',
-      ])
-      .nullable(),
-    submittedAt: z.coerce.date().nullable(),
-    estimatedStart: z.coerce.date().nullable(),
-  }).optional(),
 });
 
 export const CodeReviewStartResponseSchema = RunStartResponseSchema.extend({
@@ -420,7 +377,6 @@ export const CodeReviewStartResponseSchema = RunStartResponseSchema.extend({
 export const RunApproveResponseSchema = z.object({
   run: RunSummarySchema,
   sessionId: z.string().uuid(),
-  policySlug: z.string().nullable().optional(),
 });
 
 export const RunPlanFeedbackResponseSchema = z.object({

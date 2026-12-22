@@ -43,14 +43,12 @@ maybeDescribe('CanonicalRiskService (integration)', () => {
         id: originalScopeId,
         organizationId,
         name: 'Original scope',
-        executionNetwork: 'external',
         status: 'active',
       },
       {
         id: otherScopeId,
         organizationId,
         name: 'Other scope',
-        executionNetwork: 'external',
         status: 'active',
       },
     ]);

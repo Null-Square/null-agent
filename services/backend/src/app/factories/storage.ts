@@ -72,10 +72,6 @@ export const createWorkspaceManager = (
   });
 };
 
-/**
- * Create session persistence bundle - DB-only (Dec 2025 simplification).
- * Redis cache layer removed per Codex/Anthropic patterns.
- */
 export const createSessionPersistence = (
   _sessionTTL: number,
   _workspaceManager: WorkspaceManager,
@@ -87,7 +83,6 @@ export const createSessionPersistence = (
   const checkpointRepository = new CheckpointRepository();
   const sessionEventJournal = new SessionEventJournalRepository();
   
-  // Simplified to DB-only (Dec 2025: removed Hybrid wrapper, now using SessionPersistenceService directly)
   const sessionPersistence = new SessionPersistenceService({
     sessions: sessionRepository,
     messages: messageRepository,

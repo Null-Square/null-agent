@@ -216,7 +216,6 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         changes: {
           after: {
             name: scope.name,
-            executionNetwork: scope.executionNetwork,
             mission: scope.mission,
             impactTolerance: scope.impactTolerance,
             complianceFrameworks: scope.complianceFrameworks,
@@ -666,14 +665,12 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         changes: {
           before: {
             name: before.scope.name,
-            executionNetwork: before.scope.executionNetwork,
             mission: before.scope.mission,
             impactTolerance: before.scope.impactTolerance,
             complianceFrameworks: before.scope.complianceFrameworks,
           },
           after: {
             name: updated.name,
-            executionNetwork: updated.executionNetwork,
             mission: updated.mission,
             impactTolerance: updated.impactTolerance,
             complianceFrameworks: updated.complianceFrameworks,

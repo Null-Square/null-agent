@@ -2,7 +2,7 @@ import { type DockerDriver, type DockerCreateOptions } from './DockerDriver';
 import { SandboxStatsSampler } from './SandboxStatsSampler';
 import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
-import type { RuntimeBundleOwnership, SandboxDestroyOptions } from './types';
+import type { SandboxDestroyOptions } from './types';
 import type { SandboxListEntry } from './types';
 import { type PolicyEnforcer } from './PolicyEnforcer';
 import { type ImageResolver } from './ImageResolver';
@@ -15,7 +15,7 @@ import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 import { type PolicyResolver } from '../../domain/policy';
 import { type PolicyEngine } from '../../application/services/PolicyEngine';
-import { buildAdmissionRuntimeLabels } from './runtimeOwnership';
+import { sandboxLabels } from './runtimeOwnership';
 
 // summarizeForNote imported from @/shared/utils/text
 
@@ -296,7 +296,7 @@ export class ContainerLifecycleManager {
             privileged: resolvedProfile.privileged,
             // Labels for container discovery (used by orphan cleanup on restart)
             labels: {
-                ...buildAdmissionRuntimeLabels(session, 'sandbox'),
+                ...sandboxLabels(session, 'sandbox'),
                 'nullai.container-scope': scope.sharedRunId ? 'run' : 'session',
                 'nullai.created-at': Date.now().toString(),
             },
@@ -485,63 +485,13 @@ export class ContainerLifecycleManager {
         return this.docker.listByLabel('nullai.sandbox', 'true');
     }
 
-    /**
-     * Destroy and prove absence of every sandbox/sidecar owned by one admitted
-     * Run epoch. Labels remain authoritative after a backend restart.
-     */
-    async destroyOwnedBundleAndVerify(ownership: RuntimeBundleOwnership): Promise<void> {
-        const listOwnedIds = async (): Promise<string[]> => {
-            const entries = await this.docker.listByLabel('nullai.run-id', ownership.runId);
-            const owned: string[] = [];
-            for (const entry of entries) {
-                const inspected = await this.docker.inspect(entry.ID);
-                const config = isRecord(inspected?.['Config']) ? inspected['Config'] : undefined;
-                const labels = isRecord(config?.['Labels']) ? config['Labels'] : undefined;
-                if (
-                    labels?.['nullai.sandbox'] === 'true' &&
-                    labels['nullai.run-id'] === ownership.runId &&
-                    labels['nullai.admission-epoch'] === String(ownership.admissionEpoch)
-                ) {
-                    owned.push(entry.ID);
-                }
-            }
-            return owned;
-        };
-
-        const before = await listOwnedIds();
-        for (const containerId of before) {
-            await this.getStatsSampler()
-                ?.stop(containerId)
-                .catch((error) => {
-                    this.log.warn({ err: error, containerId }, 'Failed to flush docker stats during bundle teardown');
-                });
-            await this.removeContainer(containerId);
-            for (const [scopeKey, info] of this.containers.entries()) {
-                if (info.id === containerId) this.containers.delete(scopeKey);
-            }
-        }
-
-        const remaining = await listOwnedIds();
-        if (remaining.length > 0) {
-            throw new Error(
-                `sandbox_bundle_teardown_unverified: run=${ownership.runId};epoch=${ownership.admissionEpoch};remaining=${remaining.join(',')}`,
-            );
-        }
+    /** Removes every container of a run with all that runs in them, also those that no session here knows of. */
+    async removeRunContainers(runId: string): Promise<void> {
+        const containers = await this.docker.listByLabel('nullai.run-id', runId);
+        await Promise.all(containers.map(({ ID }) => this.stopContainer(ID)));
     }
 
-    async restartContainer(containerId: string): Promise<void> {
-        await this.docker.restart(containerId);
-    }
-
-    async pauseContainer(containerId: string): Promise<void> {
-        await this.docker.pause(containerId);
-    }
-
-    async unpauseContainer(containerId: string): Promise<void> {
-        await this.docker.unpause(containerId);
-    }
-
-    async stopContainer(containerId: string): Promise<void> {
+    private async stopContainer(containerId: string): Promise<void> {
         await this.removeContainer(containerId);
 
         const sessions = this.listSessionsForContainer(containerId);

@@ -29,7 +29,7 @@ associate risk analysis.
      single score.
    - Count every backend status from compliance-context: passing, partial,
      failing, missing, stale, accepted_risk, not_applicable, and not_supported.
-   - Separate NullSquare-proven technical evidence from administrative,
+   - Separate Null AI-proven technical evidence from administrative,
      physical, organizational, identity, logging, emergency-access,
      storage-encryption, and documentation gaps.
 

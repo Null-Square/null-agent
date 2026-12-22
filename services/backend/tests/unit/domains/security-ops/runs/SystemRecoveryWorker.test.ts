@@ -16,8 +16,6 @@ const runRow = (overrides: Record<string, unknown> = {}) => ({
   id: 'run-1',
   organizationId: 'org-1',
   status: 'running',
-  executionTarget: 'local',
-  admissionEpoch: 0,
   ...overrides,
 });
 
@@ -37,10 +35,8 @@ const databaseReturning = (...rows: unknown[][]) => {
 const buildHarness = (options: {
   session?: Record<string, unknown> | null;
   run?: Record<string, unknown> | null;
-  capacity?: 'owned' | 'not_required' | 'missing' | 'wrong_host' | 'runner_unavailable';
   closeout?: 'completed' | 'retry';
   interruptedTurn?: boolean;
-  connectedRunners?: string[];
   journal?: {
     desiredExecution: 'running' | 'stopped';
     continuation:
@@ -102,10 +98,6 @@ const buildHarness = (options: {
     handleClaimedApprovalResume: vi.fn(async () => undefined),
     recoverClaimedCloseout: vi.fn(async () => options.closeout ?? 'completed'),
   };
-  const leases = {
-    ensurePlatformCloudRunner: vi.fn(async () => undefined),
-    verifyLocalRecoveryOwnership: vi.fn(async () => options.capacity ?? 'owned'),
-  };
   const sessionStore = {
     get: vi.fn(() => undefined),
     getOrHydrate: vi.fn(async () => undefined),
@@ -148,21 +140,16 @@ const buildHarness = (options: {
     replans: replans as never,
     runService: runService as never,
     startRunService: { dispatchClaimedPhaseReplan: vi.fn() } as never,
-    leases: leases as never,
-    config: { queueCloudRuns: true } as never,
     agentServices: {
       sessionStore,
       orchestrator,
     } as never,
     journalRecovery: { reconcile } as never,
-    ...(options.connectedRunners
-      ? { runnerConnections: { isConnected: (runnerId) => options.connectedRunners!.includes(runnerId) } }
-      : {}),
     workerId: 'test-worker',
     now: () => new Date('2026-08-15T10:00:01.000Z'),
     random: () => 0.5,
   });
-  return { worker, sessions, runService, orchestrator, leases, sessionStore, reconcile };
+  return { worker, sessions, runService, orchestrator, sessionStore, reconcile };
 };
 
 const buildReplanHarness = (options: {
@@ -208,11 +195,6 @@ const buildReplanHarness = (options: {
     replans: replans as never,
     runService: runService as never,
     startRunService: { dispatchClaimedPhaseReplan } as never,
-    leases: {
-      ensurePlatformCloudRunner: vi.fn(async () => undefined),
-      verifyLocalRecoveryOwnership: vi.fn(async () => 'owned'),
-    } as never,
-    config: { queueCloudRuns: true } as never,
     agentServices: {} as never,
     journalRecovery: { reconcile: vi.fn() } as never,
     workerId: 'replan-worker',
@@ -406,22 +388,6 @@ describe('SystemRecoveryWorker', () => {
     expect(maxActive).toBe(3);
   });
 
-  it('keeps recovery pending while a run is still queued for admission', async () => {
-    const harness = buildHarness({ run: { status: 'queued' } });
-
-    const result = await harness.worker.tick();
-
-    expect(result.sessionsDeferred).toBe(1);
-    expect(harness.sessionStore.recordExecutionDeferredAsync).toHaveBeenCalledWith(
-      'session-1',
-      'run_queued',
-      new Date('2026-08-15T10:00:31.000Z'),
-      expect.stringContaining('continuation:'),
-      expect.any(String),
-    );
-    expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
-  });
-
   it('continues unfinished session history without reopening a terminal business run', async () => {
     const harness = buildHarness({ run: { status: 'failed' }, interruptedTurn: true });
     const live = {
@@ -446,38 +412,6 @@ describe('SystemRecoveryWorker', () => {
       expect.any(String),
     );
     expect(harness.runService.authorizeRecoveryExecution).not.toHaveBeenCalled();
-    expect(harness.leases.verifyLocalRecoveryOwnership).not.toHaveBeenCalled();
-  });
-
-  it('does not execute queued work when recording its durable deferral', async () => {
-    const harness = buildHarness({ run: { status: 'queued' } });
-
-    const result = await harness.worker.tick();
-
-    expect(result.sessionsDeferred).toBe(1);
-    expect(result.sessionsFailed).toBe(0);
-    expect(harness.runService.onSessionStatusChange).not.toHaveBeenCalled();
-    expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
-  });
-
-  it('defers without spending an attempt when the capacity lease belongs to another host', async () => {
-    const harness = buildHarness({
-      run: { executionTarget: 'cloud', admissionEpoch: 3 },
-      capacity: 'wrong_host',
-    });
-
-    const result = await harness.worker.tick();
-
-    expect(result.sessionsDeferred).toBe(1);
-    expect(harness.sessionStore.recordExecutionDeferredAsync).toHaveBeenCalledWith(
-      'session-1',
-      'capacity:wrong_host',
-      new Date('2026-08-15T10:00:16.000Z'),
-      expect.stringContaining('continuation:'),
-      expect.any(String),
-    );
-    expect(harness.runService.authorizeRecoveryExecution).not.toHaveBeenCalled();
-    expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
   });
 
   it('keeps recovery queued while the run waits for a user prerequisite', async () => {
@@ -497,88 +431,29 @@ describe('SystemRecoveryWorker', () => {
     expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
   });
 
-  it.each(['credits_exhausted', 'runner_unavailable'] as const)(
-    'automatically rechecks the %s prerequisite without requiring Start',
-    async (blockedReason) => {
-      const harness = buildHarness({ run: { status: blockedReason } });
-      const live = {
-        id: 'session-1',
-        blockedReason: blockedReason as string | undefined,
-        blockedMeta: { reason: blockedReason } as Record<string, unknown> | undefined,
-        flags: { [blockedReason]: true } as Record<string, unknown>,
-      };
-      harness.sessionStore.getOrHydrate.mockResolvedValue(live as never);
-
-      const result = await harness.worker.tick();
-
-      expect(result.sessionsRecovered).toBe(1);
-      expect(harness.runService.authorizeRecoveryExecution).toHaveBeenCalledWith({
-        orgId: 'org-1',
-        runId: 'run-1',
-        allowedStatuses: [blockedReason],
-      });
-      expect(harness.orchestrator.processClaimedMessage).toHaveBeenCalledOnce();
-      expect(live.blockedReason).toBeUndefined();
-      expect(live.blockedMeta).toBeUndefined();
-      expect(live.flags).not.toHaveProperty(blockedReason);
-    },
-  );
-
-  describe('work on a private runner', () => {
-    const metadata = {
-      flags: { securityops: { executionTarget: 'scope_runner', runnerId: 'runner-1', runnerName: 'Office network' } },
+  it('automatically rechecks the credits_exhausted prerequisite without requiring Start', async () => {
+    const blockedReason = 'credits_exhausted';
+    const harness = buildHarness({ run: { status: blockedReason } });
+    const live = {
+      id: 'session-1',
+      blockedReason: blockedReason as string | undefined,
+      blockedMeta: { reason: blockedReason } as Record<string, unknown> | undefined,
+      flags: { [blockedReason]: true } as Record<string, unknown>,
     };
-    const run = { status: 'runner_unavailable', executionTarget: 'scope_runner' };
+    harness.sessionStore.getOrHydrate.mockResolvedValue(live as never);
 
-    const expectQuietWait = (harness: ReturnType<typeof buildHarness>) => {
-      expect(harness.sessions.deferClaimedContinuation).toHaveBeenCalledExactlyOnceWith({
-        sessionId: 'session-1',
-        claimToken: expect.any(String),
-        nextAttemptAt: new Date('2026-08-15T10:00:16.000Z'),
-      });
-      expect(harness.runService.authorizeRecoveryExecution).not.toHaveBeenCalled();
-      expect(harness.runService.recordRunEvent).not.toHaveBeenCalled();
-      expect(harness.sessionStore.recordExecutionDeferredAsync).not.toHaveBeenCalled();
-      expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
-      expect(harness.orchestrator.recoverClaimedCloseout).not.toHaveBeenCalled();
-    };
+    const result = await harness.worker.tick();
 
-    it('looks again later, without a word, while the runner is away', async () => {
-      const harness = buildHarness({
-        session: { blockedReason: 'runner_unavailable', metadata },
-        run,
-        connectedRunners: [],
-      });
-
-      await expect(harness.worker.tick()).resolves.toMatchObject({ sessionsRecovered: 0 });
-
-      expectQuietWait(harness);
+    expect(result.sessionsRecovered).toBe(1);
+    expect(harness.runService.authorizeRecoveryExecution).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      runId: 'run-1',
+      allowedStatuses: [blockedReason],
     });
-
-    it('goes on when the runner is back', async () => {
-      const harness = buildHarness({
-        session: { blockedReason: 'runner_unavailable', metadata },
-        run,
-        connectedRunners: ['runner-1'],
-      });
-
-      await expect(harness.worker.tick()).resolves.toMatchObject({ sessionsRecovered: 1 });
-
-      expect(harness.orchestrator.processClaimedMessage).toHaveBeenCalledOnce();
-    });
-
-    it('closes a session only when the runner can hand over its files', async () => {
-      const harness = buildHarness({
-        session: { blockedReason: null, metadata },
-        run: { ...run, status: 'running' },
-        journal: { desiredExecution: 'running', continuation: 'none', pendingCloseout: true },
-        connectedRunners: [],
-      });
-
-      await harness.worker.tick();
-
-      expectQuietWait(harness);
-    });
+    expect(harness.orchestrator.processClaimedMessage).toHaveBeenCalledOnce();
+    expect(live.blockedReason).toBeUndefined();
+    expect(live.blockedMeta).toBeUndefined();
+    expect(live.flags).not.toHaveProperty(blockedReason);
   });
 
   it('automatically retries a provider subscription prerequisite while the run remains running', async () => {
@@ -701,7 +576,7 @@ describe('SystemRecoveryWorker', () => {
     expect(runStatus).toBe('running');
   });
 
-  it('reconciles closeout directly without model, tool, or capacity execution', async () => {
+  it('reconciles closeout directly without model or tool execution', async () => {
     const harness = buildHarness({
       session: { blockedReason: 'system_paused' },
       run: {},
@@ -714,7 +589,6 @@ describe('SystemRecoveryWorker', () => {
     expect(result.sessionsRecovered).toBe(1);
     expect(harness.orchestrator.recoverClaimedCloseout).toHaveBeenCalledOnce();
     expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
-    expect(harness.leases.verifyLocalRecoveryOwnership).not.toHaveBeenCalled();
   });
 
   it('dispatches a claimed phase replan through the same recovery worker', async () => {
@@ -753,11 +627,6 @@ describe('SystemRecoveryWorker', () => {
         onSessionStatusChange: vi.fn(async () => undefined),
       } as never,
       startRunService: { dispatchClaimedPhaseReplan } as never,
-      leases: {
-        ensurePlatformCloudRunner: vi.fn(async () => undefined),
-        verifyLocalRecoveryOwnership: vi.fn(async () => 'owned'),
-      } as never,
-      config: { queueCloudRuns: true } as never,
       agentServices: {} as never,
       journalRecovery: { reconcile: vi.fn() } as never,
       workerId: 'replan-worker',
@@ -807,11 +676,6 @@ describe('SystemRecoveryWorker', () => {
         onSessionStatusChange: vi.fn(),
       } as never,
       startRunService: { dispatchClaimedPhaseReplan } as never,
-      leases: {
-        ensurePlatformCloudRunner: vi.fn(async () => undefined),
-        verifyLocalRecoveryOwnership: vi.fn(async () => 'owned'),
-      } as never,
-      config: { queueCloudRuns: true } as never,
       agentServices: {} as never,
       journalRecovery: { reconcile: vi.fn() } as never,
       workerId: 'replan-worker',

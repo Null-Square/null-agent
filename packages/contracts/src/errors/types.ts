@@ -42,6 +42,8 @@ export const ERROR_CODES = {
   LLM_NOT_CONNECTED: 'llm.not_connected',
   LLM_PROVIDER_UNAVAILABLE: 'llm.provider_unavailable',
   LLM_RATE_LIMIT_EXCEEDED: 'llm.rate_limit_exceeded',
+  LLM_OUT_OF_CREDIT: 'llm.out_of_credit',
+  LLM_REQUEST_REFUSED: 'llm.request_refused',
   LLM_CONTEXT_LENGTH_EXCEEDED: 'llm.context_length_exceeded',
   LLM_CONTENT_FILTER_TRIGGERED: 'llm.content_filter_triggered',
   LLM_INVALID_MODEL: 'llm.invalid_model',
@@ -134,7 +136,7 @@ export const ERROR_METADATA: Record<ErrorCodeValue, ErrorMetadata> = {
     userMessage: 'This browser is not signed in. Open Null AI again from its link.',
   },
 
-  // LLM errors - 400/409/429/503/504
+  // LLM errors - 400/402/409/429/503/504
   [ERROR_CODES.LLM_NOT_CONNECTED]: {
     httpStatus: 409,
     retryable: false,
@@ -149,6 +151,16 @@ export const ERROR_METADATA: Record<ErrorCodeValue, ErrorMetadata> = {
     httpStatus: 429,
     retryable: true,
     userMessage: 'The model provider is limiting requests. Wait a moment, then try again.',
+  },
+  [ERROR_CODES.LLM_OUT_OF_CREDIT]: {
+    httpStatus: 402,
+    retryable: false,
+    userMessage: 'Your account with the model provider has no credit left. Add credit there or connect another model, then go on.',
+  },
+  [ERROR_CODES.LLM_REQUEST_REFUSED]: {
+    httpStatus: 400,
+    retryable: false,
+    userMessage: 'The model provider refused the request. Try again or connect another model; the server log has its answer.',
   },
   [ERROR_CODES.LLM_CONTEXT_LENGTH_EXCEEDED]: {
     httpStatus: 400,

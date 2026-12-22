@@ -187,7 +187,6 @@ export {
   type ContextCompactedEvent,
   type ContextTrimmedEvent,
   type CreditsExhaustedEvent,
-  type CreditsLowEvent,
   type TokenLimitExceededEvent,
   type SessionStatusEvent,
   type TimelineEntry,

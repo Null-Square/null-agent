@@ -11,18 +11,12 @@ import {
   type TargetProofMethod,
 } from '@null-ai/contracts';
 import type { DatabaseClient } from '@/db/client';
-import {
-  isLabTarget,
-  lookForProof,
-  type StandingProofMethod,
-  type VerificationCheck,
-} from './verificationChecks';
+import { howToNamePrivateNetwork, isLabTarget, isNamedPrivateNetwork } from './ownNetwork';
+import { lookForProof, type StandingProofMethod, type VerificationCheck } from './verificationChecks';
 import {
   scopes,
   scopeExclusions,
   scopeTargets,
-  runnerScopeAssignments,
-  runners,
   type ScopeRow,
   type NewScopeRow,
   type ScopeTargetRow,
@@ -74,7 +68,7 @@ export interface UpdateScopeInput extends ScopeEngagementBriefInput {
 }
 
 export type ScopeTargetType = 'domain' | 'cidr';
-/** `none` is a private range: nothing on the internet could prove it, and only a private runner reaches it. */
+/** `lab` and `none` (a private range) are proven by being named in `.env`: see ownNetwork. */
 export type ScopeTargetVerificationMethod = TargetProofMethod | 'none' | 'lab';
 
 export interface AddTargetInput {
@@ -97,18 +91,18 @@ export interface ScopeSummary {
   accessMaterialCount: number;
   targetCount: number;
   verifiedTargetCount: number;
-  attachedRunner: ScopeAttachedRunnerSummary | null;
 }
 
 export type ScopeWithSummary = ScopeRow & ScopeSummary;
 
-export interface ScopeAttachedRunnerSummary {
-  id: string;
-  name: string;
-  status: string;
-  type: string;
-  metadata?: Record<string, string> | null;
-}
+const EMPTY_SCOPE_SUMMARY: ScopeSummary = {
+  whiteboxEnabled: false,
+  connectedRepoCount: 0,
+  codeSource: null,
+  accessMaterialCount: 0,
+  targetCount: 0,
+  verifiedTargetCount: 0,
+};
 
 export interface ScopeConnectedRepository {
   id: string;
@@ -123,8 +117,6 @@ export interface ScopeContext {
   name: string;
   /** Someone took this scope out of use. Nothing may be tested in it. */
   archived?: boolean;
-  executionNetwork: 'external' | 'internal';
-  attachedRunner: ScopeAttachedRunnerSummary | null;
   targets: Array<{ type: string; value: string; verified: boolean; verificationMethod: string | null }>;
   exclusions: Array<{ type: 'domain' | 'cidr'; value: string }>;
   mission: string | null;
@@ -195,8 +187,11 @@ const proofMethodFor = (
 
   switch (networkTargetKind(value)) {
     case 'private':
-      if (!requested || requested === 'none') return 'none';
-      throw invalidTarget('Private ranges do not use DNS or HTTP ownership verification. Leave the method out.');
+      if (requested && requested !== 'none') {
+        throw invalidTarget('A private range has no DNS record or file to verify. Leave the method out.');
+      }
+      if (!isNamedPrivateNetwork(value)) throw invalidTarget(howToNamePrivateNetwork(value));
+      return 'none';
     case 'address':
       if (!requested || requested === 'http_well_known') return 'http_well_known';
       throw invalidTarget('A public address is verified with a file: use http_well_known.');
@@ -272,7 +267,6 @@ export class ScopeService {
       .values({
         organizationId: orgId,
         name: input.name,
-        executionNetwork: 'external',
         mission: input.mission ?? null,
         impactTolerance: input.impactTolerance ?? 'poc',
         complianceFrameworks: input.complianceFrameworks ?? [],
@@ -431,12 +425,9 @@ export class ScopeService {
     const target = await this.requireTarget(scopeId, targetId);
 
     if (target.type === 'cidr' && isPrivateIpv4Cidr(target.value)) {
-      if (!target.verified) await this.recordProof(target, 'none');
-      return {
-        verified: true,
-        message: 'Private ranges need no proof of ownership. They are tested from an attached private runner only.',
-        reason: 'verified',
-      };
+      const check = await lookForProof({ method: 'none', host: target.value, token: null });
+      if (check.verified) await this.recordProof(target, 'none');
+      return check;
     }
     if (target.type === 'cidr' && !singleAddressOf(target.value)) {
       return {
@@ -584,8 +575,6 @@ export class ScopeService {
     return {
       name: scope.name,
       archived: scope.status === 'archived',
-      executionNetwork: (scope.executionNetwork === 'internal' ? 'internal' : 'external'),
-      attachedRunner: await this.getAttachedRunnerSummary(scopeId),
       targets: targets.map((t) => ({
         type: t.type,
         value: t.value,
@@ -654,124 +643,38 @@ export class ScopeService {
   }
 
   private withScopeSummary(scope: ScopeRow, summary?: ScopeSummary): ScopeWithSummary {
-      return {
-        ...scope,
-        whiteboxEnabled: summary?.whiteboxEnabled ?? false,
-        connectedRepoCount: summary?.connectedRepoCount ?? 0,
-        codeSource: summary?.codeSource ?? null,
-        accessMaterialCount: summary?.accessMaterialCount ?? 0,
-        targetCount: summary?.targetCount ?? 0,
-        verifiedTargetCount: summary?.verifiedTargetCount ?? 0,
-        attachedRunner: summary?.attachedRunner ?? null,
-      };
-    }
+    return { ...scope, ...(summary ?? EMPTY_SCOPE_SUMMARY) };
+  }
 
   private async getScopeSummary(scopeId: string): Promise<ScopeSummary> {
-    const summaries = await this.getScopeSummaryMap([scopeId]);
-      return summaries.get(scopeId) ?? {
-        whiteboxEnabled: false,
-        connectedRepoCount: 0,
-        codeSource: null,
-        accessMaterialCount: 0,
-        targetCount: 0,
-        verifiedTargetCount: 0,
-        attachedRunner: null,
-      };
+    return (await this.getScopeSummaryMap([scopeId])).get(scopeId) ?? EMPTY_SCOPE_SUMMARY;
   }
 
   private async getScopeSummaryMap(scopeIds: readonly string[]): Promise<Map<string, ScopeSummary>> {
-    const normalizedScopeIds = scopeIds.filter((scopeId): scopeId is string => typeof scopeId === 'string' && scopeId.length > 0);
-    if (normalizedScopeIds.length === 0) {
-      return new Map();
-    }
+    if (scopeIds.length === 0) return new Map();
+    const ids = [...scopeIds];
 
-      const [codeSourceRows, targetRows, accessMaterialCounts, runnerRows] = await Promise.all([
-        this.codeSourceStore.listByScopes(normalizedScopeIds),
-        this.db
-        .select({
-          scopeId: scopeTargets.scopeId,
-          verified: scopeTargets.verified,
-        })
+    const [codeSources, targets, accessMaterialCounts] = await Promise.all([
+      this.codeSourceStore.listByScopes(ids),
+      this.db
+        .select({ scopeId: scopeTargets.scopeId, verified: scopeTargets.verified })
         .from(scopeTargets)
-        .where(inArray(scopeTargets.scopeId, [...normalizedScopeIds])),
-        this.accessMaterialService.getAccessMaterialCountMap(normalizedScopeIds),
-        this.db
-          .select({
-            scopeId: runnerScopeAssignments.scopeId,
-            runnerId: runners.id,
-            runnerName: runners.name,
-            runnerStatus: runners.status,
-            runnerType: runners.type,
-            runnerMetadata: runners.metadata,
-          })
-          .from(runnerScopeAssignments)
-          .innerJoin(runners, eq(runners.id, runnerScopeAssignments.runnerId))
-          .where(inArray(runnerScopeAssignments.scopeId, [...normalizedScopeIds])),
-      ]);
+        .where(inArray(scopeTargets.scopeId, ids)),
+      this.accessMaterialService.getAccessMaterialCountMap(ids),
+    ]);
 
-      const codeSourceByScopeId = new Map(codeSourceRows.map((row) => [row.scopeId, row]));
-
-      const targetCounts = new Map<string, number>();
-      const verifiedTargetCounts = new Map<string, number>();
-      for (const row of targetRows) {
-        targetCounts.set(row.scopeId, (targetCounts.get(row.scopeId) ?? 0) + 1);
-        if (row.verified) {
-          verifiedTargetCounts.set(
-            row.scopeId,
-            (verifiedTargetCounts.get(row.scopeId) ?? 0) + 1,
-          );
-        }
-      }
-
-      const runnerByScopeId = new Map<string, ScopeAttachedRunnerSummary>();
-      for (const row of runnerRows) {
-        runnerByScopeId.set(row.scopeId, {
-          id: row.runnerId,
-          name: row.runnerName,
-          status: row.runnerStatus,
-          type: row.runnerType,
-          metadata: row.runnerMetadata,
-        });
-      }
-
-      return new Map(
-        normalizedScopeIds.map((scopeId) => {
-          const codeSource = codeSourceByScopeId.get(scopeId) ?? null;
-          const connectedRepoCount = codeSource?.status === 'ready' ? 1 : 0;
-          return [
-            scopeId,
-            {
-              connectedRepoCount,
-              whiteboxEnabled: connectedRepoCount > 0,
-              codeSource: toPublicCodeSource(codeSource),
-              accessMaterialCount: accessMaterialCounts.get(scopeId) ?? 0,
-              targetCount: targetCounts.get(scopeId) ?? 0,
-              verifiedTargetCount: verifiedTargetCounts.get(scopeId) ?? 0,
-              attachedRunner: runnerByScopeId.get(scopeId) ?? null,
-            },
-          ];
-        }),
-      );
-  }
-
-  async getAttachedRunnerSummary(scopeId: string): Promise<ScopeAttachedRunnerSummary | null> {
-    const [row] = await this.db
-      .select({
-        id: runners.id,
-        name: runners.name,
-        status: runners.status,
-        type: runners.type,
-        metadata: runners.metadata,
-      })
-      .from(runnerScopeAssignments)
-      .innerJoin(runners, eq(runners.id, runnerScopeAssignments.runnerId))
-      .where(eq(runnerScopeAssignments.scopeId, scopeId))
-      .limit(1);
-
-    if (!row) {
-      return null;
-    }
-
-    return row;
+    return new Map(ids.map((scopeId) => {
+      const codeSource = codeSources.find((row) => row.scopeId === scopeId) ?? null;
+      const connectedRepoCount = codeSource?.status === 'ready' ? 1 : 0;
+      const ofScope = targets.filter((row) => row.scopeId === scopeId);
+      return [scopeId, {
+        connectedRepoCount,
+        whiteboxEnabled: connectedRepoCount > 0,
+        codeSource: toPublicCodeSource(codeSource),
+        accessMaterialCount: accessMaterialCounts.get(scopeId) ?? 0,
+        targetCount: ofScope.length,
+        verifiedTargetCount: ofScope.filter((row) => row.verified).length,
+      }];
+    }));
   }
 }

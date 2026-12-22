@@ -30,7 +30,6 @@ import {
   StartRunService,
 } from '@/domains/security-ops/runs/StartRunService';
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { securityOpsRunSkillContextService } from '@/domains/security-ops/runs/RunSkillContextService';
 import { cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
@@ -63,7 +62,7 @@ import {
   RunsListQuerySchema,
 } from './runs.schemas';
 import { auditRequest } from './auditRequest';
-import { customerRunnerId, customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
+import { withRunUiFlags } from './runPublicProjection';
 import { organizationOfRequest } from './organizationOfRequest';
 
 const isComplianceAgentWorkflowEnabled = (): boolean => {
@@ -197,14 +196,12 @@ const createRunSessionStatusPort = (
 });
 
 const RUN_STATUS_FILTERS: Record<string, string[]> = {
-  queued: ['queued'],
   running: ['running'],
   paused: [
     'credits_exhausted',
     'user_paused',
     'awaiting_user',
     'awaiting_approval',
-    'runner_unavailable',
     'system_paused',
   ],
   completed: ['completed'],
@@ -236,7 +233,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
@@ -285,7 +281,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -347,7 +342,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             displayId: `#r${run.displayId}`,
             findingsDiscovered: run.findingsCount,
             inventoryChanges: `+${run.inventoryAdded}`,
-            runnerName: customerRunnerName(run, run.runnerName),
           };
         }),
       );
@@ -387,7 +381,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
         vars,
       } = parsedBody.data;
@@ -402,7 +395,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget,
         trigger: trigger as 'manual' | 'scheduled' | 'event',
         vars,
         toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
@@ -411,18 +403,10 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       if (startResult.idempotentReplay) {
         res.status(200).json({
-          run: {
-            ...withRunUiFlags(startResult.run),
-            executionTarget: startResult.run.executionTarget,
-            runnerId: customerRunnerId(startResult.run),
-            runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-          },
+          run: withRunUiFlags(startResult.run),
           sessionId: startResult.sessionId,
-          policySlug: startResult.policySlug,
           warnings: startResult.warnings,
           idempotentReplay: true,
-          runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-          scheduling: schedulingProjection(startResult.run),
         });
         return;
       }
@@ -438,26 +422,16 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             goal: normalizedGoal,
             modelId: modelId ?? null,
             modelCategory: modelCategory ?? null,
-            executionTarget,
             trigger,
-            runnerId: startResult.runner?.id ?? null,
             status: startResult.run.status,
           },
         },
       });
 
-      res.status(startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-        },
+      res.status(201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to create run');
@@ -577,7 +551,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget: 'cloud',
         trigger: 'manual',
         toolPolicy: CODE_REVIEW_PLANNER_TOOL_POLICY,
         workflowDiscipline: 'code_review',
@@ -609,19 +582,11 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         });
       }
 
-      res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-        },
+      res.status(startResult.idempotentReplay ? 200 : 201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
         idempotentReplay: startResult.idempotentReplay,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
         codeReview: {
           repository: snapshot.fullName,
           immutableCommitSha: snapshot.immutableCommitSha,
@@ -669,7 +634,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         sourceRunId: requestedSourceRunId,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
       } = parsedBody.data;
 
@@ -719,7 +683,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         userId,
         scopeId,
         goal:
-          `Generate a ${frameworkLabel} report from existing NullSquare evidence for this scope. ` +
+          `Generate a ${frameworkLabel} report from existing Null AI evidence for this scope. ` +
           'Use deterministic compliance readiness context, cite only canonical findings, notes, HTTP exchanges, scanner observations, inventory facts, or artifact paths, and do not claim audit attestation or certification.',
         title: reportTitle,
         mission: {
@@ -739,7 +703,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
         modelId,
         modelCategory,
-        executionTarget,
         trigger,
         workflowDiscipline: 'compliance',
         complianceFrameworkKey: framework,
@@ -771,9 +734,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             goal: startResult.run.goal,
             modelId: modelId ?? null,
             modelCategory: modelCategory ?? null,
-            executionTarget,
             trigger,
-            runnerId: startResult.runner?.id ?? null,
             status: startResult.run.status,
             complianceReport: {
               framework,
@@ -783,19 +744,11 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
 
-      res.status(startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-        },
+      res.status(201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
         phaseId: startResult.phaseId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to create compliance report run');
@@ -843,7 +796,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         title: customTitle,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
         focus = 'assessment',
       } = parsedBody.data;
@@ -996,7 +948,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             : `${frameworkLabel} Readiness Assessment`),
         modelId,
         modelCategory,
-        executionTarget,
         trigger: trigger as 'manual' | 'scheduled' | 'event',
         vars: {
           complianceAssessment: complianceAssessmentContext,
@@ -1023,9 +974,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             goal: startResult.run.goal,
             modelId: modelId ?? null,
             modelCategory: modelCategory ?? null,
-            executionTarget,
             trigger,
-            runnerId: startResult.runner?.id ?? null,
             status: startResult.run.status,
             complianceAssessment: {
               framework,
@@ -1040,19 +989,11 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
 
-      res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-        },
+      res.status(startResult.idempotentReplay ? 200 : 201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
         idempotentReplay: startResult.idempotentReplay || undefined,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
         complianceAssessment: complianceAssessmentContext,
       });
     } catch (error) {
@@ -1068,9 +1009,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const detail = await runService.getById(orgId, req.params.id);
-      const runnerNameById = new Map(
-        (await runnerService.listRunners(orgId)).map((runner) => [runner.id, runner.name]),
-      );
 
       let scopeName = 'Unknown';
       let impactTolerance: 'non_destructive' | 'poc' | 'full' = 'non_destructive';
@@ -1092,8 +1030,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         impactTolerance,
         findingsDiscovered: detail.findingsCount,
         inventoryChanges: `+${detail.inventoryAdded}`,
-        runnerId: customerRunnerId(detail),
-        runnerName: customerRunnerName(detail, detail.runnerId ? runnerNameById.get(detail.runnerId) : null),
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to get run');
@@ -1166,14 +1102,8 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
 
       res.json({
-        run: {
-          ...withRunUiFlags(approval.run),
-          executionTarget: approval.run.executionTarget,
-          runnerId: customerRunnerId(approval.run),
-          runnerName: customerRunnerName(approval.run, approval.runnerName),
-        },
+        run: withRunUiFlags(approval.run),
         sessionId: approval.sessionId,
-        policySlug: approval.policySlug,
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to approve run');

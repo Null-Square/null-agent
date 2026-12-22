@@ -332,15 +332,26 @@ describe('DockerDriver', () => {
     );
   });
 
-  it('marks exec as timed out and aborts the process', async () => {
+  /** What the container was told to end, by the mark that its commands carry. */
+  const endedCommands = (driver: DockerDriver) => {
+    const execFileAsync = vi.fn().mockResolvedValue({ stdout: '', stderr: '' });
+    (driver as any).execFileAsync = execFileAsync;
+    return () => execFileAsync.mock.calls.map(([, args]) => ({ containerId: args[1], label: args.at(-1) }));
+  };
+  const labelOfCommand = () =>
+    mocks.spawn.mock.calls[0][1].find((arg: string) => arg.startsWith('NULL_AI_COMMAND=')).split('=')[1];
+
+  it('ends a command that takes too long in the container too', async () => {
     vi.useFakeTimers();
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);
     const driver = new DockerDriver(log);
+    const ended = endedCommands(driver);
 
     const resultPromise = driver.exec('cid-1', {
       cmd: 'sleep 10',
       timeoutMs: 10,
+      sessionId: 'session-1',
     });
 
     await vi.advanceTimersByTimeAsync(20);
@@ -350,13 +361,16 @@ describe('DockerDriver', () => {
     expect(result.timedOut).toBe(true);
     expect(result.exitCode).toBe(1);
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(labelOfCommand()).toMatch(/^session-1\/[0-9a-f-]{36}$/);
+    expect(ended()).toEqual([{ containerId: 'cid-1', label: labelOfCommand() }]);
     vi.useRealTimers();
   });
 
-  it('marks exec as aborted when the signal fires', async () => {
+  it('ends a stopped command in the container too', async () => {
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);
     const driver = new DockerDriver(log);
+    const ended = endedCommands(driver);
     const controller = new AbortController();
 
     const resultPromise = driver.exec('cid-1', {
@@ -370,6 +384,28 @@ describe('DockerDriver', () => {
 
     expect(result.aborted).toBe(true);
     expect(result.abortReason).toBe('Aborted by operator');
+    expect(ended()).toEqual([{ containerId: 'cid-1', label: labelOfCommand() }]);
+  });
+
+  it('starts nothing once it was stopped', async () => {
+    const result = await new DockerDriver(log).exec('cid-1', { cmd: 'echo hi', signal: AbortSignal.abort() });
+
+    expect(result).toMatchObject({ aborted: true, exitCode: 1 });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it('reports a stopped command even when its container is gone', async () => {
+    const child = makeChild();
+    mocks.spawn.mockReturnValue(child);
+    const driver = new DockerDriver(log);
+    (driver as any).execFileAsync = vi.fn().mockRejectedValue(new Error('No such container: cid-1'));
+    const controller = new AbortController();
+
+    const resultPromise = driver.exec('cid-1', { cmd: 'echo hi', signal: controller.signal });
+    controller.abort();
+    child.emit('close', null);
+
+    await expect(resultPromise).resolves.toMatchObject({ aborted: true });
   });
 
   it('rejects docker build failures', async () => {

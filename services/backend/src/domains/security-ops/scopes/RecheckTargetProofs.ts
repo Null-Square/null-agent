@@ -51,6 +51,12 @@ const describeMissing = (proof: Proof): { missing: string; remedy: string } => {
       remedy: 'List it there again',
     };
   }
+  if (proof.method === 'none') {
+    return {
+      missing: `${proof.host} is not named in NULL_AI_PRIVATE_NETWORKS, so the sandbox cannot reach it`,
+      remedy: 'Name it there',
+    };
+  }
   const steps = buildTargetVerificationInstructions(proof.host, proof.token ?? '');
   return proof.method === 'dns_txt'
     ? {
@@ -127,7 +133,7 @@ export class RecheckTargetProofs {
       .innerJoin(scopes, and(eq(scopes.id, scopeTargets.scopeId), ne(scopes.status, 'archived')))
       .where(and(
         eq(scopeTargets.verified, true),
-        inArray(scopeTargets.verificationMethod, ['dns_txt', 'http_well_known', 'lab'] satisfies StandingProofMethod[]),
+        inArray(scopeTargets.verificationMethod, ['dns_txt', 'http_well_known', 'lab', 'none'] satisfies StandingProofMethod[]),
       ));
 
     const proofs = new Map<string, Proof>();

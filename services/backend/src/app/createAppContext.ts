@@ -39,8 +39,6 @@ import { SessionJournalRecoveryService } from '@/domains/agent-brain/application
 import { SessionLifecycleService } from '@/domains/agent-brain/application/services/SessionLifecycleService';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SESSION_RETENTION_INTERVAL_MS } from '@/config/timeouts';
-import { runnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { AdvisoryRepository } from '@/domains/security-ops/advisories/AdvisoryRepository';
 import { AdvisorySyncService } from '@/domains/security-ops/advisories/AdvisorySyncService';
@@ -78,8 +76,6 @@ import {
 } from '@/domains/security-ops/findings/FindingDispositionVerificationWorker';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { RunControlSignalListener } from '@/domains/security-ops/runs/RunControlSignal';
-import { loadCloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
-import { CapacityLeaseService } from '@/domains/security-ops/runs/scheduling/CapacityLeaseService';
 import {
   SystemRecoveryWorker,
   createSystemRecoveryRepositories,
@@ -319,7 +315,6 @@ export const createAppContext = async (
   });
 
   const { appRole, enableWorkers } = resolveProcessRole(envConfig);
-  const cloudSchedulingConfig = loadCloudRunSchedulingConfig(process.env, effectiveConfig.sandbox);
   const agentSessionHistoryService = new AgentSessionHistoryService(effectiveConfig);
 
   const [
@@ -374,9 +369,9 @@ export const createAppContext = async (
 
   ensureS3Buckets(s3Bundle);
   if (enableWorkers) {
+    // The app stays usable without a sandbox. Whoever starts an assessment is told, and it is looked for again.
     await sandboxPort.preflight().catch((err) => {
-      logger.error({ err }, '[AppContext] Sandbox preflight failed');
-      throw err;
+      logger.error({ err }, '[AppContext] The sandbox is not ready; assessments cannot start until it is');
     });
 
     // Clean up orphan containers from previous backend crashes/restarts
@@ -538,19 +533,11 @@ export const createAppContext = async (
     // Stale session detection is now handled by orchestrator timeouts
     // and periodic dead session cleanup above
 
-    // No Redis health checks needed - Redis is no longer used
-    logger.info('[AppContext] Redis removed - using PostgreSQL-only storage');
-
-
     // If sandbox fails, tool execution will fail fast and user can retry
-
-    // Over-engineered Active→Archived→Deleted lifecycle removed per GPT 5.2 research
-    // Simple retention: session TTL + ON DELETE CASCADE handles cleanup
 
     if (isWorkerRole) {
       const securityOpsOrgService = new OrganizationService(db);
       const securityOpsScopeService = new ScopeService(db);
-      const securityOpsRunnerService = new RunnerService(db);
       const securityOpsRunSkillContextService = new RunSkillContextService();
       const securityOpsWorkspaceProjectionService = new WorkspaceProjectionService(db);
       const securityOpsRepositories = createAgentRepositories();
@@ -576,11 +563,9 @@ export const createAppContext = async (
         agentServices.policyFacade,
       );
       const failedEventService = new FailedEventService(db);
-      const capacityLeaseService = new CapacityLeaseService(db, cloudSchedulingConfig);
       const startRunService = new StartRunService({
         runService: securityOpsRunService,
         scopeService: securityOpsScopeService,
-        runnerService: securityOpsRunnerService,
         sessionService: securityOpsSessionService,
         agentServices,
         sessionRepository: securityOpsSessionRepository,
@@ -590,10 +575,6 @@ export const createAppContext = async (
         // must close, so an exposure is answered by an assessment the customer
         // already bought rather than decaying into an unread notification.
         exposureLeadInjector: new ExposureLeadInjector(db),
-        cloudScheduling: {
-          config: cloudSchedulingConfig,
-          leases: capacityLeaseService,
-        },
       });
       startRunServiceRef = startRunService;
 
@@ -604,10 +585,7 @@ export const createAppContext = async (
         replans: recoveryRepositories.replans,
         runService: securityOpsRunService,
         startRunService,
-        leases: capacityLeaseService,
-        config: cloudSchedulingConfig,
         agentServices,
-        runnerConnections: runnerConnectionRegistry,
         journalRecovery: new SessionJournalRecoveryService(
           sessionEventJournal,
           new ToolExecutionAdapter(db),
@@ -858,38 +836,6 @@ export const createAppContext = async (
           '[ThreatWatch] Scheduler installed; sync is controlled from settings',
         );
       }
-
-      // Automations can start when a private runner has been away for a while.
-      repeat(lifecycle, { label: 'Runners', everyMs: 60_000 }, async () => {
-        for (const runner of await securityOpsRunnerService.findNewlyAbsentRunners()) {
-          logger.warn({ runnerId: runner.id, organizationId: runner.organizationId }, '[Runners] A private runner is away');
-          const payload = {
-            runnerId: runner.id,
-            runnerName: runner.name,
-            status: 'offline',
-            lastHeartbeatAt: runner.lastHeartbeatAt?.toISOString() ?? null,
-          };
-          try {
-            await automationService.evaluateEvent(runner.organizationId, { type: 'runner_offline', payload });
-          } catch (error) {
-            logger.error(
-              { err: error, runnerId: runner.id, organizationId: runner.organizationId },
-              '[Runners] Failed to dispatch runner-offline automation event',
-            );
-            await failedEventService.recordFailure({
-              organizationId: runner.organizationId,
-              eventType: 'automation.evaluate_event',
-              payload: {
-                channel: 'automation',
-                source: 'workers.runner_absence',
-                eventType: 'runner_offline',
-                eventPayload: payload,
-              },
-              error,
-            });
-          }
-        }
-      });
 
       // Automation and notification events that failed are tried again.
       repeat(lifecycle, { label: 'FailedEvents', everyMs: 60_000 }, async () => {

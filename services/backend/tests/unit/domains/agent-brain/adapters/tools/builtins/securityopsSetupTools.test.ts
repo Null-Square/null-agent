@@ -60,7 +60,6 @@ const baseScope = {
   organizationId: 'org-1',
   name: 'Prod',
   status: 'active',
-  executionNetwork: 'external',
   safeMode: true,
   mission: null,
   stealthPosture: 'coordinated',
@@ -76,7 +75,6 @@ const baseScope = {
   accessMaterialCount: 0,
   targetCount: 0,
   verifiedTargetCount: 0,
-  attachedRunner: null,
 };
 
 const makeCtx = (): ToolContext => ({

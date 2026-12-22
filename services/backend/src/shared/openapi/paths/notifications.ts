@@ -8,7 +8,6 @@ import { ErrorResponseSchema, SuccessResponseSchema } from '../schemas';
 const NotificationTypeSchema = z.enum([
     'task_completed',
     'action_required',
-    'credits_low',
     'session_error',
     'system',
 ]);

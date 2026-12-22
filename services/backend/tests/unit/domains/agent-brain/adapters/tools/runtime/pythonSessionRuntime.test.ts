@@ -53,7 +53,8 @@ const readJsonFile = async (target: string): Promise<Record<string, any> | null>
 };
 
 const startSupervisor = async (options?: {
-  cloudPrivateBlock?: boolean;
+  /** What the person named in `.env`; without it the supervisor refuses nothing. */
+  ownNetwork?: { hosts: string[]; networks: string[] };
   enumerationLocalOnly?: boolean;
 }): Promise<SupervisorHarness> => {
   const python = await resolvePython();
@@ -79,7 +80,7 @@ const startSupervisor = async (options?: {
         workspace_root: workspaceDir,
         session_dir: sessionDir,
         inline_output_limit_chars: 100,
-        cloud_private_block: options?.cloudPrivateBlock === true,
+        ...(options?.ownNetwork ? { own_network: options.ownNetwork } : {}),
         enumeration_local_only: options?.enumerationLocalOnly === true,
         ...(options?.enumerationLocalOnly === true
           ? { artifact_write_root: enumerationArtifactRoot }
@@ -319,8 +320,8 @@ describe('python_session supervisor', () => {
       .resolves.toContain('x'.repeat(200));
   });
 
-  it('blocks private targets when replaying stored HTTP exchanges in cloud mode', async () => {
-    const harness = await startSupervisor({ cloudPrivateBlock: true });
+  it('refuses private targets when replaying stored HTTP exchanges', async () => {
+    const harness = await startSupervisor({ ownNetwork: { hosts: [], networks: [] } });
     harnesses.push(harness);
 
     await fs.writeFile(
@@ -342,11 +343,11 @@ describe('python_session supervisor', () => {
     const result = await harness.request({ action: 'replay', exchange_id: 'private-http-history' });
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Cloud execution cannot target private or reserved network addresses');
+    expect(result.error).toContain('The sandbox does not reach private or reserved addresses (127.0.0.1)');
   });
 
-  it('blocks saved PoC files with private target literals in cloud mode', async () => {
-    const harness = await startSupervisor({ cloudPrivateBlock: true });
+  it('refuses saved PoC files that name a private target', async () => {
+    const harness = await startSupervisor({ ownNetwork: { hosts: [], networks: [] } });
     harnesses.push(harness);
 
     const pocPath = path.join(harness.workspaceDir, '.artifacts', 'poc', 'private.py');
@@ -363,7 +364,7 @@ describe('python_session supervisor', () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Cloud execution cannot target private or reserved network addresses');
+    expect(result.error).toContain('The sandbox does not reach private or reserved addresses (127.0.0.1)');
   });
 
   it('restricts enumeration sessions to local parsing and task-scoped artifact writes', async () => {
@@ -407,18 +408,14 @@ describe('python_session supervisor', () => {
 });
 
 describe('executePythonSession guards', () => {
-  it('blocks private targets in cloud sessions before starting the supervisor', async () => {
+  it('blocks private targets before starting the supervisor', async () => {
     const writeFile = vi.fn();
     const exec = vi.fn();
     const readFile = vi.fn();
     const session = {
       id: 'session-python-cloud',
-      workspaceDir: 'C:/tmp/nullai-test',
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
+      workspaceDir: '/tmp/nullai-test',
+      flags: {},
     };
     const ctx = {
       sessionId: session.id,
@@ -441,7 +438,7 @@ describe('executePythonSession guards', () => {
     expect(result.data).toEqual(
       expect.objectContaining({
         success: false,
-        error: expect.stringContaining('Cloud execution cannot target private or reserved network addresses'),
+        error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
       }),
     );
     expect(writeFile).not.toHaveBeenCalled();

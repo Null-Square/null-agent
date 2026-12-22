@@ -30,18 +30,6 @@ export const writeJsonFileEnsuringParent = async (filePath: string, value: unkno
   await writeTextFileEnsuringParent(filePath, JSON.stringify(value, null, 2));
 };
 
-export const copyPathIfPresent = async (sourcePath: string, targetPath: string): Promise<boolean> => {
-  try {
-    await fs.access(sourcePath);
-  } catch {
-    return false;
-  }
-
-  await ensureDirectory(dirnameFsPath(targetPath));
-  await fs.cp(sourcePath, targetPath);
-  return true;
-};
-
 export const isFilePath = async (filePath: string): Promise<boolean> => {
   try {
     const stats = await fs.stat(filePath);

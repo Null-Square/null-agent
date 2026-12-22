@@ -223,7 +223,7 @@ export class S3StorageService {
    * - exists: false, reason: 'not_found' → 404/NoSuchKey (genuine missing)
    * - exists: false, reason: 's3_error' → infra failure (should retry)
    * 
-   * HARDENING: Per GPT 5.2 feedback - infra failures should not be treated as "missing".
+   * An outage of the storage must never read as "missing".
    */
   async objectExistsWithReason(key: string): Promise<
     | { exists: true }

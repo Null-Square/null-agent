@@ -8,8 +8,8 @@ import type { DatabaseClient } from '@/db/client';
 import { sql } from 'drizzle-orm';
 import {
   inventoryNotes,
-  runnerScopeAssignments,
   scopeAccessMaterials,
+  scopeTargets,
   scopes,
   scopeTestPersonas,
   type RunWorkflowDiscipline,
@@ -18,13 +18,9 @@ import type { OrganizationService, OrgContext } from '@/domains/security-ops/org
 import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
 import type { ComplianceFrameworkKey } from '@/domains/security-ops/compliance/frameworks';
 import { isComplianceFrameworkKey } from '@/domains/security-ops/compliance/profile';
-import { isIpv4InCidr, isPrivateIpv4Cidr } from '@null-ai/contracts';
+import { isPrivateIpv4Cidr } from '@null-ai/contracts';
 import { describeTargetReach } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import { logger } from '@/shared/logger';
-import {
-  DEFAULT_EXECUTION_TARGET,
-  type ExecutionTarget,
-} from './executionTargets';
 import { RunContextSkillFacade } from './RunContextSkillFacade';
 import type { RunPhaseKey } from './PhaseProfileRegistry';
 
@@ -203,18 +199,11 @@ const normalizeDocumentForPrompt = (value: string | null, maxChars: number): str
   return `${normalized.slice(0, maxChars).trimEnd()}\n[TRUNCATED]`;
 };
 
-const describeExecutionTargetAvailability = (scope: ScopeContext): string =>
-  scope.attachedRunner ? `cloud or attached runner (${scope.attachedRunner.name})` : 'cloud only';
-
-const describeSelectedExecutionTarget = (
-  scope: ScopeContext,
-  executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
-): string => {
-  if (executionTarget === 'scope_runner') {
-    return scope.attachedRunner ? `private runner (${scope.attachedRunner.name})` : 'private runner';
-  }
-  return 'cloud';
-};
+/** The private ranges of this scope. They are verified only while the person names them (ownNetwork). */
+const privateRangesOf = (scope: ScopeContext): string[] =>
+  scope.targets
+    .filter((target) => target.verified && target.type === 'cidr' && isPrivateIpv4Cidr(target.value))
+    .map((target) => target.value);
 
 const buildOobAvailabilityLine = (): string => {
   const hasServerUrl = Boolean(process.env.INTERACTSH_SERVER_URL?.trim());
@@ -230,130 +219,32 @@ const buildOobAvailabilityLine = (): string => {
   return `Out-of-band callback testing is unavailable for this run because ${reason}. Do not claim blind SSRF/RCE/XXE/log4j/DNS-exfil coverage; use only non-blind variants unless the operator enables OOB.`;
 };
 
-export function buildExecutionEnvironmentContext(
-  scope: ScopeContext,
-  executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
-): string {
-  const parts: string[] = ['=== EXECUTION ENVIRONMENT ==='];
-
-  if (executionTarget === 'scope_runner') {
-    const runnerName = scope.attachedRunner?.name ?? 'the attached private runner';
-    parts.push(`This run executes on ${runnerName} inside the organization's network.`);
-    parts.push(
-      'Shell commands, browser activity, and HTTP/network probes originate from that private runner, not from the computer that runs Null AI.',
-    );
-    parts.push(
-      'Internal hosts and services that are only reachable from within the organization network are accessible from this environment. Include internal network discovery in your plan: enumerate internal subnets, hostnames, and service ports that are not exposed to the internet.',
-    );
-    parts.push(
-      'Stay within the verified targets and Rules of Engagement for this scope. Private-runner network reachability does not expand the verified scope boundary—do not probe internal hosts outside it.',
-    );
-    parts.push(buildOobAvailabilityLine());
-    return parts.join('\n');
-  }
-
-  parts.push('This run executes on the computer that runs Null AI.');
-  parts.push(
-    'Private and internal services are out of reach from here, whatever this computer itself can reach.',
-  );
-  parts.push(
-    'Stay within the verified targets and Rules of Engagement for this scope. If internal-only access is required, the operator must select a private runner.',
-  );
-  parts.push(buildOobAvailabilityLine());
-  return parts.join('\n');
+export function buildExecutionEnvironmentContext(scope: ScopeContext): string {
+  const privateRanges = privateRangesOf(scope);
+  return [
+    '=== EXECUTION ENVIRONMENT ===',
+    'Shell commands, browser activity and network probes run in a sandbox on the computer that runs Null AI.',
+    ...(privateRanges.length > 0
+      ? [
+          `The operator opened these private networks to the sandbox: ${privateRanges.join(', ')}. Plan internal discovery inside them: hosts, names and service ports that the internet does not see.`,
+          'No other private address is reachable. If one of these networks does not answer, record that as a blocker instead of claiming coverage.',
+        ]
+      : [
+          'Private and internal addresses are out of reach, whatever this computer itself can reach. Do not plan work that needs them.',
+        ]),
+    'Stay within the verified targets and Rules of Engagement for this scope.',
+    buildOobAvailabilityLine(),
+  ].join('\n');
 }
-
-const parseRunnerIpv4InterfaceAddresses = (scope: ScopeContext): string[] => {
-  const raw = scope.attachedRunner?.metadata?.runnerNetworkAddresses;
-  if (!raw) {
-    return [];
-  }
-
-  return raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .slice(0, 16);
-};
-
-const extractIpv4FromRunnerInterface = (entry: string): string | null => {
-  const match = entry.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
-  return match?.[0] ?? null;
-};
-
-const buildPrivateRunnerNetworkPreflightContext = (
-  scope: ScopeContext,
-  executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
-): string => {
-  if (executionTarget !== 'scope_runner') {
-    return '';
-  }
-
-  const privateTargets = scope.targets
-    .filter((target) => target.verified && target.type === 'cidr' && isPrivateIpv4Cidr(target.value))
-    .map((target) => target.value);
-
-  const runnerAddresses = parseRunnerIpv4InterfaceAddresses(scope);
-  if (privateTargets.length === 0) {
-    const parts = ['=== PRIVATE RUNNER NETWORK PREFLIGHT ==='];
-    parts.push(
-      'No verified private CIDR targets are authorized for this scope. Private-runner reachability does not authorize localhost or LAN scanning by itself.',
-    );
-    if (runnerAddresses.length > 0) {
-      parts.push('Runner-reported IPv4 interfaces:');
-      for (const entry of runnerAddresses) {
-        parts.push(`  - ${entry}`);
-      }
-    }
-    parts.push('Only test verified targets unless the operator adds and verifies an internal CIDR target in this scope.');
-    return parts.join('\n');
-  }
-
-  const addressInsideAuthorizedTarget = runnerAddresses
-    .map(extractIpv4FromRunnerInterface)
-    .filter((value): value is string => Boolean(value))
-    .some((ip) => privateTargets.some((cidr) => isIpv4InCidr(ip, cidr)));
-
-  const parts = ['=== PRIVATE RUNNER NETWORK PREFLIGHT ==='];
-  parts.push('Authorized private CIDR targets:');
-  for (const target of privateTargets) {
-    parts.push(`  - ${target}`);
-  }
-
-  if (runnerAddresses.length > 0) {
-    parts.push('Runner-reported IPv4 interfaces:');
-    for (const entry of runnerAddresses) {
-      parts.push(`  - ${entry}`);
-    }
-  } else {
-    parts.push('Runner interface metadata is not available yet.');
-  }
-
-  if (runnerAddresses.length === 0 || !addressInsideAuthorizedTarget) {
-    parts.push(
-      'Before claiming internal coverage, inspect local interfaces/routes from the runner and record a blocker if the authorized private CIDR is not reachable.',
-    );
-  }
-  parts.push(
-    'Do not treat Docker bridge ranges such as 172.17.0.0/16 as customer internal coverage unless that exact range is an authorized target.',
-  );
-
-  return parts.join('\n');
-};
 
 export function buildScopeRunContext(
   scope: ScopeContext,
-  executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
   recipient: 'planner' | 'executor' | 'reporting' = 'executor',
 ): string {
   const parts: string[] = [];
 
   parts.push('=== SCOPE CONTEXT ===');
   parts.push(`Scope: ${scope.name}`);
-  if (recipient !== 'reporting') {
-    parts.push(`Execution Target Availability: ${describeExecutionTargetAvailability(scope)}`);
-    parts.push(`Selected Execution Target: ${describeSelectedExecutionTarget(scope, executionTarget)}`);
-  }
   parts.push('');
 
   parts.push('=== AUTHORITY BOUNDARY ===');
@@ -410,12 +301,7 @@ export function buildScopeRunContext(
   parts.push('');
 
   if (recipient !== 'reporting') {
-    parts.push(buildExecutionEnvironmentContext(scope, executionTarget));
-    const runnerPreflight = buildPrivateRunnerNetworkPreflightContext(scope, executionTarget);
-    if (runnerPreflight) {
-      parts.push('');
-      parts.push(runnerPreflight);
-    }
+    parts.push(buildExecutionEnvironmentContext(scope));
   }
 
   if (scope.whiteboxEnabled && recipient !== 'reporting') {
@@ -460,7 +346,6 @@ export function buildScopeRunContext(
 export function buildRunContext(
   org: OrgContext,
   scope: ScopeContext,
-  executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
   recipient: 'planner' | 'executor' | 'reporting' = 'planner',
 ): string {
   const parts: string[] = [];
@@ -480,7 +365,7 @@ export function buildRunContext(
     parts.push(organizationBriefParts.join('\n\n'));
   }
   parts.push('');
-  parts.push(buildScopeRunContext(scope, executionTarget, recipient));
+  parts.push(buildScopeRunContext(scope, recipient));
 
   return parts.join('\n');
 }
@@ -879,13 +764,6 @@ const formatPriorRunContext = (notes: StrategicMemoryNote[]): string => {
 const isStrategicMemoryNoteType = (value: string): value is StrategicMemoryNoteType =>
   (STRATEGIC_MEMORY_NOTE_TYPES as readonly string[]).includes(value);
 
-export function resolvePolicyForRunnerType(runnerType: string | null | undefined): string {
-  if (runnerType === 'private') {
-    return 'private-runner';
-  }
-  return 'network-enabled';
-}
-
 export class RunContextService {
   private readonly skillFacade: RunContextSkillFacade;
 
@@ -899,11 +777,10 @@ export class RunContextService {
   async buildExtraContextFromParts(
     orgId: string,
     scopeContext: ScopeContext,
-    executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
     recipient: 'planner' | 'executor' | 'reporting' = 'planner',
   ): Promise<string> {
     const orgContext = await this.deps.orgService.getOrgContext(orgId);
-    return buildRunContext(orgContext, scopeContext, executionTarget, recipient);
+    return buildRunContext(orgContext, scopeContext, recipient);
   }
 
   async buildAssignedSkillsContext(
@@ -1137,7 +1014,7 @@ export class RunContextService {
 
   private async resolveExecutionCapabilities(scopeId: string): Promise<RunExecutionCapabilities> {
     try {
-      const [credentialRows, personaRows, runnerRows, scopeRows] = await Promise.all([
+      const [credentialRows, personaRows, networkRows, scopeRows] = await Promise.all([
         this.db
           .select({ count: sql<number>`count(*)::int` })
           .from(scopeAccessMaterials)
@@ -1147,9 +1024,13 @@ export class RunContextService {
           .from(scopeTestPersonas)
           .where(eq(scopeTestPersonas.scopeId, scopeId)),
         this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(runnerScopeAssignments)
-          .where(eq(runnerScopeAssignments.scopeId, scopeId)),
+          .select({ value: scopeTargets.value })
+          .from(scopeTargets)
+          .where(and(
+            eq(scopeTargets.scopeId, scopeId),
+            eq(scopeTargets.type, 'cidr'),
+            eq(scopeTargets.verified, true),
+          )),
         this.db
           .select({ impactTolerance: scopes.impactTolerance })
           .from(scopes)
@@ -1158,19 +1039,19 @@ export class RunContextService {
       ]);
       const hasCredentials = Number(credentialRows[0]?.count ?? 0) > 0;
       const hasEvaluatorAccounts = Number(personaRows[0]?.count ?? 0) >= 2;
-      const hasPrivateRunner = Number(runnerRows[0]?.count ?? 0) > 0;
+      const hasPrivateNetwork = networkRows.some((row) => isPrivateIpv4Cidr(row.value));
       const mayProvisionSyntheticState = scopeRows[0]?.impactTolerance !== 'non_destructive';
       return {
         hasCredentials,
         hasEvaluatorAccounts,
-        hasPrivateRunner,
+        hasPrivateNetwork,
         credentialAvailability: hasCredentials
           ? 'available'
           : mayProvisionSyntheticState ? 'provisionable' : 'prohibited',
         evaluatorAccountAvailability: hasEvaluatorAccounts
           ? 'available'
           : mayProvisionSyntheticState ? 'provisionable' : 'prohibited',
-        privateRunnerAvailability: hasPrivateRunner ? 'available' : 'blocked',
+        privateNetworkAvailability: hasPrivateNetwork ? 'available' : 'blocked',
       };
     } catch (error) {
       logger.warn({ err: error, scopeId }, '[runs] Failed to resolve execution capabilities');

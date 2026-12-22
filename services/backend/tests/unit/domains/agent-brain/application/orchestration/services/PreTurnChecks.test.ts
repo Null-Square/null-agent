@@ -96,39 +96,6 @@ describe('PreTurnChecks', () => {
     });
   });
 
-  describe('private runner', () => {
-    const connections = (...ids: string[]) => ({ isConnected: (runnerId: string) => ids.includes(runnerId) });
-    const sessionOn = (securityops: Record<string, unknown>) => ({
-      ...baseSession,
-      flags: { securityops: { organizationId: 'org-1', ...securityops } },
-    });
-    const check = (runnerConnections: ReturnType<typeof connections>, session: Record<string, unknown>) =>
-      new PreTurnChecks({ tokenGuard: createTokenGuard(), runnerConnections }).execute({
-        sessionId: 's1',
-        session: session as any,
-        turnNumber: 1,
-      });
-    const onRunner = sessionOn({ executionTarget: 'scope_runner', runnerId: 'runner-1', runnerName: 'Office network' });
-
-    it('asks nothing of the model while the runner is away', async () => {
-      const result = await check(connections('another-runner'), onRunner);
-
-      expect(result).toMatchObject({
-        proceed: false,
-        haltReason: 'runner_unavailable',
-        haltEventData: { runnerId: 'runner-1', message: 'Office network is not connected.' },
-      });
-    });
-
-    it('goes on when the runner is there', async () => {
-      await expect(check(connections('runner-1'), onRunner)).resolves.toMatchObject({ proceed: true });
-    });
-
-    it('waits for no runner when the work is done on this computer', async () => {
-      await expect(check(connections(), sessionOn({ executionTarget: 'cloud' }))).resolves.toMatchObject({ proceed: true });
-    });
-  });
-
   describe('scope target ownership', () => {
     const scopedSession = {
       ...baseSession,

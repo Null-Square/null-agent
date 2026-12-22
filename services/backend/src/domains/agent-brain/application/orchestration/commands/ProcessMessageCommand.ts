@@ -115,11 +115,6 @@ const PRE_TURN_PREREQUISITES = [
     code: 'run.source_review_unauthorized',
     message: 'Source-review authorization could not be established for this run.',
   },
-  {
-    reason: 'runner_unavailable',
-    code: 'runner.unavailable',
-    message: 'The private runner is not connected.',
-  },
 ] as const;
 
 const findPreTurnPrerequisite = (haltReason: string) =>

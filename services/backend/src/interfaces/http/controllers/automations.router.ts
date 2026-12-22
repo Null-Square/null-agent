@@ -15,7 +15,6 @@ import {
 } from '@/domains/security-ops/runs/RunService';
 import { StartRunService } from '@/domains/security-ops/runs/StartRunService';
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { createAutomationRunExecutor } from '@/domains/security-ops/automations/buildAutomationRunExecutor';
@@ -81,7 +80,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
@@ -110,7 +108,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -212,7 +209,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory?: string | null;
         workflowDiscipline?: 'pentest' | 'compliance';
         complianceFrameworkKey?: ComplianceFrameworkKey | null;
-        executionTarget?: 'cloud' | 'scope_runner';
         goal?: string;
         triggerType?: 'scheduled' | 'continuous' | 'event';
         triggerConfig?: unknown;
@@ -237,7 +233,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory,
         workflowDiscipline: body.workflowDiscipline,
         complianceFrameworkKey: body.complianceFrameworkKey,
-        executionTarget: body.executionTarget,
         goal: body.goal,
         triggerType: body.triggerType,
         triggerConfig: body.triggerConfig,
@@ -256,7 +251,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
             modelCategory: created.modelCategory,
             workflowDiscipline: created.workflowDiscipline,
             complianceFrameworkKey: created.complianceFrameworkKey,
-            executionTarget: created.executionTarget,
             goal: created.goal,
             triggerType: created.triggerType,
             triggerConfig: created.triggerConfig,
@@ -304,7 +298,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory: string | null;
         workflowDiscipline: 'pentest' | 'compliance';
         complianceFrameworkKey: ComplianceFrameworkKey | null;
-        executionTarget: 'cloud' | 'scope_runner';
         goal: string;
         scopeId: string;
         isActive: boolean;
@@ -338,7 +331,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
             modelCategory: before.modelCategory,
             workflowDiscipline: before.workflowDiscipline,
             complianceFrameworkKey: before.complianceFrameworkKey,
-            executionTarget: before.executionTarget,
             goal: before.goal,
             triggerType: before.triggerType,
             triggerConfig: before.triggerConfig,
@@ -352,7 +344,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
             modelCategory: updated.modelCategory,
             workflowDiscipline: updated.workflowDiscipline,
             complianceFrameworkKey: updated.complianceFrameworkKey,
-            executionTarget: updated.executionTarget,
             goal: updated.goal,
             triggerType: updated.triggerType,
             triggerConfig: updated.triggerConfig,
@@ -390,7 +381,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
             modelCategory: before.modelCategory,
             workflowDiscipline: before.workflowDiscipline,
             complianceFrameworkKey: before.complianceFrameworkKey,
-            executionTarget: before.executionTarget,
             goal: before.goal,
             triggerType: before.triggerType,
             triggerConfig: before.triggerConfig,

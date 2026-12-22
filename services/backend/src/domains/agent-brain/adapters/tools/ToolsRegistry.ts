@@ -22,7 +22,6 @@ import type { ToolArgs, ToolModuleDefinition } from '@/domains/agent-brain/appli
 import type { ToolMeta } from '@/domains/agent-brain/application/tools/runtime/Tool';
 import { PlanRuntime } from '@/domains/agent-brain/application/tools/runtime/PlanRuntime';
 import { isResumablePlanBlockReason } from '@/domains/agent-brain/domain/helpers/PlanState';
-// SIMPLIFIED Dec 2025: Replaced complex ApprovalService with SimpleApprovalHelper
 import { SimpleApprovalHelper, ApprovalDeniedError } from '@/domains/agent-brain/application/services/SimpleApprovalHelper';
 import {
   ToolLifecycleHookRegistry,
@@ -359,8 +358,6 @@ export class ToolsRegistry {
     this.config = resolvedOptions.config;
     this.runtimeHostCapabilities = resolvedOptions.runtimeHostCapabilities;
     this.workerDelegation = resolvedOptions.workerDelegation;
-    // SIMPLIFIED Dec 2025: Removed AutomationModePolicy coupling with approval
-    // Using SimpleApprovalHelper instead of complex ApprovalService
     this.approvalHelper = new SimpleApprovalHelper(sessionStore, streamBroker);
     this.toolExecutionDb = resolvedOptions.toolExecutionDb;
     this.planRuntime = new PlanRuntime({
@@ -501,13 +498,7 @@ export class ToolsRegistry {
       return this.activatePlanStep(sessionId, explicit) as unknown as PlanItem;
     }
 
-    // DISABLED Dec 2025: Inference creates unpredictable UX ("why did that step get marked?")
-    // Users should use plan_set_step_status tool explicitly for deterministic behavior.
-    // Codex/Claude feel seamless because state changes are explicit and visible.
-    // const inferred = this.planInferenceService.inferPlanStep(session, toolName, args);
-    // if (inferred) {
-    //   return this.activatePlanStep(sessionId, inferred) as unknown as PlanItem;
-    // }
+    // A step is never guessed from the tool that ran: the agent marks its steps with plan_set_step_status.
 
     if (
       session.currentPlanStepId &&
@@ -1903,9 +1894,6 @@ export class ToolsRegistry {
   ): Promise<unknown> {
     const status = normalizeToolExecutionStatus(record);
     if (status === 'succeeded') {
-      console.log(
-        `[ToolsRegistry] Idempotent hit: ${toolName} (${record.toolCallId}) already succeeded, returning cached result`,
-      );
       return record.result;
     }
     if (status === 'claimed') {

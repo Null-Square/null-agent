@@ -61,7 +61,6 @@ import { TurnFailurePolicy } from './services/TurnFailurePolicy';
 import { ProcessMessageCommand } from './commands/ProcessMessageCommand';
 import { HandleApprovalResumeCommand } from './commands/HandleApprovalResumeCommand';
 import { SessionLifecycleService } from '../services/SessionLifecycleService';
-import type { RunnerConnections } from '@/domains/security-ops/runners/runnerSession';
 import { SecurityOpsToolService } from '@/domains/security-ops/tools/SecurityOpsToolService';
 import { db } from '@/db/client';
 
@@ -77,7 +76,6 @@ export interface OrchestratorOptions {
   artifactService: ArtifactServicePort;
   usageStore?: UsageStorePort;
   scopeVerificationPort?: ScopeVerificationPort;
-  runnerConnections?: RunnerConnections;
   tracesS3?: TurnRunnerDeps['tracesS3'];
   traceRecorder?: SessionTraceRecorder;
   config?: ResolvedConfig;
@@ -291,7 +289,6 @@ export class OrchestratorAdapter {
     this.preTurnChecks = new PreTurnChecks({
       sandboxHealthChecker: this.sandboxHealthChecker,
       scopeVerificationPort: options.scopeVerificationPort,
-      runnerConnections: options.runnerConnections,
       tokenGuard,
       workContinuationGuard,
     });

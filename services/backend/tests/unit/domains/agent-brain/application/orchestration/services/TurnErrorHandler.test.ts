@@ -79,8 +79,7 @@ describe('TurnErrorHandler: who interrupted the turn', () => {
     return turnStream.aborted.mock.calls[0][0];
   };
 
-  it('does not blame the operator for a runner that left or a server that restarts', async () => {
-    await expect(abortedBecauseOf('runner_unavailable')).resolves.toMatch(/private runner is not connected/);
+  it('does not blame the operator for a server that restarts', async () => {
     await expect(abortedBecauseOf('application_shutdown')).resolves.toMatch(/server is restarting/);
   });
 

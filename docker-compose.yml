@@ -15,8 +15,9 @@
 #   sandbox         where the backend starts each sandbox (the agent's commands, and its browser, which runs
 #                   in the sandbox and is driven through docker exec) and Juice Shop. It has
 #                   no address on the host side, so its only way out is sandbox-gateway, which sends
-#                   it to the internet and drops anything for a private or local address, Docker
-#                   Desktop's host.docker.internal included. Requires Docker Engine 28.1 or later.
+#                   it to the internet and to the private networks you name in NULL_AI_PRIVATE_NETWORKS,
+#                   and drops anything for another private or local address, Docker Desktop's
+#                   host.docker.internal included. Requires Docker Engine 28.2 or later.
 #   sandbox-egress  sandbox-gateway's way out, with nothing else on it.
 name: null-ai
 
@@ -66,9 +67,10 @@ services:
 
   sandbox-gateway:
     # The sandboxes' default gateway. It claims the sandbox network's gateway address (the host side
-    # has none) and forwards to the internet only; private, loopback, link-local, shared and Docker
-    # Desktop addresses are refused, so a sandbox cannot reach this computer's services or your LAN.
-    # Traffic between sandboxes and Juice Shop stays on the sandbox network and never passes here.
+    # has none) and forwards to the internet, and to the private networks you name. Every other private,
+    # loopback, link-local, shared and Docker Desktop address is refused, so a sandbox cannot reach this
+    # computer's services or your LAN. Traffic between sandboxes and Juice Shop stays on the sandbox
+    # network and never passes here.
     build:
       dockerfile_inline: |
         # syntax=docker/dockerfile:1.7
@@ -89,6 +91,25 @@ services:
         iptables -P FORWARD DROP
         iptables -F FORWARD
         iptables -A FORWARD -i egress0 -o sandbox0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        # Docker's own address on the way out belongs to this computer, whatever range is named below.
+        iptables -A FORWARD -i sandbox0 -d "$$(ip -o -4 addr show dev egress0 | awk '{print $$4; exit}')" \
+          -j REJECT --reject-with icmp-net-prohibited
+        named=
+        for range in $$(printf %s "$${NULL_AI_PRIVATE_NETWORKS:-}" | tr ',' ' '); do
+          case "$$range" in */*) ;; *) range="$$range/32" ;; esac
+          case "$$range" in
+            10.*) widest=8 ;;
+            172.1[6-9].*|172.2[0-9].*|172.3[01].*) widest=12 ;;
+            192.168.*) widest=16 ;;
+            *) widest=33 ;;
+          esac
+          if [ "$${range#*/}" -ge "$$widest" ] 2>/dev/null \
+            && iptables -A FORWARD -i sandbox0 -o egress0 -d "$$range" -j ACCEPT 2>/dev/null; then
+            named="$$named $$range"
+          else
+            echo "sandbox-gateway: ignored $$range in NULL_AI_PRIVATE_NETWORKS, not a private network" >&2
+          fi
+        done
         for range in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \
           192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4; do
           iptables -A FORWARD -i sandbox0 -d "$$range" -j REJECT --reject-with icmp-net-prohibited
@@ -100,13 +121,15 @@ services:
         iptables -t nat -A POSTROUTING -o egress0 -j MASQUERADE
         ip6tables -P FORWARD DROP 2>/dev/null || true
         ip6tables -P INPUT DROP 2>/dev/null || true
-        echo "sandbox-gateway: $$gateway on sandbox0 forwards to the internet only"
+        echo "sandbox-gateway: $$gateway on sandbox0 forwards to the internet and to:$${named:- no private network}"
         touch /run/sandbox-gateway.ready
         exec sleep infinity
         EOF
         ENTRYPOINT ["/usr/local/bin/sandbox-gateway"]
     image: null-ai-sandbox-gateway:local
     restart: unless-stopped
+    environment:
+      NULL_AI_PRIVATE_NETWORKS: "${NULL_AI_PRIVATE_NETWORKS:-}"
     init: true
     read_only: true
     tmpfs:
@@ -170,6 +193,8 @@ services:
       WORKSPACE_ROOT: "${NULL_AI_WORKSPACE_ROOT:-/var/lib/null-ai/workspaces}"
       # Practice targets that verify as "lab" (the lab profile's Juice Shop). Set it empty to turn off.
       NULL_AI_LAB_TARGETS: "${NULL_AI_LAB_TARGETS-juice-shop.lab}"
+      # Private networks you test from this computer. sandbox-gateway opens the same ones.
+      NULL_AI_PRIVATE_NETWORKS: "${NULL_AI_PRIVATE_NETWORKS:-}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       # Model keys, stored (encrypted) as the seeded models' keys on start.
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"

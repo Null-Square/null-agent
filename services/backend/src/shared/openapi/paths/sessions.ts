@@ -13,14 +13,13 @@ import {
 } from '../schemas';
 import { timelineEntrySchema } from '@null-ai/contracts';
 
-const SessionPauseReasonSchema = z.enum(['manual', 'approval', 'credits', 'runner', 'system']).nullable();
+const SessionPauseReasonSchema = z.enum(['manual', 'approval', 'credits', 'system']).nullable();
 const SessionInteractionTypeSchema = z.enum(['none']);
 const DesiredSessionExecutionSchema = z.enum(['running', 'stopped']);
 const SessionExecutionConditionSchema = z.enum([
     'executing',
     'waiting_approval',
     'waiting_credits',
-    'waiting_runner',
     'waiting_prerequisite',
     'recovering',
     'completed',

@@ -149,12 +149,6 @@ const scopeServiceMocks = vi.hoisted(() => ({
   getScopeContext: vi.fn(),
 }));
 
-const runnerServiceMocks = vi.hoisted(() => ({
-  resolveRunner: vi.fn(),
-  getRunner: vi.fn(),
-  listRunners: vi.fn(),
-}));
-
 const runServiceMocks = vi.hoisted(() => ({
   countPlanConcurrentRuns: vi.fn(),
   buildRunIdempotencyKey: vi.fn(),
@@ -212,7 +206,6 @@ const workspaceProjectionServiceMocks = vi.hoisted(() => ({
 
 const accessControlMocks = vi.hoisted(() => ({
   enforceRunCreation: vi.fn(),
-  enforcePrivateRunnerAccess: vi.fn(),
   enforceComplianceAccess: vi.fn(),
   enforceRunObservabilityAccess: vi.fn(),
 }));
@@ -255,14 +248,6 @@ vi.mock('@/domains/security-ops/scopes/ScopeService', () => ({
   },
 }));
 
-vi.mock('@/domains/security-ops/runners/RunnerService', () => ({
-  RunnerService: class MockRunnerService {
-    resolveRunner = runnerServiceMocks.resolveRunner;
-    getRunner = runnerServiceMocks.getRunner;
-    listRunners = runnerServiceMocks.listRunners;
-  },
-}));
-
 vi.mock('@/domains/security-ops/compliance/ComplianceReadinessService', () => ({
   ComplianceReadinessService: class MockComplianceReadinessService {
     getScopeReadiness = complianceReadinessServiceMocks.getScopeReadiness;
@@ -283,10 +268,7 @@ vi.mock('@/domains/security-ops/runs/writeScopeCredentialsFile', () => ({
 vi.mock('@/domains/security-ops/runs/RunService', () => ({
   buildScopeRunContext: vi.fn(
     () =>
-      '=== SCOPE CONTEXT ===\nScope: Internal Scope\n\n=== EXECUTION ENVIRONMENT ===\nThis run executes from the cloud-managed environment.',
-  ),
-  resolvePolicyForRunnerType: vi.fn((runnerType: string | null | undefined) =>
-    runnerType === 'private' ? 'sandboxed' : 'network-enabled',
+      '=== SCOPE CONTEXT ===\nScope: Internal Scope\n\n=== EXECUTION ENVIRONMENT ===\nShell commands run in a sandbox on the computer that runs Null AI.',
   ),
   deriveRunDisplayState: vi.fn(
     (run: {
@@ -304,7 +286,6 @@ vi.mock('@/domains/security-ops/runs/RunService', () => ({
       );
 
       switch (run.status) {
-        case 'queued':
         case 'running':
         case 'completed':
         case 'failed':
@@ -429,8 +410,6 @@ describe('runs.router contract', () => {
     });
     scopeServiceMocks.getScopeContext.mockResolvedValue({
       name: 'Internal Scope',
-      executionNetwork: 'external',
-      attachedRunner: null,
       targets: [{ type: 'domain', value: 'app.example.com', verified: true }],
       mission: null,
       stealthPosture: 'coordinated',
@@ -447,20 +426,6 @@ describe('runs.router contract', () => {
       accessMaterials: [],
     });
 
-    runnerServiceMocks.resolveRunner.mockResolvedValue({
-      id: 'runner-1',
-      name: 'Private Runner',
-      type: 'private',
-      status: 'online',
-    });
-    runnerServiceMocks.getRunner.mockResolvedValue({
-      id: 'runner-1',
-      name: 'Private Runner',
-      type: 'private',
-      status: 'online',
-    });
-    runnerServiceMocks.listRunners.mockResolvedValue([]);
-
     runServiceMocks.buildRunIdempotencyKey.mockReturnValue('idem-1');
     runServiceMocks.countPlanConcurrentRuns.mockResolvedValue(0);
     runServiceMocks.getByIdempotencyKey.mockResolvedValue(null);
@@ -472,7 +437,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
     });
     runServiceMocks.transitionStatus.mockResolvedValue({
       id: 'run-1',
@@ -483,7 +447,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
     });
     runServiceMocks.enforceScopeConcurrencyLimit.mockResolvedValue(undefined);
     runServiceMocks.enforceRunPrerequisites.mockResolvedValue([]);
@@ -503,7 +466,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: DEFAULT_ASSESSMENT_GOAL,
-        runnerId: 'runner-1',
       },
     });
     runServiceMocks.hasPhaseSessionHistory.mockResolvedValue(false);
@@ -521,7 +483,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
       executorSessionId: 'session-phase',
     });
     runServiceMocks.attachValidationQueueToPhase.mockResolvedValue([]);
@@ -533,7 +494,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
       executorSessionId: null,
     });
     runServiceMocks.cancel.mockResolvedValue(undefined);
@@ -573,7 +533,6 @@ describe('runs.router contract', () => {
         limits: { maxConcurrentRuns: 3 },
       },
     });
-    accessControlMocks.enforcePrivateRunnerAccess.mockResolvedValue(undefined);
     accessControlMocks.enforceComplianceAccess.mockResolvedValue(undefined);
     accessControlMocks.enforceRunObservabilityAccess.mockResolvedValue(undefined);
     modelConfigPortMocks.getModel.mockResolvedValue(TEST_MODEL);
@@ -581,7 +540,6 @@ describe('runs.router contract', () => {
 
   const createAccessControlMock = () => ({
     enforceRunCreation: accessControlMocks.enforceRunCreation,
-    enforcePrivateRunnerAccess: accessControlMocks.enforcePrivateRunnerAccess,
     enforceComplianceAccess: accessControlMocks.enforceComplianceAccess,
     enforceRunObservabilityAccess: accessControlMocks.enforceRunObservabilityAccess,
   });
@@ -624,7 +582,10 @@ describe('runs.router contract', () => {
           orchestrator: options?.orchestrator ?? {
             processMessage: vi.fn().mockResolvedValue(undefined),
           },
-          sandbox: { destroy: vi.fn().mockResolvedValue(undefined) },
+          sandbox: {
+            destroy: vi.fn().mockResolvedValue(undefined),
+            requireReady: vi.fn().mockResolvedValue(undefined),
+          },
           sandboxProfileRegistry: {},
           ports: {},
           agentEngine: options?.agentEngine ?? {},
@@ -659,7 +620,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
     });
     runPhaseRepositoryMocks.listByRunId.mockResolvedValueOnce([
       makeRunPhase({
@@ -765,7 +725,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
     });
     runPhaseRepositoryMocks.listByRunId.mockResolvedValueOnce([
       makeRunPhase({
@@ -807,12 +766,6 @@ describe('runs.router contract', () => {
   });
 
   it('returns run detail with merged planner and executor usage totals', async () => {
-    runnerServiceMocks.listRunners.mockResolvedValueOnce([
-      {
-        id: 'runner-1',
-        name: 'Private Runner',
-      },
-    ]);
     runServiceMocks.getById.mockResolvedValueOnce({
       id: 'run-usage-1',
       scopeId: 'scope-1',
@@ -822,7 +775,6 @@ describe('runs.router contract', () => {
       status: 'running',
       trigger: 'manual',
       goal: 'Assess API auth flow',
-      runnerId: 'runner-1',
       findingsCount: 2,
       inventoryAdded: 1,
       usageSummary: {
@@ -876,7 +828,6 @@ describe('runs.router contract', () => {
       activeSessionId: 'session-executor',
       awaitingPlanApproval: false,
       scopeName: 'Internal Scope',
-      runnerName: 'Private Runner',
       usageSummary: {
         total: {
           credits: 8.25,
@@ -985,6 +936,7 @@ describe('runs.router contract', () => {
           orchestrator: {
             processMessage: vi.fn().mockResolvedValue(undefined),
           },
+          sandbox: { requireReady: vi.fn().mockResolvedValue(undefined) },
           sandboxProfileRegistry: {},
           ports: {},
           agentEngine: {},
@@ -1020,7 +972,7 @@ describe('runs.router contract', () => {
     expect(response.status).toBe(201);
     expect(response.body.run.id).toBe('run-1');
     expect(response.body.run.activeSessionId).toBe('session-1');
-    expect(response.body.runner.id).toBe('runner-1');
+    expect(response.body.sessionId).toBe('session-1');
     expect(response.body.warnings).toEqual([]);
 
     expect(sessionServiceMocks.createSession).toHaveBeenCalledWith(
@@ -1061,14 +1013,8 @@ describe('runs.router contract', () => {
         organizationId: 'org-1',
         scopeId: 'scope-1',
         runId: 'run-1',
-        executionTarget: 'cloud',
       }),
     );
-    const cloudSecurityOpsFlags = sessionStore.mergeFlagNamespaceAsync.mock.calls.find(
-      ([sessionId, namespace]) => sessionId === 'session-1' && namespace === 'securityops',
-    )?.[2] as Record<string, unknown> | undefined;
-    expect(cloudSecurityOpsFlags).not.toHaveProperty('runnerId');
-    expect(cloudSecurityOpsFlags).not.toHaveProperty('runnerName');
     expect(sessionStore.recordInternalContinuationInputAsync).toHaveBeenCalledWith(
       'session-1',
       expect.objectContaining({
@@ -1098,7 +1044,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Dedicated SOC 2 readiness assessment.',
-        runnerId: 'runner-1',
       },
     });
 
@@ -1271,7 +1216,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Dedicated GDPR Readiness assessment.',
-        runnerId: 'runner-1',
       },
     });
 
@@ -1413,7 +1357,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Dedicated ISO 27001 readiness assessment.',
-        runnerId: 'runner-1',
       },
     });
 
@@ -1553,7 +1496,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Dedicated HIPAA Security Rule readiness assessment.',
-        runnerId: 'runner-1',
       },
     });
 
@@ -1680,7 +1622,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Dedicated PCI DSS v4.0.1 readiness assessment.',
-        runnerId: 'runner-1',
       },
     });
 
@@ -1877,7 +1818,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Assess authentication attack surface',
-        runnerId: null,
       },
     });
 
@@ -1897,7 +1837,6 @@ describe('runs.router contract', () => {
 
     expect(response.status).toBe(201);
     expect(response.body.run.id).toBe('run-goal-1');
-    expect(response.body.runner?.id).toBe('runner-1');
     expect(sessionServiceMocks.createSession).toHaveBeenCalledWith(
       expect.objectContaining({
         scopeId: 'scope-1',
@@ -1921,7 +1860,6 @@ describe('runs.router contract', () => {
       expect.objectContaining({
         plannerSessionId: 'session-planner',
         goal: 'Assess authentication attack surface',
-        runnerId: 'runner-1',
       }),
     );
 
@@ -1965,7 +1903,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Assess this target',
-        runnerId: null,
       },
     });
 
@@ -1979,7 +1916,6 @@ describe('runs.router contract', () => {
       goal: 'Benchmark this target',
       plan: '# Auto Approved Plan',
       assignedSkillSlugs: ['xss'],
-      runnerId: null,
       executorSessionId: null,
     };
 
@@ -2061,7 +1997,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: 'Manual safe-mode run',
-        runnerId: null,
       },
     });
     runServiceMocks.reconcileBySessionId.mockResolvedValueOnce({
@@ -2074,7 +2009,6 @@ describe('runs.router contract', () => {
       goal: 'Manual safe-mode run',
       plan: '# Approval Required Plan',
       assignedSkillSlugs: ['xss'],
-      runnerId: null,
       executorSessionId: null,
     });
 
@@ -2123,7 +2057,6 @@ describe('runs.router contract', () => {
       goal: 'Assess API auth flow',
       plan: '# Approved Plan',
       assignedSkillSlugs: ['sql-injection', 'xss'],
-      runnerId: null,
     };
     runServiceMocks.getById.mockResolvedValue(runDetail);
     runServiceMocks.findNextReadyExecutionPhase.mockResolvedValueOnce(
@@ -2141,7 +2074,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Approved Plan',
-      runnerId: null,
       executorSessionId: 'session-executor',
     });
     sessionServiceMocks.createSession.mockResolvedValueOnce({
@@ -2219,7 +2151,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Plan',
-      runnerId: null,
     });
 
     const app = createTestApp();
@@ -2254,7 +2185,7 @@ describe('runs.router contract', () => {
         listIdsByRunId: vi.fn().mockResolvedValue(['session-1']),
         setBlockedReason: vi.fn().mockResolvedValue(true),
       },
-      agentEngine: { stopSandbox },
+      agentEngine: { stopSandbox, removeRunSandboxes: vi.fn().mockResolvedValue(undefined) },
     });
     const response = await request(app).post('/api/app/runs/run-1/cancel').send({});
 
@@ -2280,7 +2211,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Existing Plan',
-      runnerId: null,
     };
     runServiceMocks.getById.mockResolvedValueOnce(awaitingApprovalRun).mockResolvedValueOnce(awaitingApprovalRun);
     runServiceMocks.transitionStatus.mockResolvedValueOnce({
@@ -2292,7 +2222,6 @@ describe('runs.router contract', () => {
       trigger: 'manual',
       goal: 'Assess API auth flow',
       plan: '# Existing Plan',
-      runnerId: null,
     });
 
     const orchestrator = {
@@ -2339,8 +2268,6 @@ describe('runs.router contract', () => {
     });
     scopeServiceMocks.getScopeContext.mockResolvedValue({
       name: 'External Scope',
-      executionNetwork: 'external',
-      attachedRunner: null,
       targets: [{ type: 'domain', value: 'app.example.com', verified: true }],
       mission: null,
       stealthPosture: 'coordinated',
@@ -2365,7 +2292,6 @@ describe('runs.router contract', () => {
         status: 'running',
         trigger: 'manual',
         goal: DEFAULT_ASSESSMENT_GOAL,
-        runnerId: null,
       },
     });
     runServiceMocks.reconcileBySessionId.mockResolvedValue({
@@ -2393,6 +2319,7 @@ describe('runs.router contract', () => {
             remove: vi.fn(),
           },
           orchestrator,
+          sandbox: { requireReady: vi.fn().mockResolvedValue(undefined) },
           sandboxProfileRegistry: {},
           ports: {},
           agentEngine: {},

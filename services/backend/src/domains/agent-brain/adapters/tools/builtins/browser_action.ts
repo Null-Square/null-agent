@@ -28,14 +28,8 @@ import {
   type BrowserChallengeClassification,
 } from '../runtime/browserChallengeClassifier';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
-import {
-  isScopeRunnerBinding,
-  resolveRunnerSessionBinding,
-  resolveRunnerWorkspaceKey,
-} from '@/domains/security-ops/runners/runnerSession';
-import { remoteExecAdapter } from '@/domains/security-ops/runners/RemoteExecAdapter';
 import { registerToolContract } from '@/domains/agent-brain/application/tools/ToolContractRegistry';
-import { findCloudBlockedNetworkTargetInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutOfReach, findOutOfReachHostInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 import { db } from '@/db/client';
 
@@ -221,22 +215,11 @@ const ensureSandboxContainer = async (
   return { containerId, session: current };
 };
 
-const rejectBlockedCloudBrowserUrl = (
+const refuseOutOfReach = (
   url: string,
 ): { ok: false; data: { success: false; error: string } } | null => {
-  const blockedTarget = findCloudBlockedNetworkTargetInUrl(url);
-  if (!blockedTarget) {
-    return null;
-  }
-  return {
-    ok: false,
-    data: {
-      success: false,
-      error:
-        `Cloud execution cannot target private or reserved network addresses (${blockedTarget}). ` +
-        'Select an attached private runner for internal CIDR assessment.',
-    },
-  };
+  const outOfReach = findOutOfReachHostInUrl(url);
+  return outOfReach ? { ok: false, data: { success: false, error: describeOutOfReach([outOfReach]) } } : null;
 };
 
 type PageState = {
@@ -1209,16 +1192,6 @@ export const BrowserAction: ToolImpl = {
         }
 
         try {
-          const currentBoundary = ctx.scopeId
-            ? await scopeBoundaryService.getBoundaryByScopeId(ctx.scopeId)
-            : null;
-          const remoteScopeBoundary = currentBoundary
-            ? {
-                rulesDigest: currentBoundary.rulesDigest,
-                roots: currentBoundary.roots,
-                exclusions: currentBoundary.exclusions,
-              }
-            : undefined;
           const authorizeRequest = ctx.scopeId
             ? async (request: { url: string }) => {
                 try {
@@ -1243,44 +1216,12 @@ export const BrowserAction: ToolImpl = {
               };
             }
           }
-          const boundSession = getSessionFromContext(ctx);
-          const runnerBinding = boundSession ? resolveRunnerSessionBinding(boundSession) : null;
-          if (runnerBinding && isScopeRunnerBinding(runnerBinding) && runnerBinding.runnerId) {
-            try {
-              const data = await remoteExecAdapter.browserAction({
-                runnerId: runnerBinding.runnerId,
-                sessionId: ctx.sessionId,
-                workspaceKey: boundSession ? resolveRunnerWorkspaceKey(boundSession) : undefined,
-                action,
-                payload: args as Record<string, unknown>,
-                ...(remoteScopeBoundary ? { scopeBoundary: remoteScopeBoundary } : {}),
-              });
-              return {
-                ok: data.success !== false,
-                data,
-              };
-            } catch (error) {
-              const message = error instanceof Error ? error.message : 'runner browser action failed';
-              return {
-                ok: false,
-                data: {
-                  success: false,
-                  action,
-                  error: message.includes('unsupported action')
-                    ? `browser capability unavailable on this runner for action "${action}": ${message}`
-                    : message,
-                },
-              };
-            }
-          }
 
           switch (action) {
             case 'launch': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const sandbox = await ensureSandboxContainer(ctx);
               const proxyUrl = resolveBrowserProxyUrl(sandbox.session);
               try {
@@ -1339,10 +1280,8 @@ export const BrowserAction: ToolImpl = {
                   data: { success: false, action, error: 'load_state requires url when no browser session is active' },
                 };
               }
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const sandbox = await ensureSandboxContainer(ctx);
               const proxyUrl = existing?.launchOptions.proxyUrl ?? resolveBrowserProxyUrl(sandbox.session);
               const session = await browserSessionManager.relaunch(ctx.sessionId, url, {
@@ -1372,10 +1311,8 @@ export const BrowserAction: ToolImpl = {
           switch (action) {
             case 'navigate': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
               return { ok: true, data: buildSuccess(action, await extractPageState(page)) };
             }
@@ -1550,10 +1487,8 @@ export const BrowserAction: ToolImpl = {
 
             case 'capture_exchange': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const data = await captureExchangeArtifact({
                 session,
                 workspaceDir: ctx.workspaceDir,

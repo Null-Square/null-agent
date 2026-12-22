@@ -9,8 +9,7 @@ import type { ToolResult } from '@/domains/agent-brain/application/tools/runtime
 import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 import * as fs from '@/shared/fs/workspaceFs';
-import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
-import { findCloudBlockedNetworkTargetInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutOfReach, findOutOfReachHostInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 import { db } from '@/db/client';
 
@@ -37,14 +36,6 @@ const REDACTED_RESPONSE_HEADERS = new Set([
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isSecurityOpsCloudSession = (
-  session: { flags?: Record<string, unknown> } | undefined,
-): boolean => {
-  if (!isRecord(session?.flags) || !isRecord(session.flags.securityops)) {
-    return false;
-  }
-  return resolveRunnerSessionBindingFromFlags(session.flags).executionTarget === 'cloud';
-};
 const INTERESTING_RESPONSE_HEADERS = [
   'content-type',
   'location',
@@ -469,19 +460,9 @@ export async function executeHttpRequest(
     }
   }
 
-  if (isSecurityOpsCloudSession(session)) {
-    const blockedTarget = findCloudBlockedNetworkTargetInUrl(normalizedUrl);
-    if (blockedTarget) {
-      return {
-        ok: false,
-        data: {
-          success: false,
-          error:
-            `Cloud execution cannot target private or reserved network addresses (${blockedTarget}). ` +
-            'Select an attached private runner for internal CIDR assessment.',
-        },
-      };
-    }
+  const outOfReach = findOutOfReachHostInUrl(normalizedUrl);
+  if (outOfReach) {
+    return { ok: false, data: { success: false, error: describeOutOfReach([outOfReach]) } };
   }
 
   if (!BODY_METHODS.has(httpMethod) && reqBody) {

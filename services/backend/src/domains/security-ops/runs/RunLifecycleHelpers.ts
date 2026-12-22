@@ -8,16 +8,18 @@ import {
   evaluateScopeVerification,
   scopeVerificationMessage,
 } from '@/domains/security-ops/scopes/scopeVerificationGate';
+import {
+  howToNamePrivateNetwork,
+  isNamedPrivateNetwork,
+  privateNetworks,
+} from '@/domains/security-ops/scopes/ownNetwork';
 import type { UsageSummaryRow } from '@/domains/platform/usage/infrastructure/UsageRecordRepository';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import type { RunWorkflowDiscipline } from '@/db/schema';
 import type { ModelCategory } from '@null-ai/contracts';
 import { SYSTEM_PAUSED_BLOCKED_REASON, touchesNonPublicIpv4 } from '@null-ai/contracts';
 import { createHash } from 'crypto';
-import {
-  DEFAULT_EXECUTION_TARGET,
-  type ExecutionTarget,
-} from './executionTargets';
+
 export interface CreateRunParams {
   orgId: string;
   scopeId: string;
@@ -31,7 +33,6 @@ export interface CreateRunParams {
 
 export type RunListItem = Omit<RunRow, 'missionEnvelope' | 'launchPayload'> & {
   scopeName: string;
-  runnerName: string | null;
 };
 
 export interface RunUsageTotals {
@@ -111,8 +112,9 @@ export interface EvaluateRunPrerequisitesInput {
   scopeArchived?: boolean;
   targets: ReadonlyArray<ScopeTargetBoundaryInput & { verified: boolean; verificationMethod?: string | null }>;
   assetsCount: number;
-  executionTarget?: ExecutionTarget;
   networkActivityRequired?: boolean;
+  /** The private ranges the person named. Default: NULL_AI_PRIVATE_NETWORKS. */
+  namedNetworks?: readonly string[];
 }
 
 export interface EvaluateRunPrerequisitesResult {
@@ -130,8 +132,8 @@ export interface RunServiceOptions {
   idempotencyBucketMs?: number;
 }
 
-export type RunDisplayStatus = 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
-export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'runner' | 'system';
+export type RunDisplayStatus = 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
+export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'system';
 export type RunInteractionType = 'none' | 'plan_approval';
 
 export interface RunDisplayState {
@@ -151,7 +153,6 @@ export interface RunIdempotencyInput {
   goal?: string;
   modelId?: string;
   modelCategory?: ModelCategory;
-  executionTarget?: ExecutionTarget;
   workflowDiscipline?: RunWorkflowDiscipline;
   workflowIdentity?: string;
   stable?: boolean;
@@ -190,19 +191,12 @@ export const decodeFindingLifecycleRunNote = (note: string | null | undefined): 
 };
 
 export const RUN_ACTIVE_STATUSES: Array<RunRow['status']> = [
-  'queued',
   'running',
   'credits_exhausted',
   'user_paused',
   'awaiting_user',
   'awaiting_approval',
-  'runner_unavailable',
   SYSTEM_PAUSED_BLOCKED_REASON,
-];
-export const PLAN_CONCURRENT_RUN_STATUSES: Array<RunRow['status']> = [
-  'running',
-  'awaiting_approval',
-  'runner_unavailable',
 ];
 export const VULNERABILITY_GOAL_HINTS = ['vulnerab', 'validation', 'retest', 'exploit'];
 export const PHASE_TERMINALIZED_BLOCKED_REASON = 'phase_terminalized';
@@ -214,7 +208,6 @@ const isBlockingRunStatusReason = (reason: string): boolean =>
   reason === 'user_paused' ||
   reason === 'awaiting_user' ||
   reason === 'awaiting_approval' ||
-  reason === 'runner_unavailable' ||
   reason === SYSTEM_PAUSED_BLOCKED_REASON;
 
 export const isRuntimeOnlyRunStatus = (status: string): boolean =>
@@ -222,7 +215,6 @@ export const isRuntimeOnlyRunStatus = (status: string): boolean =>
   status === 'user_paused' ||
   status === 'awaiting_user' ||
   status === 'awaiting_approval' ||
-  status === 'runner_unavailable' ||
   status === SYSTEM_PAUSED_BLOCKED_REASON;
 
 export const hasRunsStatusCheckViolation = (error: unknown): boolean => {
@@ -256,7 +248,6 @@ export const goalMatchesAnyHint = (goal: string, hints: readonly string[]): bool
 
 const RUN_CHILD_STATUS_PRIORITY: ReadonlyArray<RunRow['status']> = [
   'credits_exhausted',
-  'runner_unavailable',
   'awaiting_user',
   'awaiting_approval',
   'user_paused',
@@ -301,7 +292,6 @@ export function evaluateRunPrerequisites(
 ): EvaluateRunPrerequisitesResult {
   const normalizedGoal = normalizeGoal(input.goal);
   const warnings: RunPrerequisiteWarning[] = [];
-  const executionTarget = input.executionTarget ?? DEFAULT_EXECUTION_TARGET;
   const networkActivityRequired = input.networkActivityRequired ?? true;
   const block = (blockMessage: string): EvaluateRunPrerequisitesResult => ({ blockMessage, warnings });
 
@@ -320,13 +310,14 @@ export function evaluateRunPrerequisites(
     return block(scopeVerificationMessage(ownership.reason ?? 'unverified', 'run'));
   }
 
-  const privateTargets = input.targets
-    .filter((target) => target.verified && target.type === 'cidr' && touchesNonPublicIpv4(target.value))
-    .map((target) => target.value);
-  if (networkActivityRequired && executionTarget === 'cloud' && privateTargets.length > 0) {
-    return block(
-      `Private or reserved network targets (${listNames(privateTargets)}) require attached private runner execution. Select the private runner before starting network assessment.`,
-    );
+  const namedNetworks = input.namedNetworks ?? privateNetworks();
+  const outOfReach = input.targets.find((target) =>
+    target.verified
+    && target.type === 'cidr'
+    && touchesNonPublicIpv4(target.value)
+    && !isNamedPrivateNetwork(target.value, namedNetworks));
+  if (networkActivityRequired && outOfReach) {
+    return block(howToNamePrivateNetwork(outOfReach.value));
   }
 
   const leftOut = input.targets.filter((target) => !target.verified).map((target) => target.value);
@@ -361,7 +352,6 @@ export function buildRunIdempotencyKey(input: RunIdempotencyInput): string {
   }
   const normalizedModelSelection =
     input.modelId?.trim().toLowerCase() || input.modelCategory?.trim().toLowerCase() || 'default';
-  const executionTarget = input.executionTarget ?? DEFAULT_EXECUTION_TARGET;
   const workflowDiscipline = input.workflowDiscipline ?? 'pentest';
   const workflowIdentity = input.workflowIdentity?.trim().toLowerCase() || 'default';
 
@@ -373,7 +363,8 @@ export function buildRunIdempotencyKey(input: RunIdempotencyInput): string {
     `identity:${workflowIdentity}`,
     `goal:${normalizedGoal}`,
     `model:${normalizedModelSelection}`,
-    `execution:${executionTarget}`,
+    // A constant since 4.0. It stays in the key: without it every open pull request would be reviewed again.
+    'execution:cloud',
   ].join(':');
   const material = `${input.scopeId.trim().toLowerCase()}:${keyMaterial}:${bucket}`;
   return createHash('sha256').update(material).digest('hex');
@@ -456,7 +447,7 @@ export const toChildRuntimeStatus = (
     inactivityFailMs,
   );
 
-  if (status === 'failed' || status === 'completed' || status === 'cancelled' || status === 'queued') {
+  if (status === 'failed' || status === 'completed' || status === 'cancelled') {
     return null;
   }
 
@@ -596,8 +587,6 @@ export const deriveRunDisplayState = (
   const awaitingPlanApproval = isRunAwaitingPlanApproval(run);
 
   switch (run.status) {
-    case 'queued':
-      return { status: 'queued', pauseReason: null, interactionType: 'none', awaitingPlanApproval };
     case 'running':
       return { status: 'running', pauseReason: null, interactionType: 'none', awaitingPlanApproval };
     case 'credits_exhausted':
@@ -613,8 +602,6 @@ export const deriveRunDisplayState = (
         interactionType: awaitingPlanApproval ? 'plan_approval' : 'none',
         awaitingPlanApproval,
       };
-    case 'runner_unavailable':
-      return { status: 'paused', pauseReason: 'runner', interactionType: 'none', awaitingPlanApproval };
     case 'system_paused':
       return { status: 'paused', pauseReason: 'system', interactionType: 'none', awaitingPlanApproval };
     case 'completed':

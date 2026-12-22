@@ -2,7 +2,7 @@ import { lookup as dnsLookup, resolveCname as dnsResolveCname } from 'dns/promis
 import { isIP } from 'net';
 
 import { normalizeScopeTargetValue } from '@/domains/security-ops/scopes/ScopeService';
-import { isCloudBlockedHost, isCloudBlockedIpv4Address } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { isNonPublicHost, isNonPublicIpv4Address } from '@/domains/security-ops/scopes/networkTargetPolicy';
 
 export type WebsitePlatformDetectionConfidence = 'high' | 'medium' | 'low';
 export type WebsiteVerificationRecommendationMethod = 'manual';
@@ -53,7 +53,7 @@ const normalizeSiteUrl = (rawUrl: string): { origin: string; normalizedDomain: s
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('siteUrl must use http or https');
   }
-  if (isIP(parsed.hostname) !== 0 || isCloudBlockedHost(parsed.hostname)) {
+  if (isIP(parsed.hostname) !== 0 || isNonPublicHost(parsed.hostname)) {
     throw new Error('siteUrl must use a public domain hostname');
   }
   const normalizedDomain = normalizeScopeTargetValue('domain', parsed.hostname);
@@ -109,7 +109,7 @@ const createScores = (): Record<SupportedDetectedProvider, Score> =>
 const isBlockedResolvedAddress = (address: string): boolean => {
   const family = isIP(address);
   if (family === 4) {
-    return isCloudBlockedIpv4Address(address);
+    return isNonPublicIpv4Address(address);
   }
   if (family === 6) {
     const normalized = address.toLowerCase();
@@ -289,7 +289,7 @@ export class WebsitePlatformDetectionService {
     }
 
     const hostname = new URL(siteUrl).hostname;
-    if (isCloudBlockedHost(hostname)) {
+    if (isNonPublicHost(hostname)) {
       return manualResult(domain, siteUrl, 'Domain must resolve to a public website hostname.');
     }
 

@@ -153,7 +153,6 @@ describe('scopes.router contract', () => {
       {
         id: 'scope-1',
         name: 'Production',
-        executionNetwork: 'external',
         safeMode: true,
         roeDocument: null,
         status: 'active',
@@ -172,14 +171,12 @@ describe('scopes.router contract', () => {
       roots: [{ type: 'domain', value: 'api.example.com' }],
       exclusions: [],
       impactTolerance: 'safe',
-      executionNetwork: 'external',
     });
     scopeAuthorizationMocks.assertStatementCoversChange.mockResolvedValue(undefined);
     scopeAuthorizationMocks.record.mockResolvedValue(undefined);
     scopeServiceMocks.create.mockResolvedValue({
       id: 'scope-new',
       name: 'New Scope',
-      executionNetwork: 'external',
       safeMode: true,
       roeDocument: null,
       status: 'active',

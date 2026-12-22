@@ -116,7 +116,6 @@ describe('API gateway rate limits', () => {
       // /api/app tree
       ['/api/app/organization', '300'],
       ['/api/app/model', '300'],
-      ['/api/app/context-setup', '300'],
       ['/api/app/scopes', '300'],
       ['/api/app/runs', '300'],
       ['/api/app/findings', '300'],
@@ -126,10 +125,8 @@ describe('API gateway rate limits', () => {
       ['/api/app/dashboard', '300'],
       ['/api/app/compliance', '300'],
       ['/api/app/chat', '300'],
-      ['/api/app/runners', '300'],
       ['/api/app/automations', '300'],
       ['/api/app/audit-logs', '300'],
-      ['/api/app/runner-agent', '300'],
       // the auth tree
       ['/api/auth/me', '120'],
     ])('%s', async (path, expectedLimit) => {

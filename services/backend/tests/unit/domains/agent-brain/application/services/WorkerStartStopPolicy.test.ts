@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkerStartStopPolicy } from '@/domains/agent-brain/application/services/WorkerStartStopPolicy';
 
-describe('WorkerStartStopPolicy.startChildWorkers', () => {
+describe('WorkerStartStopPolicy', () => {
   const recordStartRequestedAsync = vi.fn();
+  const stopCommands = vi.fn();
   const stoppedBecause: Record<string, string | null> = {};
   const sessions: Record<string, Record<string, unknown>> = {};
 
@@ -11,14 +12,16 @@ describe('WorkerStartStopPolicy.startChildWorkers', () => {
       get: (id: string) => sessions[id],
       getOrHydrate: async (id: string) => sessions[id],
       recordStartRequestedAsync,
+      setAsync: vi.fn(),
     },
     sessionRepository: {
       listChildSessionIds: async () => Object.keys(sessions),
       getBlockedReason: async (id: string) => stoppedBecause[id] ?? null,
-      setBlockedReasonIfClear: vi.fn(),
+      setBlockedReasonIfClear: async (id: string) => !stoppedBecause[id],
     },
     events: { emit: vi.fn() },
     log: { warn: vi.fn() },
+    stopCommands,
   } as never);
 
   beforeEach(() => {
@@ -42,5 +45,18 @@ describe('WorkerStartStopPolicy.startChildWorkers', () => {
 
     await expect(policy.startChildWorkers('lead', reason)).resolves.toEqual([]);
     expect(recordStartRequestedAsync).not.toHaveBeenCalled();
+  });
+
+  it('ends the commands of the helpers that it stops, even of one that waits for a background job', async () => {
+    Object.assign(sessions, {
+      waiting: { id: 'waiting', stateMachine: { isProcessing: () => false } },
+      stoppedBefore: { id: 'stoppedBefore' },
+      done: { id: 'done', completed: true },
+    });
+    stoppedBecause.stoppedBefore = 'awaiting_user';
+
+    await policy.blockChildWorkers('lead', 'user_paused', {});
+
+    expect(stopCommands.mock.calls.map(([session, reason]) => [session.id, reason])).toEqual([['waiting', 'user_paused']]);
   });
 });

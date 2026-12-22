@@ -16,13 +16,17 @@ const log = logger.child({ scope: 'ProviderFactory' });
 export const KEYLESS_SERVER_API_KEY = 'no-key';
 
 export class ProviderFactory {
+  /** The provider of each deployment, and the connection it was built from. */
+  private readonly built = new Map<string, { connection: string; provider: ChatProvider }>();
+
   constructor(
     private readonly config: ResolvedConfig,
     private readonly modelConfigPort: ModelConfigPort,
   ) {}
 
   /**
-   * Create a chat provider using DB-backed configuration.
+   * The chat provider of a model, by its configuration in the DB. It stays the same object until the
+   * connection changes, so a new key or address counts from the next turn on.
    * 
    * Provider selection is entirely DB-driven via the `provider` column.
    * No hardcoded inference - the DB is the single source of truth.
@@ -62,16 +66,6 @@ export class ProviderFactory {
       );
     }
 
-    log.info(
-      { 
-        requestedModel: trimmedModelName, 
-        resolvedModel: model.modelName,
-        provider: providerType,
-        isDefault: model.isDefault 
-      },
-      'Creating provider from DB config'
-    );
-
     // Inject model's API credentials into config
     const apiKey = typeof model.apiKey === 'string' && model.apiKey.trim().length > 0
       ? model.apiKey.trim()
@@ -92,6 +86,25 @@ export class ProviderFactory {
     };
 
     const requestProfile = validateModelRequestProfile(providerType, model.requestProfile ?? {});
-    return createProviderByType(providerType, configWithApiKey, requestProfile);
+
+    const deployment = modelId ?? trimmedModelName;
+    const { apiKey: key, apiBaseUrl } = configWithApiKey.runtime;
+    const connection = JSON.stringify([providerType, key, apiBaseUrl, requestProfile]);
+    const built = this.built.get(deployment);
+    if (built?.connection === connection) return built.provider;
+
+    log.info(
+      { 
+        requestedModel: trimmedModelName, 
+        resolvedModel: model.modelName,
+        provider: providerType,
+        isDefault: model.isDefault 
+      },
+      'Creating provider from DB config'
+    );
+
+    const provider = createProviderByType(providerType, configWithApiKey, requestProfile);
+    this.built.set(deployment, { connection, provider });
+    return provider;
   }
 }

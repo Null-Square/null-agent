@@ -141,6 +141,11 @@ export const abortLiveRunSessions = async (params: AbortLiveRunSessionsParams): 
 
     }
 
+    // A stopped session's commands have ended. This ends what is left, such as a sandbox whose session is gone.
+    await params.services.agentEngine.removeRunSandboxes(runId).catch((error) => {
+      log.warn({ err: error, runId, caller: params.caller }, '[runs] Failed to remove the sandboxes of a cancelled run');
+    });
+
     const settlementResults = await Promise.all(sessionIds.map(async (sessionId) => {
       try {
         const settled = await params.services!.sessionStore.waitForCurrentTurnToSettleAsync(sessionId);

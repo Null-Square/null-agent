@@ -2,22 +2,17 @@ import type { DatabaseClient } from '@/db/client';
 import {
   agentSessions,
   codeReviewReports,
-  findingDispositionVerifications,
-  findingEvents,
   inventoryNotes,
   runEvents,
-  runners,
   runPhases,
   runs,
   scopes,
   type CodeReviewContext,
   type CodeReviewOperation,
   type RunEventRow,
-  type RunAdmissionPurpose,
   type RunPhaseRow,
   type RunPhaseReplanRow,
   type RunRow,
-  type RunSchedulingClass,
   type RunWorkflowDiscipline,
   type RunTrigger,
 } from '@/db/schema';
@@ -82,10 +77,6 @@ import {
 import { RunReadService } from './RunReadService';
 import { RunRuntimeStatusService } from './RunRuntimeStatusService';
 import type { ValidationQueueOutcome } from './ValidationQueueRepository';
-import {
-  DEFAULT_EXECUTION_TARGET,
-  type ExecutionTarget,
-} from './executionTargets';
 import type { CodeReviewManifestFile } from './codeReviewRunContext';
 import {
   RUN_TERMINAL_STATUSES,
@@ -93,8 +84,7 @@ import {
 export {
   buildExecutionEnvironmentContext,
   buildRunContext,
-  buildScopeRunContext,
-  resolvePolicyForRunnerType
+  buildScopeRunContext
 } from './RunContextService';
 export type {
   PhaseDiscoveryReplanSignals,
@@ -369,11 +359,9 @@ export class RunService {
         ...columns,
         plan: sql<string | null>`case when ${runs.status} = 'awaiting_approval' then ${runs.plan} end`,
         scopeName: scopes.name,
-        runnerName: runners.name,
       })
       .from(runs)
       .innerJoin(scopes, eq(scopes.id, runs.scopeId))
-      .leftJoin(runners, eq(runners.id, runs.runnerId))
       .where(
         and(
           eq(runs.organizationId, orgId),
@@ -396,7 +384,6 @@ export class RunService {
       goal?: string;
       modelId?: string;
       modelCategory?: ModelCategory;
-      executionTarget?: ExecutionTarget;
       workflowDiscipline?: RunWorkflowDiscipline;
       workflowIdentity?: string;
       stable?: boolean;
@@ -408,7 +395,6 @@ export class RunService {
       goal: params.goal,
       modelId: params.modelId,
       modelCategory: params.modelCategory,
-      executionTarget: params.executionTarget,
       workflowDiscipline: params.workflowDiscipline,
       workflowIdentity: params.workflowIdentity,
       stable: params.stable,
@@ -456,32 +442,11 @@ export class RunService {
     codeReviewContext?: CodeReviewContext | null;
     complianceFrameworkKey?: ComplianceFrameworkKey | null;
     trigger: RunTrigger;
-    executionTarget?: ExecutionTarget;
-    runnerId?: string | null;
-    initialStatus?: 'queued' | 'running';
     idempotencyKey?: string | null;
     replaceFailedIdempotentRun?: boolean;
-    maxConcurrentRuns?: number | null;
-    maxQueuedBacklog?: number | null;
-    admissionPurpose?: RunAdmissionPurpose | null;
-    schedulingClass?: RunSchedulingClass | null;
-    capacityProfile?: 'control' | 'standard' | 'heavy' | null;
-    capacityProfileVersion?: number | null;
     launchPayload?: Record<string, unknown> | null;
   }): Promise<CreateRunRecordResult> {
     return this.runCreationService.createRunRecord(params);
-  }
-
-  async attachSessionToAdmittedRun(params: {
-    runId: string;
-    claimOwner: string;
-    admissionEpoch: number;
-    sessionId: string;
-    modelId?: string | null;
-    modelCategory?: ModelCategory | null;
-    sessionRole?: 'planner' | 'executor';
-  }): Promise<RunRow> {
-    return this.runCreationService.attachSessionToAdmittedRun(params);
   }
 
   async markPlanningComplete(
@@ -640,104 +605,16 @@ export class RunService {
   }
 
   /**
-   * Bind the durable finding-verification request to the session that actually
-   * won cloud admission. This is idempotent because an admission retry may
-   * reach this point again after a process crash.
-   */
-  async markFindingDispositionVerificationStarted(params: {
-    verificationId: string;
-    runId: string;
-    sessionId: string;
-    organizationId: string;
-    findingId: string;
-    userId: string;
-  }): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      const [verification] = await tx
-        .select()
-        .from(findingDispositionVerifications)
-        .where(
-          and(
-            eq(findingDispositionVerifications.id, params.verificationId),
-            eq(findingDispositionVerifications.organizationId, params.organizationId),
-            eq(findingDispositionVerifications.findingId, params.findingId),
-          ),
-        )
-        .limit(1)
-        .for('update');
-      if (!verification) {
-        throw new Error('Finding disposition verification no longer exists');
-      }
-      if (verification.runId && verification.runId !== params.runId) {
-        throw new Error('Finding disposition verification is linked to a different Run');
-      }
-      if (!['launching', 'running'].includes(verification.status)) {
-        throw new Error(`Finding disposition verification is already ${verification.status}`);
-      }
-      const alreadyBound = verification.sessionId === params.sessionId;
-      const now = new Date();
-      await tx
-        .update(findingDispositionVerifications)
-        .set({
-          status: 'running',
-          runId: params.runId,
-          sessionId: params.sessionId,
-          waitReason: null,
-          failureCode: null,
-          failureReason: null,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-          startedAt: verification.startedAt ?? now,
-          updatedAt: now,
-        })
-        .where(eq(findingDispositionVerifications.id, params.verificationId));
-      if (!alreadyBound) {
-        await tx.insert(findingEvents).values({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          findingId: params.findingId,
-          type: 'disposition_verification_started',
-          note: `Verification ${params.verificationId} started in Run ${params.runId}`,
-          createdAt: now,
-        });
-      }
-    });
-  }
-
-  async resetFindingDispositionVerificationLaunch(params: {
-    verificationId: string;
-    runId: string;
-  }): Promise<void> {
-    await this.db
-      .update(findingDispositionVerifications)
-      .set({
-        status: 'running',
-        sessionId: null,
-        waitReason: 'waiting_for_capacity',
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(findingDispositionVerifications.id, params.verificationId),
-          eq(findingDispositionVerifications.runId, params.runId),
-          eq(findingDispositionVerifications.status, 'running'),
-        ),
-      );
-  }
-
-  /**
    * Build extra context from an already-fetched ScopeContext (avoids duplicate DB call).
    */
   async buildExtraContextFromParts(
     orgId: string,
     scopeContext: ScopeContext,
-    executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
     recipient: 'planner' | 'executor' | 'reporting' = 'planner',
   ): Promise<string> {
     return this.runContextService.buildExtraContextFromParts(
       orgId,
       scopeContext,
-      executionTarget,
       recipient,
     );
   }
@@ -825,7 +702,6 @@ export class RunService {
     scopeId: string;
     goal: string;
     scopeContext: ScopeContext;
-    executionTarget?: ExecutionTarget;
     networkActivityRequired?: boolean;
   }): Promise<RunPrerequisiteWarning[]> {
     return this.runCreationService.enforceRunPrerequisites(params);
@@ -887,7 +763,7 @@ export class RunService {
   async transitionStatus(
     orgId: string,
     runId: string,
-    nextStatus: 'queued' | 'running' | 'user_paused' | 'system_paused' | 'completed' | 'failed' | 'cancelled',
+    nextStatus: 'running' | 'user_paused' | 'system_paused' | 'completed' | 'failed' | 'cancelled',
   ): Promise<RunRow> {
     const [run] = await this.db
       .select()
@@ -943,7 +819,7 @@ export class RunService {
       .where(and(
         eq(runs.id, params.runId),
         eq(runs.organizationId, params.orgId),
-        sql`${runs.status} NOT IN ('queued', 'completed', 'failed', 'cancelled')`,
+        sql`${runs.status} NOT IN ('completed', 'failed', 'cancelled')`,
         inArray(runs.status, params.allowedStatuses),
       ))
       .returning();
@@ -993,7 +869,6 @@ export class RunService {
       case 'user_paused':
       case 'awaiting_user':
       case 'awaiting_approval':
-      case 'runner_unavailable':
       case 'system_paused':
         runStatus = newStatus;
         break;

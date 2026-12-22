@@ -26,7 +26,5 @@ Use this when the user wants recurring or event-based work.
 1. Read setup state first.
 2. Prefer safe, inactive automations until the operator explicitly asks to activate.
 3. Choose a simple trigger: scheduled weekly review, continuous interval, or a supported event.
-4. Summarize the exact automation name, goal, trigger, target, execution target, and active state.
+4. Summarize the exact automation name, goal, trigger, target, and active state.
 5. Call `create_scope_automation` only after approval.
-
-Do not choose `scope_runner` unless the user explicitly asks for a private runner and one is connected.

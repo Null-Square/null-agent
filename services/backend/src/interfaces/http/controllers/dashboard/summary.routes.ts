@@ -1,5 +1,5 @@
 import { type Router } from 'express';
-import { and, count, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, count, eq, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import {
@@ -7,7 +7,6 @@ import {
   automations,
   findings,
   runs,
-  runners,
   scopes,
 } from '@/db/schema';
 import { sendRouteError } from '@/shared/errors';
@@ -111,14 +110,6 @@ export function registerDashboardSummaryRoutes(router: Router, context: Dashboar
         .select({ count: count() })
         .from(runs)
         .where(and(eq(runs.organizationId, orgId), scopeId ? eq(runs.scopeId, scopeId) : undefined, eq(runs.status, 'running')));
-      const [runnersTotalRow] = await db
-        .select({ count: count() })
-        .from(runners)
-        .where(eq(runners.organizationId, orgId));
-      const [runnersOnlineRow] = await db
-        .select({ count: count() })
-        .from(runners)
-        .where(and(eq(runners.organizationId, orgId), inArray(runners.status, ['online', 'busy'])));
       const [activeAutomationsRow] = await db
         .select({ count: count() })
         .from(automations)
@@ -182,8 +173,6 @@ export function registerDashboardSummaryRoutes(router: Router, context: Dashboar
         totalAssets: Number(assetCountRow?.count ?? 0),
         totalScopes: Number(scopeCountRow?.count ?? 0),
         activeRuns: Number(activeRunsRow?.count ?? 0),
-        runnersOnline: Number(runnersOnlineRow?.count ?? 0),
-        runnersTotal: Number(runnersTotalRow?.count ?? 0),
         activeAutomations: Number(activeAutomationsRow?.count ?? 0),
         nextScheduledRun: nextRunRow?.nextRunAt instanceof Date ? nextRunRow.nextRunAt.toISOString() : null,
         securityPosture,

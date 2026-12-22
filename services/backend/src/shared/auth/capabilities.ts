@@ -1,9 +1,6 @@
 import type { OrgRole } from '@/shared/auth/orgRoles';
 
 export const ORG_CAPABILITIES = [
-  'billing.read',
-  'billing.manage',
-  'credits.adjust',
   'organization.manage',
   'members.read',
   'members.manage',
@@ -21,9 +18,6 @@ export const ORG_CAPABILITIES = [
   'runs.read',
   'runs.start',
   'runs.cancel',
-  'runners.read',
-  'runners.admin',
-  'runners.manage',
   'automations.read',
   'automations.manage',
   'automations.delete',
@@ -34,8 +28,7 @@ export const ORG_CAPABILITIES = [
   'observability.read',
   'reports.read',
   'audit.read',
-  // Threat Watch. `verify` is separate from `read` because it spends agent
-  // credits, so seeing an exposure and paying to test it are different rights.
+  // Threat Watch. `verify` is separate from `read` because it starts an assessment.
   'threatwatch.read',
   'threatwatch.verify',
 ] as const;
@@ -60,8 +53,6 @@ const LEAD_CAPABILITIES = [
   'runs.read',
   'runs.start',
   'runs.cancel',
-  'runners.read',
-  'runners.manage',
   'automations.read',
   'automations.manage',
   'compliance.read',
@@ -84,7 +75,6 @@ const ANALYST_CAPABILITIES = [
   'findings.comment',
   'runs.read',
   'runs.start',
-  'runners.read',
   'observability.read',
   'compliance.read',
   'compliance.evidence.write',
@@ -99,7 +89,6 @@ const VIEWER_CAPABILITIES = [
   'integrations.read',
   'findings.read',
   'runs.read',
-  'runners.read',
   'observability.read',
   'compliance.read',
   'reports.read',

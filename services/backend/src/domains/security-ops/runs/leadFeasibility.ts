@@ -21,13 +21,13 @@ export interface RunExecutionCapabilities {
   hasCredentials: boolean;
   /** Evaluator-owned accounts exist, which multi-tenant checks need. */
   hasEvaluatorAccounts: boolean;
-  /** A private runner can reach internal surfaces. */
-  hasPrivateRunner: boolean;
+  /** The scope holds a private network that the sandbox reaches. */
+  hasPrivateNetwork: boolean;
   /** Missing credentials can be created through an authorized public synthetic-account flow. */
   credentialAvailability?: CapabilityAvailability;
   /** Missing evaluator identities can be created safely and cleaned up under the PoC contract. */
   evaluatorAccountAvailability?: CapabilityAvailability;
-  privateRunnerAvailability?: CapabilityAvailability;
+  privateNetworkAvailability?: CapabilityAvailability;
 }
 
 export type CapabilityAvailability = 'available' | 'provisionable' | 'blocked' | 'prohibited';
@@ -35,13 +35,13 @@ export type CapabilityAvailability = 'available' | 'provisionable' | 'blocked' |
 export const NO_EXECUTION_CAPABILITIES: RunExecutionCapabilities = {
   hasCredentials: false,
   hasEvaluatorAccounts: false,
-  hasPrivateRunner: false,
+  hasPrivateNetwork: false,
   credentialAvailability: 'blocked',
   evaluatorAccountAvailability: 'blocked',
-  privateRunnerAvailability: 'blocked',
+  privateNetworkAvailability: 'blocked',
 };
 
-export type RequiredCapability = 'credentials' | 'evaluator_accounts' | 'private_runner';
+export type RequiredCapability = 'credentials' | 'evaluator_accounts' | 'private_network';
 
 export interface FeasibilityLead {
   id?: string;
@@ -82,8 +82,8 @@ const EVALUATOR_ACCOUNT_PHRASES = [
   'test account', 'controlled account',
 ];
 
-const PRIVATE_RUNNER_PHRASES = [
-  'internal network', 'private network', 'vpn', 'private runner', 'internal host',
+const PRIVATE_NETWORK_PHRASES = [
+  'internal network', 'private network', 'vpn', 'internal host',
   'behind the firewall', 'intranet',
 ];
 
@@ -140,13 +140,13 @@ export const classifyLeadFeasibility = (
     else if (availability !== 'available') missing.add('evaluator_accounts');
   }
 
-  if (mentions(text, PRIVATE_RUNNER_PHRASES)) {
+  if (mentions(text, PRIVATE_NETWORK_PHRASES)) {
     const availability = capabilityAvailability(
-      capabilities.hasPrivateRunner,
-      capabilities.privateRunnerAvailability,
+      capabilities.hasPrivateNetwork,
+      capabilities.privateNetworkAvailability,
     );
-    if (availability === 'provisionable') provisionable.add('private_runner');
-    else if (availability !== 'available') missing.add('private_runner');
+    if (availability === 'provisionable') provisionable.add('private_network');
+    else if (availability !== 'available') missing.add('private_network');
   }
 
   const missingCapabilities = [...missing].sort();

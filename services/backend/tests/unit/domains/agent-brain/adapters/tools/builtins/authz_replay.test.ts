@@ -557,12 +557,12 @@ describe('AuthzReplay', () => {
         baselinePersona: 'owner',
         includeAnonymous: false,
       },
-      makeContext(workspaceDir, sandbox, { executionTarget: 'cloud' }),
+      makeContext(workspaceDir, sandbox),
     );
 
     expect(result.ok).toBe(false);
     expect(result.data).toEqual(expect.objectContaining({
-      error: expect.stringContaining('private runner'),
+      error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
     }));
     expect(sandbox.exec).not.toHaveBeenCalled();
   });

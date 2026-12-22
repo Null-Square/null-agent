@@ -99,9 +99,4 @@ describe('the owner key at the HTTP boundary', () => {
   it('leaves the health check open, for compose', async () => {
     expect((await request(app).get('/health')).status).toBe(200);
   });
-
-  it('answers a private runner on its own token route without the owner key', async () => {
-    const res = await request(app).get('/api/app/runner-agent/connect');
-    expect(res.status).toBe(426);
-  });
 });

@@ -42,7 +42,7 @@ export interface CreateSessionParams {
   mode?: 'interactive' | 'automated';
   executionMode?: SessionState['executionMode'];
   planSeed?: SessionState['plan'];
-  /** Defer Docker/remote runner allocation until the first sandbox operation. */
+  /** Start the sandbox with the first operation that needs it. */
   lazySandbox?: boolean;
   /** Trusted development ingress only. Never parsed by the production HTTP composition. */
   executionSelection?: ExecutionSelection;

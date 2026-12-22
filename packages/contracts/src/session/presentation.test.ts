@@ -27,7 +27,6 @@ describe('canonical session presentation', () => {
     ['recovering', 'recovering', 'Recovering'],
     ['waiting_approval', 'waiting_approval', 'Waiting for approval'],
     ['waiting_credits', 'waiting_credits', 'Waiting for model credit'],
-    ['waiting_runner', 'waiting_runner', 'Waiting for the runner'],
     ['waiting_prerequisite', 'waiting_prerequisite', 'Waiting'],
     ['completed', 'completed', 'Completed'],
     ['idle', 'idle', 'Idle'],

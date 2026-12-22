@@ -3,7 +3,7 @@ import { and, desc, eq, gte, like, lte, type SQL } from 'drizzle-orm';
 import type { DatabaseClient } from '@/db/client';
 import { auditLogs, type AuditLogRow } from '@/db/schema';
 
-export type AuditActorType = 'user' | 'runner' | 'system';
+export type AuditActorType = 'user' | 'system';
 
 export interface AuditLogInput {
   organizationId: string;

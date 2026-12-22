@@ -596,7 +596,6 @@
                               "executing",
                               "waiting_approval",
                               "waiting_credits",
-                              "waiting_runner",
                               "waiting_prerequisite",
                               "recovering",
                               "completed",
@@ -628,7 +627,6 @@
                               "manual",
                               "approval",
                               "credits",
-                              "runner",
                               "system"
                             ]
                           },
@@ -817,7 +815,6 @@
                             "executing",
                             "waiting_approval",
                             "waiting_credits",
-                            "waiting_runner",
                             "waiting_prerequisite",
                             "recovering",
                             "completed",
@@ -864,7 +861,6 @@
                             "manual",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -1409,7 +1405,6 @@
                         "executing",
                         "waiting_approval",
                         "waiting_credits",
-                        "waiting_runner",
                         "waiting_prerequisite",
                         "recovering",
                         "completed",
@@ -1451,7 +1446,6 @@
                         "manual",
                         "approval",
                         "credits",
-                        "runner",
                         "system"
                       ]
                     },
@@ -1522,7 +1516,6 @@
                         "executing",
                         "waiting_approval",
                         "waiting_credits",
-                        "waiting_runner",
                         "waiting_prerequisite",
                         "recovering",
                         "completed",
@@ -1564,7 +1557,6 @@
                         "manual",
                         "approval",
                         "credits",
-                        "runner",
                         "system"
                       ]
                     },
@@ -1657,7 +1649,6 @@
                         "executing",
                         "waiting_approval",
                         "waiting_credits",
-                        "waiting_runner",
                         "waiting_prerequisite",
                         "recovering",
                         "completed",
@@ -1692,7 +1683,6 @@
                         "manual",
                         "approval",
                         "credits",
-                        "runner",
                         "system"
                       ]
                     },
@@ -1786,7 +1776,6 @@
                         "executing",
                         "waiting_approval",
                         "waiting_credits",
-                        "waiting_runner",
                         "waiting_prerequisite",
                         "recovering",
                         "completed",
@@ -1821,7 +1810,6 @@
                         "manual",
                         "approval",
                         "credits",
-                        "runner",
                         "system"
                       ]
                     },
@@ -3505,7 +3493,6 @@
                             "enum": [
                               "task_completed",
                               "action_required",
-                              "credits_low",
                               "session_error",
                               "system"
                             ]
@@ -3772,7 +3759,6 @@
                 {
                   "type": "string",
                   "enum": [
-                    "queued",
                     "running",
                     "paused",
                     "completed",
@@ -3884,13 +3870,6 @@
                       },
                       "goal": {
                         "type": "string"
-                      },
-                      "executionTarget": {
-                        "type": "string",
-                        "enum": [
-                          "cloud",
-                          "scope_runner"
-                        ]
                       },
                       "workflowDiscipline": {
                         "type": "string",
@@ -4125,7 +4104,6 @@
                       "status": {
                         "type": "string",
                         "enum": [
-                          "queued",
                           "running",
                           "paused",
                           "completed",
@@ -4141,7 +4119,6 @@
                           "awaiting_user",
                           "approval",
                           "credits",
-                          "runner",
                           "system"
                         ]
                       },
@@ -4182,30 +4159,6 @@
                       },
                       "inventoryChanges": {
                         "type": "string"
-                      },
-                      "runnerId": {
-                        "type": "string",
-                        "nullable": true,
-                        "format": "uuid"
-                      },
-                      "runnerName": {
-                        "type": "string",
-                        "nullable": true
-                      },
-                      "queuedAt": {
-                        "type": "string",
-                        "nullable": true
-                      },
-                      "capacityWaitReason": {
-                        "type": "string",
-                        "nullable": true,
-                        "enum": [
-                          "waiting_for_capacity",
-                          "waiting_for_plan_slot",
-                          "preparing_secure_environment",
-                          "launch_recovered",
-                          "unable_to_schedule_safely"
-                        ]
                       },
                       "startedAt": {
                         "type": "string",
@@ -4295,13 +4248,6 @@
                       "extra_high"
                     ]
                   },
-                  "executionTarget": {
-                    "type": "string",
-                    "enum": [
-                      "cloud",
-                      "scope_runner"
-                    ]
-                  },
                   "trigger": {
                     "type": "string",
                     "enum": [
@@ -4385,13 +4331,6 @@
                         },
                         "goal": {
                           "type": "string"
-                        },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
                         },
                         "workflowDiscipline": {
                           "type": "string",
@@ -4626,7 +4565,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -4642,7 +4580,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -4684,30 +4621,6 @@
                         "inventoryChanges": {
                           "type": "string"
                         },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
                         "startedAt": {
                           "type": "string",
                           "nullable": true
@@ -4737,10 +4650,6 @@
                       "nullable": true,
                       "format": "uuid"
                     },
-                    "policySlug": {
-                      "type": "string",
-                      "nullable": true
-                    },
                     "warnings": {
                       "type": "array",
                       "items": {
@@ -4749,67 +4658,6 @@
                     },
                     "idempotentReplay": {
                       "type": "boolean"
-                    },
-                    "runner": {
-                      "type": "object",
-                      "nullable": true,
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "type": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name"
-                      ]
-                    },
-                    "scheduling": {
-                      "type": "object",
-                      "properties": {
-                        "state": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "preparing",
-                            "started"
-                          ]
-                        },
-                        "reason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
-                        "submittedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "estimatedStart": {
-                          "type": "string",
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "state",
-                        "reason",
-                        "submittedAt",
-                        "estimatedStart"
-                      ]
                     }
                   },
                   "required": [
@@ -4972,13 +4820,6 @@
                         "goal": {
                           "type": "string"
                         },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
-                        },
                         "workflowDiscipline": {
                           "type": "string",
                           "enum": [
@@ -5212,7 +5053,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -5228,7 +5068,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -5270,30 +5109,6 @@
                         "inventoryChanges": {
                           "type": "string"
                         },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
                         "startedAt": {
                           "type": "string",
                           "nullable": true
@@ -5323,10 +5138,6 @@
                       "nullable": true,
                       "format": "uuid"
                     },
-                    "policySlug": {
-                      "type": "string",
-                      "nullable": true
-                    },
                     "warnings": {
                       "type": "array",
                       "items": {
@@ -5335,67 +5146,6 @@
                     },
                     "idempotentReplay": {
                       "type": "boolean"
-                    },
-                    "runner": {
-                      "type": "object",
-                      "nullable": true,
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "type": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name"
-                      ]
-                    },
-                    "scheduling": {
-                      "type": "object",
-                      "properties": {
-                        "state": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "preparing",
-                            "started"
-                          ]
-                        },
-                        "reason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
-                        "submittedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "estimatedStart": {
-                          "type": "string",
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "state",
-                        "reason",
-                        "submittedAt",
-                        "estimatedStart"
-                      ]
                     },
                     "codeReview": {
                       "type": "object",
@@ -5500,13 +5250,6 @@
                         "goal": {
                           "type": "string"
                         },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
-                        },
                         "workflowDiscipline": {
                           "type": "string",
                           "enum": [
@@ -5740,7 +5483,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -5756,7 +5498,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -5798,30 +5539,6 @@
                         "inventoryChanges": {
                           "type": "string"
                         },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
                         "startedAt": {
                           "type": "string",
                           "nullable": true
@@ -5851,10 +5568,6 @@
                       "nullable": true,
                       "format": "uuid"
                     },
-                    "policySlug": {
-                      "type": "string",
-                      "nullable": true
-                    },
                     "warnings": {
                       "type": "array",
                       "items": {
@@ -5863,67 +5576,6 @@
                     },
                     "idempotentReplay": {
                       "type": "boolean"
-                    },
-                    "runner": {
-                      "type": "object",
-                      "nullable": true,
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "type": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name"
-                      ]
-                    },
-                    "scheduling": {
-                      "type": "object",
-                      "properties": {
-                        "state": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "preparing",
-                            "started"
-                          ]
-                        },
-                        "reason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
-                        "submittedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "estimatedStart": {
-                          "type": "string",
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "state",
-                        "reason",
-                        "submittedAt",
-                        "estimatedStart"
-                      ]
                     },
                     "codeReview": {
                       "type": "object",
@@ -6028,13 +5680,6 @@
                         "goal": {
                           "type": "string"
                         },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
-                        },
                         "workflowDiscipline": {
                           "type": "string",
                           "enum": [
@@ -6268,7 +5913,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -6284,7 +5928,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -6326,30 +5969,6 @@
                         "inventoryChanges": {
                           "type": "string"
                         },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
                         "startedAt": {
                           "type": "string",
                           "nullable": true
@@ -6379,10 +5998,6 @@
                       "nullable": true,
                       "format": "uuid"
                     },
-                    "policySlug": {
-                      "type": "string",
-                      "nullable": true
-                    },
                     "warnings": {
                       "type": "array",
                       "items": {
@@ -6391,67 +6006,6 @@
                     },
                     "idempotentReplay": {
                       "type": "boolean"
-                    },
-                    "runner": {
-                      "type": "object",
-                      "nullable": true,
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "type": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name"
-                      ]
-                    },
-                    "scheduling": {
-                      "type": "object",
-                      "properties": {
-                        "state": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "preparing",
-                            "started"
-                          ]
-                        },
-                        "reason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
-                        "submittedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "estimatedStart": {
-                          "type": "string",
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "state",
-                        "reason",
-                        "submittedAt",
-                        "estimatedStart"
-                      ]
                     },
                     "codeReview": {
                       "type": "object",
@@ -6621,13 +6175,6 @@
                     },
                     "goal": {
                       "type": "string"
-                    },
-                    "executionTarget": {
-                      "type": "string",
-                      "enum": [
-                        "cloud",
-                        "scope_runner"
-                      ]
                     },
                     "workflowDiscipline": {
                       "type": "string",
@@ -6862,7 +6409,6 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "queued",
                         "running",
                         "paused",
                         "completed",
@@ -6878,7 +6424,6 @@
                         "awaiting_user",
                         "approval",
                         "credits",
-                        "runner",
                         "system"
                       ]
                     },
@@ -6919,30 +6464,6 @@
                     },
                     "inventoryChanges": {
                       "type": "string"
-                    },
-                    "runnerId": {
-                      "type": "string",
-                      "nullable": true,
-                      "format": "uuid"
-                    },
-                    "runnerName": {
-                      "type": "string",
-                      "nullable": true
-                    },
-                    "queuedAt": {
-                      "type": "string",
-                      "nullable": true
-                    },
-                    "capacityWaitReason": {
-                      "type": "string",
-                      "nullable": true,
-                      "enum": [
-                        "waiting_for_capacity",
-                        "waiting_for_plan_slot",
-                        "preparing_secure_environment",
-                        "launch_recovered",
-                        "unable_to_schedule_safely"
-                      ]
                     },
                     "startedAt": {
                       "type": "string",
@@ -8342,13 +7863,6 @@
                         "goal": {
                           "type": "string"
                         },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
-                        },
                         "workflowDiscipline": {
                           "type": "string",
                           "enum": [
@@ -8582,7 +8096,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -8598,7 +8111,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -8640,30 +8152,6 @@
                         "inventoryChanges": {
                           "type": "string"
                         },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
-                        },
                         "startedAt": {
                           "type": "string",
                           "nullable": true
@@ -8691,10 +8179,6 @@
                     "sessionId": {
                       "type": "string",
                       "format": "uuid"
-                    },
-                    "policySlug": {
-                      "type": "string",
-                      "nullable": true
                     }
                   },
                   "required": [
@@ -8898,13 +8382,6 @@
                         "goal": {
                           "type": "string"
                         },
-                        "executionTarget": {
-                          "type": "string",
-                          "enum": [
-                            "cloud",
-                            "scope_runner"
-                          ]
-                        },
                         "workflowDiscipline": {
                           "type": "string",
                           "enum": [
@@ -9138,7 +8615,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "queued",
                             "running",
                             "paused",
                             "completed",
@@ -9154,7 +8630,6 @@
                             "awaiting_user",
                             "approval",
                             "credits",
-                            "runner",
                             "system"
                           ]
                         },
@@ -9195,30 +8670,6 @@
                         },
                         "inventoryChanges": {
                           "type": "string"
-                        },
-                        "runnerId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "runnerName": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "queuedAt": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "capacityWaitReason": {
-                          "type": "string",
-                          "nullable": true,
-                          "enum": [
-                            "waiting_for_capacity",
-                            "waiting_for_plan_slot",
-                            "preparing_secure_environment",
-                            "launch_recovered",
-                            "unable_to_schedule_safely"
-                          ]
                         },
                         "startedAt": {
                           "type": "string",
@@ -10275,452 +9726,6 @@
           },
           "404": {
             "description": "Finding not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/app/context-setup/org/generate": {
-      "post": {
-        "tags": [
-          "Context Setup"
-        ],
-        "summary": "Compile organization brief draft",
-        "description": "Compiles an organization context brief from structured questionnaire answers. Response is plain text.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "answers": {
-                    "type": "object",
-                    "properties": {
-                      "businessContext": {
-                        "type": "string",
-                        "maxLength": 1500
-                      },
-                      "sensitiveDataTypes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 120
-                        },
-                        "maxItems": 12
-                      },
-                      "sensitiveDataWhere": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "compliance": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 120
-                        },
-                        "maxItems": 12
-                      },
-                      "pciDssProfile": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "hardNoActions": {
-                        "type": "string",
-                        "maxLength": 1500
-                      },
-                      "escalationContact": {
-                        "type": "string",
-                        "maxLength": 320
-                      },
-                      "escalationSla": {
-                        "type": "string",
-                        "maxLength": 120
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "answers"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Compiled draft output",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/app/context-setup/scope/generate": {
-      "post": {
-        "tags": [
-          "Context Setup"
-        ],
-        "summary": "Compile draft scope rules-of-engagement without persisted scope",
-        "description": "Compiles a draft rules-of-engagement document from structured questionnaire answers and optional seed context. Response is plain text.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "answers": {
-                    "type": "object",
-                    "properties": {
-                      "excludedServices": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 120
-                        },
-                        "maxItems": 12
-                      },
-                      "excludedPaths": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "forbiddenTechniques": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "priorKnowledge": {
-                        "type": "string",
-                        "maxLength": 1500
-                      },
-                      "operatorNotes": {
-                        "type": "string",
-                        "maxLength": 1500
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "seed": {
-                    "type": "object",
-                    "properties": {
-                      "scopeName": {
-                        "type": "string",
-                        "maxLength": 160
-                      },
-                      "targets": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "maxItems": 20
-                      },
-                      "existingRoeDocument": {
-                        "type": "string",
-                        "maxLength": 1500
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "answers"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Compiled draft output",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/app/context-setup/scope/{id}/generate": {
-      "post": {
-        "tags": [
-          "Context Setup"
-        ],
-        "summary": "Compile scope rules-of-engagement draft",
-        "description": "Compiles a scope rules-of-engagement document from structured questionnaire answers. Response is plain text.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "answers": {
-                    "type": "object",
-                    "properties": {
-                      "excludedServices": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 120
-                        },
-                        "maxItems": 12
-                      },
-                      "excludedPaths": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "forbiddenTechniques": {
-                        "type": "string",
-                        "maxLength": 1000
-                      },
-                      "priorKnowledge": {
-                        "type": "string",
-                        "maxLength": 1500
-                      },
-                      "operatorNotes": {
-                        "type": "string",
-                        "maxLength": 1500
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "seed": {
-                    "type": "object",
-                    "properties": {
-                      "scopeName": {
-                        "type": "string",
-                        "maxLength": 160
-                      },
-                      "targets": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "maxItems": 20
-                      },
-                      "existingRoeDocument": {
-                        "type": "string",
-                        "maxLength": 1500
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "answers"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Compiled draft output",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Scope not found",
             "content": {
               "application/json": {
                 "schema": {

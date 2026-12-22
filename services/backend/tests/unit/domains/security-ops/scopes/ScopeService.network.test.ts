@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  findCloudBlockedNetworkTargetsInCommand,
-  findCloudBlockedNetworkTargetInUrl,
-  isCloudBlockedHost,
+  findOutOfReachTargetsInCommand,
+  findOutOfReachHostInUrl,
+  isNonPublicHost,
   parseIpv4AddressLike,
 } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { normalizeScopeTargetValue } from '@/domains/security-ops/scopes/ScopeService';
@@ -52,11 +52,11 @@ describe('scope domain boundary helpers', () => {
   });
 });
 
-describe('private and cloud-blocked network policy', () => {
+describe('private and reserved addresses', () => {
   it('extracts blocked network targets from shell commands', () => {
-    expect(findCloudBlockedNetworkTargetsInCommand('nmap -sV 192.168.1.0/24')).toContain('192.168.1.0/24');
-    expect(findCloudBlockedNetworkTargetsInCommand('curl http://169.254.169.254/latest/meta-data')).toContain('169.254.169.254');
-    expect(findCloudBlockedNetworkTargetsInCommand('curl https://example.com')).toEqual([]);
+    expect(findOutOfReachTargetsInCommand('nmap -sV 192.168.1.0/24')).toContain('192.168.1.0/24');
+    expect(findOutOfReachTargetsInCommand('curl http://169.254.169.254/latest/meta-data')).toContain('169.254.169.254');
+    expect(findOutOfReachTargetsInCommand('curl https://example.com')).toEqual([]);
   });
 
   it('recognizes alternate IPv4 address forms used by URL parsers and network tools', () => {
@@ -65,25 +65,25 @@ describe('private and cloud-blocked network policy', () => {
     expect(parseIpv4AddressLike('0x7f000001', { allowSingleNumber: true })).toBe(0x7f000001);
     expect(parseIpv4AddressLike('2130706433', { allowSingleNumber: true })).toBe(0x7f000001);
 
-    expect(findCloudBlockedNetworkTargetsInCommand('curl http://2130706433/')).toContain('127.0.0.1');
-    expect(findCloudBlockedNetworkTargetsInCommand('curl http://0x7f000001/')).toContain('127.0.0.1');
-    expect(findCloudBlockedNetworkTargetsInCommand('nmap 0300.0250.0001.0001')).toContain('0300.0250.0001.0001');
+    expect(findOutOfReachTargetsInCommand('curl http://2130706433/')).toContain('127.0.0.1');
+    expect(findOutOfReachTargetsInCommand('curl http://0x7f000001/')).toContain('127.0.0.1');
+    expect(findOutOfReachTargetsInCommand('nmap 0300.0250.0001.0001')).toContain('0300.0250.0001.0001');
   });
 
   it('recognizes blocked localhost and IPv6 private/reserved hosts', () => {
-    expect(isCloudBlockedHost('localhost')).toBe(true);
-    expect(isCloudBlockedHost('app.localhost')).toBe(true);
-    expect(isCloudBlockedHost('::1')).toBe(true);
-    expect(isCloudBlockedHost('::ffff:192.168.1.10')).toBe(true);
-    expect(isCloudBlockedHost('fe80::1')).toBe(true);
-    expect(isCloudBlockedHost('fc00::1')).toBe(true);
-    expect(isCloudBlockedHost('example.com')).toBe(false);
+    expect(isNonPublicHost('localhost')).toBe(true);
+    expect(isNonPublicHost('app.localhost')).toBe(true);
+    expect(isNonPublicHost('::1')).toBe(true);
+    expect(isNonPublicHost('::ffff:192.168.1.10')).toBe(true);
+    expect(isNonPublicHost('fe80::1')).toBe(true);
+    expect(isNonPublicHost('fc00::1')).toBe(true);
+    expect(isNonPublicHost('example.com')).toBe(false);
   });
 
   it('checks only the outbound URL host for direct HTTP/browser tool targets', () => {
-    expect(findCloudBlockedNetworkTargetInUrl('http://127.1/admin')).toBe('127.0.0.1');
-    expect(findCloudBlockedNetworkTargetInUrl('http://[::ffff:192.168.1.10]/')).toContain('::ffff');
-    expect(findCloudBlockedNetworkTargetInUrl('https://example.com/callback?next=http://169.254.169.254')).toBeNull();
+    expect(findOutOfReachHostInUrl('http://127.1/admin')).toBe('127.0.0.1');
+    expect(findOutOfReachHostInUrl('http://[::ffff:192.168.1.10]/')).toContain('::ffff');
+    expect(findOutOfReachHostInUrl('https://example.com/callback?next=http://169.254.169.254')).toBeNull();
   });
 });
 

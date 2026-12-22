@@ -88,7 +88,6 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
       id: scopeId,
       organizationId,
       name: 'Repository scope',
-      executionNetwork: 'external',
       status: 'active',
     });
 

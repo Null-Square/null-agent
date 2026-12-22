@@ -5,7 +5,6 @@ import type { ManagedShellJobResult } from '@/domains/agent-brain/adapters/sandb
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import { registerToolContract } from '@/domains/agent-brain/application/tools/ToolContractRegistry';
-import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
 import {
   normalizePhaseKey,
   phaseProfileRegistry,
@@ -811,13 +810,6 @@ export const resolveHttpProxyPrefix = (session: { flags?: Record<string, unknown
     "export no_proxy='127.0.0.1,localhost,::1'",
     'export NODE_TLS_REJECT_UNAUTHORIZED=0',
   ].join('\n') + '\n';
-};
-
-export const isSecurityOpsCloudSession = (session: { flags?: Record<string, unknown> } | undefined): boolean => {
-  if (!isRecord(session?.flags) || !isRecord(session.flags.securityops)) {
-    return false;
-  }
-  return resolveRunnerSessionBindingFromFlags(session.flags).executionTarget === 'cloud';
 };
 
 export const syncWorkspaceEntryToSandbox = async (

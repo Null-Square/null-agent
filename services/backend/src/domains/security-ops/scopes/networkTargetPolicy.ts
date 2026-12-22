@@ -4,6 +4,13 @@ import {
   parseIpv4CidrRange,
   touchesNonPublicIpv4,
 } from '@null-ai/contracts';
+import { isNamedPrivateNetwork, privateNetworks } from './ownNetwork';
+
+/**
+ * Which private and reserved addresses a tool call names, so it can be refused with a reason. This
+ * is for the agent's sake: it reads the call, and a name that leads to a private address passes it.
+ * What a sandbox can really reach is decided by sandbox-gateway.
+ */
 
 const IPV4_CIDR_TOKEN_REGEX = /\b(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}\b/g;
 const IPV4_TOKEN_REGEX = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
@@ -63,32 +70,37 @@ export const parseIpv4AddressLike = (value: string, options?: { allowSingleNumbe
     : null;
 };
 
-const isNonPublicIpv4 = (address: number): boolean =>
-  NON_PUBLIC_IPV4_CIDRS.some((container) => {
-    const range = parseIpv4CidrRange(container);
-    return range !== null && address >= range.start && address <= range.end;
-  });
-
-export const isCloudBlockedIpv4Address = (ip: string): boolean => {
-  const address = parseIpv4Address(ip);
-  return address !== null && isNonPublicIpv4(address);
+const isInside = (address: number, cidr: string): boolean => {
+  const range = parseIpv4CidrRange(cidr);
+  return range !== null && address >= range.start && address <= range.end;
 };
 
-export const isCloudBlockedIpv4AddressLike = (
+/** The networks a call may name although they are private: what the person put in `.env`, or none. */
+type NamedNetworks = readonly string[];
+const NONE_NAMED: NamedNetworks = [];
+
+const isOutOfReach = (address: number, named: NamedNetworks): boolean =>
+  NON_PUBLIC_IPV4_CIDRS.some((cidr) => isInside(address, cidr)) && !named.some((cidr) => isInside(address, cidr));
+
+/** A private or reserved IPv4 address, named by the person or not. */
+export const isNonPublicIpv4Address = (ip: string): boolean => {
+  const address = parseIpv4Address(ip);
+  return address !== null && isOutOfReach(address, NONE_NAMED);
+};
+
+const isIpv4LikeOutOfReach = (
   value: string,
+  named: NamedNetworks,
   options?: { allowSingleNumber?: boolean },
 ): boolean => {
-  const ipInt = parseIpv4AddressLike(value, options);
-  if (ipInt === null) {
-    return false;
-  }
-  return isNonPublicIpv4(ipInt);
+  const address = parseIpv4AddressLike(value, options);
+  return address !== null && isOutOfReach(address, named);
 };
 
 const normalizeHostCandidate = (value: string): string =>
   value.trim().replace(/^\[/, '').replace(/\]$/, '').toLowerCase();
 
-export const isCloudBlockedHost = (value: string): boolean => {
+const isHostOutOfReach = (value: string, named: NamedNetworks): boolean => {
   const host = normalizeHostCandidate(value);
   if (!host) {
     return false;
@@ -96,28 +108,35 @@ export const isCloudBlockedHost = (value: string): boolean => {
   if (host === 'localhost' || host.endsWith('.localhost')) {
     return true;
   }
-  if (isCloudBlockedIpv4AddressLike(host, { allowSingleNumber: true })) {
+  if (isIpv4LikeOutOfReach(host, named, { allowSingleNumber: true })) {
     return true;
   }
   if (host === '::1' || host.startsWith('fe80:') || /^f[cd][0-9a-f]{2}:/i.test(host)) {
     return true;
   }
   const ipv4Mapped = host.match(/(?:::ffff:|:ffff:)(?<ip>(?:\d{1,3}\.){3}\d{1,3})$/i);
-  if (ipv4Mapped?.groups?.ip && isCloudBlockedIpv4Address(ipv4Mapped.groups.ip)) {
+  if (ipv4Mapped?.groups?.ip && isIpv4LikeOutOfReach(ipv4Mapped.groups.ip, named)) {
     return true;
   }
   const ipv4MappedHex = host.match(/(?:::ffff:|:ffff:)(?<high>[0-9a-f]{1,4}):(?<low>[0-9a-f]{1,4})$/i);
   if (ipv4MappedHex?.groups?.high && ipv4MappedHex.groups.low) {
     const ipInt = ((Number.parseInt(ipv4MappedHex.groups.high, 16) << 16) | Number.parseInt(ipv4MappedHex.groups.low, 16)) >>> 0;
-    return isNonPublicIpv4(ipInt);
+    return isOutOfReach(ipInt, named);
   }
   return false;
 };
 
-export const findCloudBlockedNetworkTargetInUrl = (value: string): string | null => {
+/** A host that is private or reserved by the way it is written, named by the person or not. */
+export const isNonPublicHost = (value: string): boolean => isHostOutOfReach(value, NONE_NAMED);
+
+/** The host of a URL, when it is a private or reserved address the person has not named. */
+export const findOutOfReachHostInUrl = (
+  value: string,
+  named: NamedNetworks = privateNetworks(),
+): string | null => {
   try {
     const parsed = new URL(value);
-    return isCloudBlockedHost(parsed.hostname) ? parsed.hostname : null;
+    return isHostOutOfReach(parsed.hostname, named) ? parsed.hostname : null;
   } catch {
     return null;
   }
@@ -129,7 +148,7 @@ const rawHostOfUrlToken = (token: string): string | null => {
   return match?.groups?.host ?? null;
 };
 
-const commandReferencesBlockedIpv6OrLocalhost = (command: string): string[] => {
+const localNamesInCommand = (command: string, named: NamedNetworks): string[] => {
   const matches = new Set<string>();
   if (/\blocalhost(?:\.localhost)?\b/i.test(command)) {
     matches.add('localhost');
@@ -146,7 +165,7 @@ const commandReferencesBlockedIpv6OrLocalhost = (command: string): string[] => {
   const mappedIpv4 = command.match(/(?:::ffff:|:ffff:)((?:\d{1,3}\.){3}\d{1,3})/gi) ?? [];
   for (const match of mappedIpv4) {
     const ip = match.split(':').pop();
-    if (ip && isCloudBlockedIpv4Address(ip)) {
+    if (ip && isIpv4LikeOutOfReach(ip, named)) {
       matches.add(match);
     }
   }
@@ -282,13 +301,17 @@ const AMBIGUOUS_LOOSE_DOTTED = /^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|
 const AMBIGUOUS_HEX = /^0x[0-9a-f]{7,8}$/iu;
 const AMBIGUOUS_DECIMAL = /^(?:1\d{9}|2\d{9}|3\d{9}|4[0-2]\d{8})$/u;
 
-export const findCloudBlockedNetworkTargetsInCommand = (command: string): string[] => {
-  const blocked = new Set<string>(commandReferencesBlockedIpv6OrLocalhost(command));
+/** The private and reserved destinations a command names that the person has not named in `.env`. */
+export const findOutOfReachTargetsInCommand = (
+  command: string,
+  named: NamedNetworks = privateNetworks(),
+): string[] => {
+  const blocked = new Set<string>(localNamesInCommand(command, named));
 
   // Unambiguous forms: a URL, a CIDR block or a dotted quad means a destination wherever it
   // appears, including inside a quoted payload.
   for (const match of command.match(URL_TOKEN_REGEX) ?? []) {
-    const target = findCloudBlockedNetworkTargetInUrl(match);
+    const target = findOutOfReachHostInUrl(match, named);
     if (target) {
       blocked.add(target);
       // `new URL()` normalizes `0x7f000001` to `127.0.0.1`. Report the form the operator
@@ -300,12 +323,12 @@ export const findCloudBlockedNetworkTargetsInCommand = (command: string): string
     }
   }
   for (const match of command.match(IPV4_CIDR_TOKEN_REGEX) ?? []) {
-    if (touchesNonPublicIpv4(match)) {
+    if (touchesNonPublicIpv4(match) && !isNamedPrivateNetwork(match, named)) {
       blocked.add(match);
     }
   }
   for (const match of command.match(IPV4_TOKEN_REGEX) ?? []) {
-    if (isCloudBlockedIpv4Address(match)) {
+    if (isIpv4LikeOutOfReach(match, named)) {
       blocked.add(match);
     }
   }
@@ -315,13 +338,13 @@ export const findCloudBlockedNetworkTargetsInCommand = (command: string): string
     if (!isHostPosition(token)) continue;
     const candidate = stripPort(token.value);
     if (AMBIGUOUS_LOOSE_DOTTED.test(candidate)) {
-      if (isCloudBlockedIpv4AddressLike(candidate)) {
+      if (isIpv4LikeOutOfReach(candidate, named)) {
         blocked.add(candidate);
       }
       continue;
     }
     if (AMBIGUOUS_HEX.test(candidate) || AMBIGUOUS_DECIMAL.test(candidate)) {
-      if (isCloudBlockedIpv4AddressLike(candidate, { allowSingleNumber: true })) {
+      if (isIpv4LikeOutOfReach(candidate, named, { allowSingleNumber: true })) {
         blocked.add(candidate);
       }
     }
@@ -329,3 +352,8 @@ export const findCloudBlockedNetworkTargetsInCommand = (command: string): string
 
   return [...blocked].sort();
 };
+
+/** The refusal the agent reads. */
+export const describeOutOfReach = (targets: readonly string[]): string =>
+  `The sandbox does not reach private or reserved addresses (${targets.join(', ')}) unless the person names them in `
+  + 'NULL_AI_PRIVATE_NETWORKS. Leave them out, and say in the report what was not tested because of it.';

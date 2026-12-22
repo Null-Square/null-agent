@@ -545,13 +545,7 @@ describe('sessions.router contract', () => {
       lastActive: Date.now(),
       turn: 2,
       stateMachine: mockStateMachine(false),
-      flags: {
-        securityops: {
-          executionTarget: 'scope_runner',
-          runnerId: 'runner-1',
-          runnerName: 'Private Runner',
-        },
-      },
+      flags: {},
       messages: [
         {
           id: 'm-internal',
@@ -587,9 +581,6 @@ describe('sessions.router contract', () => {
     expect(res.body.session.pause_reason).toBe('credits');
     expect(res.body.session.interaction_type).toBe('none');
     expect(res.body.session.blocked_reason).toBe('credits_exhausted');
-    expect(res.body.session.executionTarget).toBe('scope_runner');
-    expect(res.body.session.runnerId).toBe('runner-1');
-    expect(res.body.session.runnerName).toBe('Private Runner');
     expect(res.body.session.artifacts).toEqual([]);
     expect(res.body.session.messages[0].id).toBe('m1');
     expect(res.body.session.messages).toHaveLength(1);
@@ -1985,6 +1976,10 @@ describe('sessions.router contract', () => {
     expect(sessionStore.setAsync).toHaveBeenCalled();
     expect(sessionStore.abortCurrentTurnAsync).toHaveBeenCalledWith(
       's-stop-idle',
+      'Stopped by operator.',
+    );
+    expect(services.agentEngine.stopSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 's-stop-idle' }),
       'Stopped by operator.',
     );
   });

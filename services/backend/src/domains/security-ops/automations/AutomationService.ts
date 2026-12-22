@@ -21,10 +21,6 @@ import { isComplianceFrameworkKey } from '@/domains/security-ops/compliance/prof
 import { RUN_REPLAN_BLOCKED_STATUSES } from '@/domains/security-ops/runs/lifecyclePredicates';
 import type { RunPrerequisiteWarning } from '@/domains/security-ops/runs/RunLifecycleHelpers';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
-import {
-  normalizeExecutionTarget,
-  type ExecutionTarget,
-} from '@/domains/security-ops/runs/executionTargets';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
 import type { ExecutionSelection } from '@/domains/agent-brain/domain/runtime/ExecutionRuntimeRegistry';
 
@@ -49,7 +45,6 @@ export type AutomationRunExecutor = (params: {
   modelCategory?: ModelCategory | null;
   workflowDiscipline?: AutomationWorkflowDiscipline;
   complianceFrameworkKey?: ComplianceFrameworkKey | null;
-  executionTarget?: ExecutionTarget;
   trigger: RunTriggerType;
   vars?: Record<string, unknown>;
   executionSelection?: ExecutionSelection;
@@ -97,7 +92,6 @@ export type AutomationListItem = {
   modelCategory: ModelCategory | null;
   workflowDiscipline: AutomationWorkflowDiscipline;
   complianceFrameworkKey: ComplianceFrameworkKey | null;
-  executionTarget: ExecutionTarget;
   goal: string;
   triggerType: AutomationTriggerType;
   triggerConfig: TriggerConfig;
@@ -287,7 +281,6 @@ const toEventType = (value: unknown): AutomationEventType => {
   if (value === 'risk_state_changed') return value;
   if (value === 'run_completed') return value;
   if (value === 'asset_discovered') return value;
-  if (value === 'runner_offline') return value;
   throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Invalid event type');
 };
 
@@ -363,13 +356,9 @@ const buildTriggerReason = (
   return `Automation (${triggerType})`;
 };
 
-const RUNNER_UNAVAILABLE_REASONS = new Set<unknown>(['RUNNER_OFFLINE', 'RUNNER_NOT_ASSIGNED', 'RUNNER_INCOMPATIBLE']);
-
-/** Causes that pass without anyone doing something: a full queue, a runner that is away, a fault of ours. */
+/** Causes that pass without anyone doing something: too many assessments at once, a fault of ours. */
 const passesByItself = (error: AppError): boolean =>
-  error.code === ERROR_CODES.RESOURCE_LIMIT_REACHED
-  || error.httpStatus >= 500
-  || RUNNER_UNAVAILABLE_REASONS.has(error.context?.reason);
+  error.code === ERROR_CODES.RESOURCE_LIMIT_REACHED || error.httpStatus >= 500;
 
 const RETRY_SOON_MIN_MS = 5 * 60_000;
 const RETRY_SOON_SPREAD_MS = 5 * 60_000;
@@ -405,7 +394,6 @@ export class AutomationService {
       modelCategory?: ModelCategory | null;
       workflowDiscipline?: AutomationWorkflowDiscipline;
       complianceFrameworkKey?: ComplianceFrameworkKey | null;
-      executionTarget?: ExecutionTarget;
       goal: string;
       triggerType: AutomationTriggerType;
       triggerConfig: unknown;
@@ -431,7 +419,6 @@ export class AutomationService {
       params.complianceFrameworkKey,
       scopeAssignment,
     );
-    const executionTarget = normalizeExecutionTarget(params.executionTarget);
     const now = new Date();
     const nextRunAt = isActive ? this.calculateNextRunAt(triggerConfig) : null;
 
@@ -446,7 +433,6 @@ export class AutomationService {
         modelCategory: params.modelCategory ?? null,
         workflowDiscipline: workflow.workflowDiscipline,
         complianceFrameworkKey: workflow.complianceFrameworkKey,
-        executionTarget,
         goal,
         triggerType,
         triggerConfig,
@@ -473,7 +459,6 @@ export class AutomationService {
       modelCategory: ModelCategory | null;
       workflowDiscipline: AutomationWorkflowDiscipline;
       complianceFrameworkKey: ComplianceFrameworkKey | null;
-      executionTarget: ExecutionTarget;
       goal: string;
       scopeId: string;
       isActive: boolean;
@@ -487,10 +472,6 @@ export class AutomationService {
       params.triggerConfig !== undefined
         ? parseTriggerConfig(triggerType, params.triggerConfig)
         : (existing.triggerConfig as TriggerConfig);
-    const executionTarget =
-      params.executionTarget !== undefined
-        ? normalizeExecutionTarget(params.executionTarget)
-        : normalizeExecutionTarget(existing.executionTarget);
     const isActive = params.isActive ?? existing.isActive;
     const scopeAssignment = await this.assertScopeOwned(
       orgId,
@@ -534,7 +515,6 @@ export class AutomationService {
               }
             : {}
         ),
-        ...(params.executionTarget !== undefined ? { executionTarget } : {}),
         ...(params.goal !== undefined ? { goal: params.goal.trim() } : {}),
         ...(params.triggerType !== undefined ? { triggerType } : {}),
         ...(params.triggerConfig !== undefined ? { triggerConfig } : {}),
@@ -668,7 +648,6 @@ export class AutomationService {
       modelCategory: automation.modelCategory ?? null,
       workflowDiscipline: automation.workflowDiscipline,
       complianceFrameworkKey: automation.complianceFrameworkKey ?? null,
-      executionTarget: normalizeExecutionTarget(automation.executionTarget),
       trigger: 'manual',
       executionSelection,
     });
@@ -742,7 +721,6 @@ export class AutomationService {
           modelCategory: automation.modelCategory ?? null,
           workflowDiscipline: automation.workflowDiscipline,
           complianceFrameworkKey: automation.complianceFrameworkKey ?? null,
-          executionTarget: normalizeExecutionTarget(automation.executionTarget),
           trigger: runTrigger,
         });
 
@@ -782,7 +760,6 @@ export class AutomationService {
             after: {
               scopeId: automation.scopeId,
               goal: automation.goal,
-              executionTarget: automation.executionTarget,
               trigger: runTrigger,
               status: result.run.status,
             },
@@ -1039,7 +1016,6 @@ export class AutomationService {
       complianceFrameworkKey: row.automation.workflowDiscipline === 'compliance'
         ? parseComplianceFrameworkKey(row.automation.complianceFrameworkKey)
         : null,
-      executionTarget: normalizeExecutionTarget(row.automation.executionTarget),
       goal: row.automation.goal,
       triggerType: toTriggerType(row.automation.triggerType),
       triggerConfig: row.automation.triggerConfig as TriggerConfig,

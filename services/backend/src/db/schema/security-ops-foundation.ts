@@ -23,7 +23,6 @@ export const scopes = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    executionNetwork: text("execution_network").notNull().default("external"),
     mission: text("mission"),
     impactTolerance: text("impact_tolerance").notNull().default("poc"),
     complianceFrameworks: jsonb("compliance_frameworks").$type<string[]>().notNull().default([]),
@@ -33,10 +32,6 @@ export const scopes = pgTable(
   },
   (table) => ({
     orgIdx: index("scopes_org_idx").on(table.organizationId),
-    executionNetworkCheck: check(
-      "scopes_execution_network_check",
-      sql`${table.executionNetwork} IN ('external', 'internal')`,
-    ),
     impactToleranceCheck: check(
       "scopes_impact_tolerance_check",
       sql`${table.impactTolerance} IN ('non_destructive', 'poc', 'full')`,

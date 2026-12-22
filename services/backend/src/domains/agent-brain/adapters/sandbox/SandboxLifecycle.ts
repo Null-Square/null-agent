@@ -43,24 +43,9 @@ export class SandboxLifecycle {
     return this.containerManager.listActiveContainers();
   }
 
-  async restart(containerId: string): Promise<void> {
+  async removeRun(runId: string): Promise<void> {
     this.ensureDocker();
-    await this.containerManager.restartContainer(containerId);
-  }
-
-  async pause(containerId: string): Promise<void> {
-    this.ensureDocker();
-    await this.containerManager.pauseContainer(containerId);
-  }
-
-  async unpause(containerId: string): Promise<void> {
-    this.ensureDocker();
-    await this.containerManager.unpauseContainer(containerId);
-  }
-
-  async stop(containerId: string): Promise<void> {
-    this.ensureDocker();
-    await this.containerManager.stopContainer(containerId);
+    await this.containerManager.removeRunContainers(runId);
   }
 
   async stopSidecars(sessionId: string, containerId?: string): Promise<void> {

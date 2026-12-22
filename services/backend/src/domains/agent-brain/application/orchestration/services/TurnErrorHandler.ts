@@ -47,7 +47,6 @@ export interface TurnErrorHandlerDeps {
 
 /** Turns the system interrupts itself. All others were stopped by the operator. */
 const SYSTEM_ABORTS = new Map([
-    ['runner_unavailable', 'The private runner is not connected. The work goes on when it is back.'],
     ['application_shutdown', 'The server is restarting. The work goes on afterwards.'],
 ]);
 
@@ -102,7 +101,7 @@ export class TurnErrorHandler {
             finalDoneEmitted = true;
         }
 
-        // P0 FIX (Dec 2025): Do NOT inject abort as assistant message
+        // Do NOT inject abort as assistant message
         // Abort is already communicated via:
         // 1. SSE: turnStream.aborted(reason) - sent above
         // 2. Traces: recorder.write() - recorded below

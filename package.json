@@ -27,8 +27,7 @@
     "packages/contracts",
     "packages/design-tokens",
     "services/backend",
-    "services/frontend",
-    "services/shell-server"
+    "services/frontend"
   ],
   "scripts": {
     "build": "turbo run build",
@@ -45,7 +44,6 @@
     "db:seed": "npm run db:seed -w services/backend"
   },
   "devDependencies": {
-    "playwright": "1.57.0",
     "turbo": "2.10.2",
     "vitest": "3.2.6"
   },

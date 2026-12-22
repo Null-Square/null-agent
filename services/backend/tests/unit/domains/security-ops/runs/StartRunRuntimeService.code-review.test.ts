@@ -26,7 +26,6 @@ const createRuntime = (params: {
   const processMessage = vi.fn(async () => undefined);
   const service = new StartRunRuntimeService({
     runService: {} as never,
-    runnerService: {} as never,
     agentServices: {
       sessionStore: {
         get: vi.fn(() => session),

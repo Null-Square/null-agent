@@ -14,7 +14,6 @@ import { ERROR_CODES } from '@null-ai/contracts';
 import { deriveSessionEventState } from '@/domains/agent-brain/application/orchestration/utils/sessionStatusEvents';
 import type { Message, SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
 import { redactProviderReasoningMetadata } from '@/domains/agent-brain/domain/reasoning/providerReasoning';
-import { resolveRunnerSessionBinding } from '@/domains/security-ops/runners/runnerSession';
 
 export const streamRouter = (services: AgentApiServices): Router => {
   const router = Router();
@@ -56,7 +55,6 @@ export const streamRouter = (services: AgentApiServices): Router => {
       ...session,
       completed,
     });
-    const execution = resolveRunnerSessionBinding(session);
     const executionReadModel = await services.sessionStore.getExecutionReadModel(session.id);
 
     return {
@@ -92,9 +90,6 @@ export const streamRouter = (services: AgentApiServices): Router => {
       liveToolStreams: session.liveToolStreams ?? {},
       timeline: session.timeline ?? [],
       task: session.task ? { id: session.task.id, title: session.task.title } : undefined,
-      executionTarget: execution.executionTarget,
-      runnerId: execution.runnerId,
-      runnerName: execution.runnerName,
     };
   };
 

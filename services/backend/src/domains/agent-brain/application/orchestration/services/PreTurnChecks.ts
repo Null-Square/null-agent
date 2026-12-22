@@ -3,7 +3,6 @@
  *
  * Handles:
  * - Work continuation, run authorization and scope verification
- * - Whether the private runner is connected
  * - Token limits
  * - Sandbox health checks
  *
@@ -20,7 +19,6 @@ import {
   readAuthorizationModel,
   readPinnedSourceReviewEvidence,
 } from './runAuthorization';
-import { findMissingRunner, type RunnerConnections } from '@/domains/security-ops/runners/runnerSession';
 import type { TokenGuard } from '../../services/TokenGuard';
 import type { WorkContinuationGuard } from './WorkContinuationGuard';
 
@@ -61,8 +59,7 @@ export interface PreTurnCheckResult {
     | 'token_limit_exceeded'
     | 'work_blocked'
     | 'scope_unverified'
-    | 'source_review_unauthorized'
-    | 'runner_unavailable';
+    | 'source_review_unauthorized';
   /** Data to send with halt event */
   haltEventData?: Record<string, unknown>;
   /** Warnings to emit before turn */
@@ -81,7 +78,6 @@ export interface PreTurnChecksDeps {
   tokenGuard: TokenGuard;
   scopeVerificationPort?: ScopeVerificationPort;
   workContinuationGuard?: WorkContinuationGuard;
-  runnerConnections?: RunnerConnections;
 }
 
 /**
@@ -236,27 +232,6 @@ export class PreTurnChecks {
           warnings,
         };
       }
-    }
-
-    // Without its runner a session can do nothing but fail one command after the other.
-    const missingRunner = findMissingRunner(session.flags, this.deps.runnerConnections);
-    if (missingRunner) {
-      const message = `${missingRunner.name ?? 'The private runner'} is not connected.`;
-      this.log.info({ sessionId, runnerId: missingRunner.id }, '[PreTurnChecks] The runner is not connected; waiting for it');
-      if (recorder) {
-        await recorder.write(sessionId, turnNumber, {
-          event: 'session.runner_unavailable',
-          severity: 'warn',
-          payload: { runnerId: missingRunner.id },
-          note: message,
-        });
-      }
-      return {
-        proceed: false,
-        haltReason: 'runner_unavailable',
-        haltEventData: { sessionId, runnerId: missingRunner.id, message },
-        warnings,
-      };
     }
 
     // ========================================================================

@@ -5,7 +5,7 @@ import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } 
  * Requires TEST_S3_ENDPOINT, TEST_S3_ACCESS_KEY, TEST_S3_SECRET_KEY pointing to a test MinIO/S3.
  * Skips automatically if env is not set (to keep PR runs green).
  * 
- * Tests the completion validation contract per GPT 5.2 feedback:
+ * Tests the completion validation contract:
  * - Missing artifact blocks completion (NOT retryable)
  * - S3 infra error triggers retryable CompletionBlockedError
  */
