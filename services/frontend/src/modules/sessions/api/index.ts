@@ -2,7 +2,6 @@
 export {
   useSessionsQuery,
   useSessionDetailsQuery,
-  useSessionTopologyQuery,
   useDeleteSessionMutation,
   useRenameSessionMutation,
   fetchSessionMessages,

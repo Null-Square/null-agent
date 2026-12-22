@@ -57,7 +57,6 @@ export interface SessionPresentation {
   blockedReason: string | null;
   kind: SessionDisplayKind;
   label: string;
-  shortLabel: string;
   pulseAnimate: boolean;
   /** @deprecated Cancellation belongs to the run aggregate, never the session. */
   isTerminalCancellation: false;
@@ -70,35 +69,16 @@ export interface SessionActionAvailability {
   showStart: boolean;
 }
 
-const DISPLAY_META: Record<
-  SessionDisplayKind,
-  Pick<SessionPresentation, 'label' | 'shortLabel' | 'pulseAnimate'>
-> = {
-  idle: { label: 'IDLE', shortLabel: 'IDLE', pulseAnimate: false },
-  running: { label: 'RUNNING', shortLabel: 'RUNNING', pulseAnimate: true },
-  stopped: { label: 'STOPPED', shortLabel: 'STOPPED', pulseAnimate: false },
-  recovering: { label: 'RECOVERING', shortLabel: 'RECOVERING', pulseAnimate: true },
-  waiting_approval: {
-    label: 'WAITING FOR APPROVAL',
-    shortLabel: 'WAITING (APPROVAL)',
-    pulseAnimate: true,
-  },
-  waiting_credits: {
-    label: 'WAITING FOR CREDITS',
-    shortLabel: 'NO CREDITS',
-    pulseAnimate: false,
-  },
-  waiting_runner: {
-    label: 'WAITING FOR RUNNER',
-    shortLabel: 'WAITING (RUNNER)',
-    pulseAnimate: false,
-  },
-  waiting_prerequisite: {
-    label: 'WAITING',
-    shortLabel: 'WAITING',
-    pulseAnimate: false,
-  },
-  completed: { label: 'COMPLETED', shortLabel: 'COMPLETED', pulseAnimate: false },
+const DISPLAY_META: Record<SessionDisplayKind, Pick<SessionPresentation, 'label' | 'pulseAnimate'>> = {
+  idle: { label: 'Idle', pulseAnimate: false },
+  running: { label: 'Running', pulseAnimate: true },
+  stopped: { label: 'Stopped', pulseAnimate: false },
+  recovering: { label: 'Recovering', pulseAnimate: true },
+  waiting_approval: { label: 'Waiting for approval', pulseAnimate: true },
+  waiting_credits: { label: 'Waiting for model credit', pulseAnimate: false },
+  waiting_runner: { label: 'Waiting for the runner', pulseAnimate: false },
+  waiting_prerequisite: { label: 'Waiting', pulseAnimate: false },
+  completed: { label: 'Completed', pulseAnimate: false },
 };
 
 const isDesiredExecution = (value: unknown): value is DesiredSessionExecution =>
@@ -174,12 +154,13 @@ export function resolveSystemPauseCauseCode(value: unknown): SystemPauseCauseCod
     : null;
 }
 
+/** Why an assessment paused by itself, as a sentence. */
 export function formatSystemPauseCause(code: SystemPauseCauseCode | null | undefined): string {
   switch (code) {
-    case 'closeout_pending': return 'report finalization is still in progress';
-    case 'recovery_retry': return 'temporary recovery error';
-    case 'worker_interrupted': return 'worker interruption';
-    default: return 'temporary runtime interruption';
+    case 'closeout_pending': return 'The report is still being finished.';
+    case 'recovery_retry': return 'A first try to continue did not work.';
+    case 'worker_interrupted': return 'One of its agents was interrupted.';
+    default: return 'It was interrupted.';
   }
 }
 
@@ -205,8 +186,7 @@ export function resolveSessionPresentation(input: SessionPresentationInput = {})
   const meta = kind === 'waiting_prerequisite' && input.conditionReason === 'provider_quota_exhausted'
     ? {
         ...DISPLAY_META.waiting_prerequisite,
-        label: 'WAITING FOR SUBSCRIPTION LIMIT',
-        shortLabel: 'SUBSCRIPTION LIMIT',
+        label: 'Waiting for the usage limit of the model',
       }
     : DISPLAY_META[kind];
   const systemPauseCauseCode = kind === 'recovering'

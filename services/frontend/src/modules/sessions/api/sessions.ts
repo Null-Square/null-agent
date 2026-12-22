@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
-import { api, authenticatedFetch, fetchApi, type paths } from '@shared/api';
+import { api, authenticatedFetch } from '@shared/api';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
 import { ApiError, ERROR_CODES, shouldRetry, unwrap } from '@shared/lib/apiError';
 import { validateSession, validateSessions } from '@shared/lib/validators';
@@ -36,24 +36,6 @@ type SessionQueryOptions<T> = {
   refetchOnMount?: boolean | 'always';
 };
 
-type SessionTopologySnapshot = Pick<
-  ChatSessionSnapshot,
-  | 'id'
-  | 'title'
-  | 'status'
-  | 'pause_reason'
-  | 'interaction_type'
-  | 'blocked_reason'
-  | 'blocked_meta'
-  | 'completed'
-  | 'executionTarget'
-  | 'runnerId'
-  | 'runnerName'
-  | 'coordination'
-  | 'workerTasks'
-  | 'workerResult'
->;
-
 export const useSessionDetailsQuery = (
   sessionId: string | undefined,
   options?: SessionQueryOptions<ChatSessionSnapshot>,
@@ -83,65 +65,14 @@ export const useSessionDetailsQuery = (
   });
 };
 
-export const useSessionTopologyQuery = (
-  sessionId: string | undefined,
-  options?: SessionQueryOptions<SessionTopologySnapshot>,
-) => {
-  return useQuery<SessionTopologySnapshot>({
-    queryKey: ['ai-agent-session-topology', sessionId],
-    enabled: !!sessionId,
-    queryFn: async () => {
-      const response = await fetchApi.get<{ session?: unknown }>(
-        `/ai-agent/sessions/${sessionId}/topology`,
-      );
-      if (!response.data?.session) {
-        throw new ApiError(ERROR_CODES.SESSION_NOT_FOUND, 'This session is not here.');
-      }
-      return validateSession(response.data.session) as SessionTopologySnapshot;
-    },
-    staleTime: options?.staleTime ?? 2_000,
-    refetchOnMount: options?.refetchOnMount,
-    refetchOnWindowFocus: true,
-    refetchInterval: options?.refetchInterval,
-    retry: (failureCount, error) => {
-      if (!shouldRetry(error)) return false;
-      return failureCount < 2;
-    },
-  });
-};
-
-type SessionMessageWire =
-  paths['/api/ai-agent/sessions/{sessionId}/messages']['get']['responses'][200]['content']['application/json']['messages'][number];
-
-type SessionMessageRaw = Omit<SessionMessageWire, 'createdAt' | 'timestamp'> & {
-  createdAt: number | string;
-  timestamp: number | string;
-};
-
-export const fetchSessionMessages = async (
-  sessionId: string,
-  opts?: { limit?: number; cursor?: string; direction?: 'forward' | 'backward' },
-): Promise<{ messages: SessionMessageRaw[]; pagination?: unknown }> => {
+/** One page of what was said in a session: the latest messages, or those before a cursor. */
+export const fetchSessionMessages = async (sessionId: string, olderThan?: string) => {
   const data = await unwrap(api.GET('/api/ai-agent/sessions/{sessionId}/messages', {
-    params: {
-      path: { sessionId },
-      query: {
-        limit: opts?.limit?.toString(),
-        offset: opts?.cursor,
-      },
-    },
+    params: { path: { sessionId }, query: { limit: '200', cursor: olderThan, direction: 'backward' } },
   }));
-  const messages: SessionMessageRaw[] = (data?.messages ?? []).map((m) => {
-    const ts = m.createdAt ?? m.timestamp ?? Date.now();
-    return {
-      ...m,
-      createdAt: ts,
-      timestamp: ts,
-    };
-  });
   return {
-    messages,
-    pagination: undefined, // OpenAPI doesn't expose this yet
+    messages: data?.messages ?? [],
+    olderCursor: data?.pagination?.hasMore ? data.pagination.cursor : undefined,
   };
 };
 

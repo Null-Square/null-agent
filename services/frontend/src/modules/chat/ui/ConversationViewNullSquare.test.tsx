@@ -113,7 +113,7 @@ describe('ConversationViewNullSquare', () => {
 
     render(<ConversationViewNullSquare />);
 
-    expect(screen.getByTitle('RECOVERING')).toBeInTheDocument();
+    expect(screen.getByTitle('Recovering')).toBeInTheDocument();
     expect(screen.queryByText('Read-only')).toBeNull();
   });
 
@@ -130,7 +130,7 @@ describe('ConversationViewNullSquare', () => {
 
     render(<ConversationViewNullSquare />);
 
-    expect(screen.getByTitle('WAITING FOR APPROVAL')).toBeInTheDocument();
+    expect(screen.getByTitle('Waiting for approval')).toBeInTheDocument();
   });
 
   it('hides execution controls when the owning run is terminal', () => {

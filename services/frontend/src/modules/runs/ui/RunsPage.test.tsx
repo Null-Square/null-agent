@@ -28,59 +28,79 @@ vi.mock('@shared/ui/TimeAgo', () => ({
 
 const mockUseRunsQuery = vi.mocked(useRunsQuery);
 
-describe('RunsPage routing', () => {
+const run = (overrides: object) => ({
+  id: 'run-1',
+  displayId: 'RUN-1042',
+  title: 'Authenticated surface review',
+  goal: 'Validate export authorization controls',
+  scopeId: 'scope-demo-acme',
+  scopeName: 'Acme Retail Production',
+  status: 'completed',
+  trigger: 'manual',
+  startedAt: '2026-04-06T09:00:00.000Z',
+  findingsDiscovered: 4,
+  ...overrides,
+});
+
+const show = (...runs: object[]) => {
+  mockUseRunsQuery.mockReturnValue({ data: runs, isLoading: false } as never);
+  return render(
+    <MemoryRouter initialEntries={['/runs']}>
+      <Routes>
+        <Route path="/runs" element={<RunsPage />} />
+        <Route path="/runs/:id" element={<div>Run Detail</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+};
+
+describe('RunsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('polls the run list so stale pause badges clear after resume reconciliation', () => {
-    mockUseRunsQuery.mockReturnValue({
-      data: [],
-      isLoading: false,
-    } as any);
+  it('leaves polling to the query, which stops once nothing is at work', () => {
+    show();
 
-    render(
-      <MemoryRouter initialEntries={['/runs']}>
-        <Routes>
-          <Route path="/runs" element={<RunsPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    // Deliberately no polling override: arrivals come from the live event
-    // stream, and the query's own default stops polling once nothing is active.
     expect(mockUseRunsQuery).toHaveBeenCalledWith({ scopeId: 'scope-demo-acme' });
   });
 
-  it('navigates into the run detail route', () => {
-    mockUseRunsQuery.mockReturnValue({
-      data: [
-        {
-          id: 'demo-run-auth-boundary',
-          displayId: 'RUN-1042',
-          title: 'Authenticated surface review',
-          goal: 'Validate export authorization controls',
-          scopeName: 'Acme Retail Production',
-          status: 'completed',
-          trigger: 'manual',
-          startedAt: '2026-04-06T09:00:00.000Z',
-          findingsDiscovered: 4,
-        },
-      ],
-      isLoading: false,
-    } as any);
+  it('opens an assessment', () => {
+    show(run({}));
 
-    render(
-      <MemoryRouter initialEntries={['/runs']}>
-        <Routes>
-          <Route path="/runs" element={<RunsPage />} />
-          <Route path="/runs/:id" element={<div>Run Detail</div>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByText(/Authenticated surface review/i));
+    fireEvent.click(screen.getByText('Authenticated surface review'));
 
     expect(screen.getByText('Run Detail')).toBeInTheDocument();
+  });
+
+  it('says when each one started, and names its scope only when it is another one', () => {
+    show(
+      run({}),
+      run({ id: 'run-2', title: 'Password reset', goal: 'Test the reset', status: 'queued', startedAt: null }),
+      run({ id: 'run-3', title: 'Old shop', goal: 'Test the shop', scopeId: 'scope-other', scopeName: 'Old shop scope' }),
+    );
+
+    expect(screen.getAllByText('2026-04-06T09:00:00.000Z').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Not yet').length).toBeGreaterThan(0);
+    expect(screen.getByText('Validate export authorization controls')).toBeInTheDocument();
+    expect(screen.getByText('Old shop scope: Test the shop')).toBeInTheDocument();
+  });
+
+  it('always offers the next assessment, once', () => {
+    const { unmount } = show(run({}));
+    expect(screen.getAllByRole('link', { name: /start an assessment|add|verify|continue/i })).toHaveLength(1);
+    unmount();
+
+    show();
+    expect(screen.getAllByRole('link', { name: /start an assessment|add|verify|continue/i })).toHaveLength(1);
+  });
+
+  it('finds an assessment by its name or goal', () => {
+    show(run({}), run({ id: 'run-2', title: 'Password reset', goal: 'Test the reset' }));
+
+    fireEvent.change(screen.getByPlaceholderText('Search by name or goal'), { target: { value: 'export' } });
+
+    expect(screen.getByText('Authenticated surface review')).toBeInTheDocument();
+    expect(screen.queryByText('Password reset')).toBeNull();
   });
 });

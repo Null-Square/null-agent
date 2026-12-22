@@ -18,6 +18,9 @@ import { cn } from '../cn';
  * On a detail page the rail's verb owns the yellow, so the marker goes bone
  * (`tone="bone"`). Counts are real numbers — mono, tabular, and dim, because
  * the label is what you are aiming at.
+ *
+ * On the keyboard the strip is one stop: the arrow keys move along it, and Tab
+ * goes on into the content. When there are more tabs than fit, it scrolls.
  */
 
 export interface StatusTabItem {
@@ -55,7 +58,23 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
   <div
     role="tablist"
     aria-label={ariaLabel}
-    className={cn('flex flex-wrap items-center gap-x-1 border-b border-border/60', className)}
+    onKeyDown={(event) => {
+      const at = items.findIndex((item) => item.value === value);
+      const next = {
+        ArrowRight: (at + 1) % items.length,
+        ArrowLeft: (at - 1 + items.length) % items.length,
+        Home: 0,
+        End: items.length - 1,
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      onChange(items[next].value);
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    }}
+    className={cn(
+      'no-scrollbar flex items-center gap-x-1 overflow-x-auto overflow-y-hidden border-b border-border/60',
+      className,
+    )}
   >
     {items.map((item) => {
       const active = item.value === value;
@@ -65,10 +84,12 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
           type="button"
           role="tab"
           aria-selected={active}
+          tabIndex={active || !items.some((candidate) => candidate.value === value) ? 0 : -1}
           {...(itemAttributes?.(item) ?? {})}
           onClick={() => onChange(item.value)}
           className={cn(
-            'relative flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors',
+            'relative flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
             active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
@@ -81,7 +102,7 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
             <span
               aria-hidden
               className={cn(
-                'absolute inset-x-0 -bottom-px h-0.5',
+                'absolute inset-x-0 bottom-0 h-0.5',
                 tone === 'signal' ? 'bg-primary' : 'bg-foreground',
               )}
             />

@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - One public address can be a target: a small file on its web server shows that you control it.
 - Verified targets are checked again every day. When the proof is gone the app says so at once, and testing of that target stops after 14 days.
 - When an assessment starts, the app names the targets it leaves out because nobody has verified them.
+- The report of an assessment has a tab of its own, to read there and to download as PDF or Markdown.
+- The page of an assessment lists every agent that worked on it, over all phases, and what each of them did, step by step.
 - The audit log also records every use of your sign-in link, approvals, exported reports, connected and removed models, started and stopped sessions, and what automations start.
 
 ### Changed
@@ -30,6 +32,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An error says what did not happen and why, in the app and in the API. Before, many said "Something went wrong", or nothing at all.
 - API: a malformed id answers 404 and a value that cannot be used 400, instead of 500. A chat without a connected model answers 409 `llm.not_connected`.
 - API: `DELETE /api/app/scopes/{id}` archives and answers 200 with what it stopped. `POST /api/app/scopes/{id}/restore` undoes it, and `GET /api/app/scopes?include=archived` lists archived scopes too. `PUT` no longer takes a `status`.
+- **PDF reports speak for your organization.** They carry its name instead of the name of Null AI's makers, and no longer show a "digital signature" that signed nothing. Tables, diagrams and long lines stay readable in print.
+- The pages of an assessment are rebuilt. They say how it stands and what is missing, list the worst risks first, keep what a code review could not prove apart from its risks, and work on a phone. The address remembers the open tab.
+- The list of assessments shows when each one started, and always offers to start the next one.
+- A message of yours that did not arrive is marked "Not sent".
+- API: `GET /api/app/runs/{id}/helpers` lists the agents that got a part of the work, over all phases. The PDF of a report is also made for code reviews.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
 
 ### Fixed
@@ -37,6 +44,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Assessments, automations and background checks went on in archived scopes, and "Delete scope" did nothing.
 - Editing an automation replaced its schedule, or its interval or event, with a new weekly schedule.
 - Changing a saved bearer token or session cookie kept the old value, and the note of a saved sign-in could not be cleared.
+- An assessment that failed was shown as "Idle", and phases that never began as failed.
+- The Agents tab forgot the agents of a phase as soon as the next phase began, and showed only the first 100 messages of an agent.
+- PDF reports showed empty boxes in place of emoji and of Chinese, Japanese and Korean text in the Docker install.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
@@ -47,6 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 - **A program in the sandbox could read and change files of your computer.** It shares its working folder with the app. When it left a link there (`report.md` pointing to a private key, for example), the app followed that link: it handed the file to the agent, published it with the report, or wrote to it. The list of files to publish could name files outside the folder too, and sub-agents, saved browser sessions, checkpoints and downloads had the same hole. The app no longer follows a link out of a working folder, and the folders of sub-agents are mounted in a way that Docker itself keeps inside.
+- **What a report quotes from a target could run as a script** while its PDF was made, in a browser that ran as root in the backend's container. Quoted markup is now shown as text. That browser runs as `nobody`, does not get the backend's settings and keys, and reaches no network.
+- In the app, a diagram in a text of an agent could run scripts too, and such a text could load pictures from any server, which told that server when you read it. Diagrams are now drawn without scripts, and only screenshots of the assessment itself are shown.
 
 ## [3.2.2] - 2026-12-02
 

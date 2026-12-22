@@ -15,6 +15,7 @@ import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 import { LoadError } from '@shared/ui/LoadState';
+import { TimeAgo } from '@shared/ui/TimeAgo';
 
 type StatusFilter = 'all' | 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
 type TriggerFilter = 'all' | 'manual' | 'scheduled' | 'event';
@@ -71,6 +72,7 @@ export default function RunsPage() {
     <ListPageShell
       title="Assessments"
       subtitle="Every pentest, compliance check and code review run on this scope."
+      actions={rawRuns.length > 0 ? <NextStepButton /> : undefined}
     >
       {rawRuns.length > 0 ? (
         <>
@@ -92,7 +94,7 @@ export default function RunsPage() {
             aria-label="Filter assessments"
             search={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search assessments, goals, or scope"
+            searchPlaceholder="Search by name or goal"
             facets={
               <>
                 <FacetSelect
@@ -111,17 +113,17 @@ export default function RunsPage() {
                   ]}
                 />
                 <FacetSelect
-                    aria-label="Filter by trigger"
-                    label="All triggers"
-                    value={triggerFilter}
-                    onChange={(value) => setTriggerFilter(value as TriggerFilter)}
-                    options={[
-                      { value: 'all', label: 'All triggers' },
-                      { value: 'manual', label: 'Manual' },
-                      { value: 'scheduled', label: 'Scheduled' },
-                      { value: 'event', label: 'Event' },
-                    ]}
-                  />
+                  aria-label="Filter by how it was started"
+                  label="Started in any way"
+                  value={triggerFilter}
+                  onChange={(value) => setTriggerFilter(value as TriggerFilter)}
+                  options={[
+                    { value: 'all', label: 'Started in any way' },
+                    { value: 'manual', label: 'Started by hand' },
+                    { value: 'scheduled', label: 'On a schedule' },
+                    { value: 'event', label: 'After an event' },
+                  ]}
+                />
               </>
             }
           />
@@ -156,22 +158,22 @@ export default function RunsPage() {
           titleHeader="Assessment"
           titleWidth="minmax(0,1.7fr)"
           title={(run) => run.title ?? 'Untitled assessment'}
-          subtitle={(run) => run.goal ?? '—'}
+          subtitle={(run) => [run.scopeId === activeScopeId ? null : run.scopeName, run.goal].filter(Boolean).join(': ')}
           rowActionLabel={(run) => `Open assessment: ${run.title ?? 'Untitled assessment'}`}
           rowAttributes={(run) => ({ 'data-tour': `run-row-${run.id}` })}
           onRowClick={(run) => navigate(paths.runDetail(run.id))}
           columns={[
             {
-              key: 'scope',
-              header: 'Scope',
-              width: 'minmax(0,0.9fr)',
-              render: (run) => run.scopeName ?? 'Global',
+              key: 'started',
+              header: 'Started',
+              width: '170px',
+              render: (run) => (run.startedAt ? <TimeAgo date={run.startedAt} /> : 'Not yet'),
               showOnMobile: true,
             },
             {
               key: 'status',
               header: 'Status',
-              width: '140px',
+              width: '150px',
               render: (run) => (
                 <RunStatusBadge
                   status={run.status}

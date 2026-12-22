@@ -14,6 +14,7 @@ import { fetchApi } from '@shared/api';
 import { describeError, toApiError } from '@shared/lib/apiError';
 import { saveBlob } from '@shared/lib/saveBlob';
 import { toastService } from '@shared/services/toastService';
+import type { WorkerTaskRecord } from '@/types/chat';
 import type {
   DashboardSummary,
   Finding,
@@ -973,6 +974,16 @@ export const useRunPhasesQuery = (runId: string, options?: { enabled?: boolean; 
   });
 };
 
+/** The agents that the phases of a run gave a part of the work. */
+export const useRunHelpersQuery = (runId: string, options?: { refetchInterval?: number | false }) => {
+  return useQuery({
+    queryKey: ['run-helpers', runId],
+    queryFn: async () => (await apiGet<{ helpers: WorkerTaskRecord[] }>(`/runs/${runId}/helpers`)).helpers,
+    enabled: !!runId,
+    refetchInterval: options?.refetchInterval ?? false,
+  });
+};
+
 export const useCreateRunMutation = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -1190,6 +1201,7 @@ export const useRejectRunMutation = () => {
 export const useRequestPlanFeedbackMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not ask for changes to the plan' },
     mutationFn: ({ runId, feedback }: { runId: string; feedback: string }) =>
       apiPost<PlanFeedbackResponse>(`/runs/${runId}/plan-feedback`, {
         feedback,

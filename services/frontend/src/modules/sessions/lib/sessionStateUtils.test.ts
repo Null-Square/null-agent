@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canAcceptInput,
   getStatusActions,
-  getStatusDisplay,
   isSessionBusy,
   isSessionComplete,
   isSessionPaused,
@@ -10,12 +9,7 @@ import {
 } from './sessionStateUtils';
 
 describe('sessionStateUtils canonical execution projection', () => {
-  it('renders the backend-owned pair without consulting live browser flags', () => {
-    expect(getStatusDisplay({
-      desiredExecution: 'running',
-      condition: 'recovering',
-    }).label).toBe('RECOVERING');
-
+  it('takes the state from the backend, not from live browser flags', () => {
     expect(resolveEffectiveSessionRuntime({
       desiredExecution: 'stopped',
       condition: 'recovering',

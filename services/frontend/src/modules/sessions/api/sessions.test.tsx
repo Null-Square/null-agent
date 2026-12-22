@@ -130,14 +130,29 @@ describe('sessions API hooks/services', () => {
     expect(client.getQueryData(['ai-agent-session', 's-del'])).toBeUndefined();
   });
 
-  it('fetchSessionMessages returns messages and throws ApiError on failure', async () => {
+  it('fetchSessionMessages starts with the latest messages and says where earlier ones begin', async () => {
+    const query = () => mockApi.GET.mock.lastCall![1].params.query;
     mockApi.GET.mockResolvedValueOnce({
-      data: { messages: [{ id: 'm1', role: 'assistant', content: 'hi', createdAt: 'now' }] },
+      data: {
+        messages: [{ id: 'm1', role: 'assistant', content: 'hi', createdAt: 'now' }],
+        pagination: { limit: 200, hasMore: true, cursor: 'before-m1' },
+      },
       error: null,
     });
-    const ok = await fetchSessionMessages('s1');
-    expect(ok.messages[0].id).toBe('m1');
+    const latest = await fetchSessionMessages('s1');
+    expect(latest.messages[0].id).toBe('m1');
+    expect(latest.olderCursor).toBe('before-m1');
+    expect(query()).toEqual({ limit: '200', cursor: undefined, direction: 'backward' });
 
+    mockApi.GET.mockResolvedValueOnce({
+      data: { messages: [], pagination: { limit: 200, hasMore: false, cursor: 'm0' } },
+      error: null,
+    });
+    expect((await fetchSessionMessages('s1', latest.olderCursor)).olderCursor).toBeUndefined();
+    expect(query()).toMatchObject({ cursor: 'before-m1' });
+  });
+
+  it('fetchSessionMessages throws an ApiError on failure', async () => {
     mockApi.GET.mockResolvedValueOnce({
       data: undefined,
       error: { response: { status: 500, data: { message: 'fail' } } },

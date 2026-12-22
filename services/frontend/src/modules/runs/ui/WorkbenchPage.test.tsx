@@ -15,7 +15,6 @@ vi.mock('react-router-dom', () => ({
 }));
 
 vi.mock('@/modules/security-ops/api', () => ({
-  useRunActivityQuery: vi.fn(),
   useRunDetailQuery: vi.fn(),
   useRunPhasesQuery: vi.fn(),
 }));
@@ -118,10 +117,6 @@ describe('WorkbenchPage', () => {
       data: phases,
       isLoading: false,
     } as never);
-    vi.mocked(securityOpsApi.useRunActivityQuery).mockReturnValue({
-      data: null,
-      isLoading: false,
-    } as never);
     vi.mocked(sessionsApi.useSessionDetailsQuery).mockReturnValue({
       data: { id: 'session-enumeration', status: 'running' },
       isLoading: false,
@@ -193,43 +188,6 @@ describe('WorkbenchPage', () => {
     expect(mockSetSearchParams).toHaveBeenCalledTimes(1);
     const nextParams = mockSetSearchParams.mock.calls[0][0] as URLSearchParams;
     expect(nextParams.get('session')).toBe('session-recon');
-  });
-
-  it('falls back to activity phases when transcript session links are unavailable', () => {
-    vi.mocked(securityOpsApi.useRunPhasesQuery).mockReturnValue({
-      data: [],
-      isLoading: false,
-    } as never);
-    vi.mocked(securityOpsApi.useRunActivityQuery).mockReturnValue({
-      data: {
-        phases: [
-          {
-            phase: 'recon',
-            label: 'Recon',
-            ordinal: 1,
-            status: 'completed',
-            startedAt: '2026-04-02T10:00:00.000Z',
-            completedAt: '2026-04-02T10:05:00.000Z',
-            durationMs: 300000,
-          },
-          {
-            phase: 'enumeration',
-            label: 'Enumeration',
-            ordinal: 2,
-            status: 'running',
-            startedAt: '2026-04-02T10:06:00.000Z',
-            completedAt: null,
-            durationMs: null,
-          },
-        ],
-      },
-      isLoading: false,
-    } as never);
-
-    render(<WorkbenchPage />);
-
-    expect(screen.getByText(/read-only snapshot/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /recon phase unavailable/i })).toBeDisabled();
   });
 
   it('always mounts the workbench: no plan gate on run observability', () => {

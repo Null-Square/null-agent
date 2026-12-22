@@ -3,7 +3,6 @@ export {
   deriveStatus,
   getStatusActions,
   getSessionActions,
-  getStatusDisplay,
   isSessionBusy,
   isSessionPaused,
   canAcceptInput,

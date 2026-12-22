@@ -3,11 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { AgentWorkbenchPhaseRail, DetailBackLink, DetailPageShell, ListEmptyState } from '@null-ai/design-tokens/ui';
 import { ChatPage } from '@modules/chat';
-import { useRunActivityQuery, useRunDetailQuery, useRunPhasesQuery } from '@/modules/security-ops/api';
-import type {
-  RunPhaseSessionEntry,
-  RunPhaseTimelineEntry,
-} from '@/modules/security-ops/types';
+import { useRunDetailQuery, useRunPhasesQuery } from '@/modules/security-ops/api';
+import type { RunPhaseSessionEntry } from '@/modules/security-ops/types';
 import { useSessionDetailsQuery } from '@modules/sessions';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
@@ -16,32 +13,16 @@ import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { resolveRunSessionId } from '../lib/runState';
 import { isTerminalRunStatus } from '../lib/runStatus';
 
-const phaseTimelineToSessionEntry = (phase: RunPhaseTimelineEntry): RunPhaseSessionEntry => ({
-  id: `activity-phase-${phase.ordinal}-${phase.phase}`,
-  phase: phase.phase,
-  label: phase.label,
-  ordinal: phase.ordinal,
-  status: phase.status,
-  rawStatus: phase.status,
-  sessionId: null,
-  startedAt: phase.startedAt,
-  completedAt: phase.completedAt,
-  durationMs: phase.durationMs,
-  reason: phase.reason ?? null,
-});
-
 function WorkbenchPhaseNavigator({
   phases,
   activeSessionId,
   selectedSessionId,
   onSelectPhase,
-  hasSessionLinks,
 }: {
   phases: RunPhaseSessionEntry[];
   activeSessionId: string | null | undefined;
   selectedSessionId: string | null | undefined;
   onSelectPhase: (phase: RunPhaseSessionEntry) => void;
-  hasSessionLinks: boolean;
 }) {
   if (phases.length === 0) return null;
 
@@ -59,7 +40,6 @@ function WorkbenchPhaseNavigator({
         const phase = phases.find((entry) => entry.id === phaseId);
         if (phase) onSelectPhase(phase);
       }}
-      trailing={!hasSessionLinks ? 'Read-only snapshot' : undefined}
     />
   );
 }
@@ -78,22 +58,10 @@ export default function WorkbenchPage() {
   usePageTitle(run?.title ? `${run.title}, workbench` : null);
   const activeSessionId = resolveRunSessionId(run);
   const isTerminalRun = isTerminalRunStatus(run?.status);
-  const { data: phaseSessions = [], isLoading: isLoadingPhases } = useRunPhasesQuery(id ?? '', {
+  const { data: phases = [], isLoading: isLoadingPhases } = useRunPhasesQuery(id ?? '', {
     enabled: Boolean(id),
     refetchInterval: isTerminalRun ? false : 5000,
   });
-  const shouldLoadActivityPhaseFallback =
-    Boolean(id) && !isLoadingPhases && phaseSessions.length === 0;
-  const { data: activityFallback } = useRunActivityQuery(id ?? '', {
-    enabled: shouldLoadActivityPhaseFallback,
-    refetchInterval: isTerminalRun ? false : 5000,
-  });
-  const activityPhases = useMemo(
-    () => (activityFallback?.phases ?? []).map(phaseTimelineToSessionEntry),
-    [activityFallback?.phases],
-  );
-  const phases = phaseSessions.length > 0 ? phaseSessions : activityPhases;
-  const hasPhaseSessionLinks = phaseSessions.some((phase) => Boolean(phase.sessionId));
   const querySessionId = searchParams.get('session');
   const phaseSessionIds = useMemo(
     () => new Set(phases.map((phase) => phase.sessionId).filter((sessionId): sessionId is string => Boolean(sessionId))),
@@ -116,7 +84,7 @@ export default function WorkbenchPage() {
         ? phases.find(
             (phase) =>
               phase.phase === selectedPhase.phase &&
-              phase.rawStatus === 'active' &&
+              phase.status === 'running' &&
               Boolean(phase.sessionId) &&
               phase.sessionId !== selectedSessionId,
           ) ?? null
@@ -174,7 +142,6 @@ export default function WorkbenchPage() {
           activeSessionId={activeSessionId}
           selectedSessionId={selectedSessionId}
           onSelectPhase={handleSelectPhase}
-          hasSessionLinks={hasPhaseSessionLinks}
         />
         {activeReplacementPhase?.sessionId ? (
           <div className="flex min-w-0 items-center gap-2 text-xs text-warning">

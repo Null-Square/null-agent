@@ -9,4 +9,3 @@ export { default as AgentComposerTerminal } from './AgentComposerTerminal';
 export { default as AgentTerminal } from './AgentTerminal';
 export { default as CollapsiblePlanPanel } from './CollapsiblePlanPanel';
 export { default as ChatStreamTerminal } from './ChatStreamTerminal';
-export { MarkdownScanReport } from './MarkdownScanReport';

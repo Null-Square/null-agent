@@ -1368,10 +1368,6 @@ export interface RunPhaseSessionEntry {
   reason?: string | null;
 }
 
-// Backwards-compatible aliases (deprecated; remove after UI migration completes).
-export type AttackPhaseSymbol = RunPhaseSymbol;
-export type AttackPhase = RunPhaseTimelineEntry;
-
 export interface RunActivitySummary {
   totals: {
     requests: number;
