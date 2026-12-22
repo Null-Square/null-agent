@@ -7,6 +7,7 @@ export interface MessageState {
 export type MessageAction =
   | { type: 'messages/add'; payload: AIChatMessage }
   | { type: 'messages/updateStatus'; payload: { id: string; status: 'sending' | 'sent' | 'error' } }
+  | { type: 'messages/remove'; payload: { id: string } }
   | { type: 'messages/appendContent'; payload: { id: string; content: string } }
   | {
       type: 'messages/merge';
@@ -40,6 +41,8 @@ export const messageReducer = (
         ),
       };
     }
+    case 'messages/remove':
+      return { ...state, items: state.items.filter(({ id }) => id !== action.payload.id) };
     case 'messages/appendContent': {
       return {
         ...state,

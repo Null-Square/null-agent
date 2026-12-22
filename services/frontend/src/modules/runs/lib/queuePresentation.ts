@@ -1,15 +1,15 @@
+/** Why an assessment has not started yet, and whether something has to be done about it. */
 export const queuedReasonLabel = (reason: string | null | undefined): string => {
-  if (reason === 'waiting_for_plan_slot') {
-    return 'Waiting for an available run slot.';
+  switch (reason) {
+    case 'waiting_for_plan_slot':
+      return 'As many assessments as allowed at the same time are running. This one starts by itself when one of them is done.';
+    case 'preparing_secure_environment':
+      return 'It is being prepared and starts in a moment.';
+    case 'launch_recovered':
+      return 'The first start was interrupted. It is started again by itself.';
+    case 'unable_to_schedule_safely':
+      return 'It needs more memory than this computer has.';
+    default:
+      return 'This computer is busy. It starts by itself as soon as there is room for it.';
   }
-  if (reason === 'preparing_secure_environment') {
-    return 'Capacity is reserved and this assessment is being prepared.';
-  }
-  if (reason === 'launch_recovered') {
-    return 'Safely re-queued after launch recovery.';
-  }
-  if (reason === 'unable_to_schedule_safely') {
-    return 'This assessment cannot be scheduled safely with the available capacity.';
-  }
-  return 'Waiting for available capacity. It will start automatically.';
 };

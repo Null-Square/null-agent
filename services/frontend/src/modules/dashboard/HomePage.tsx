@@ -10,7 +10,6 @@ export default function HomePage() {
       title="Null AI"
       subtitle="Choose Pentest, Compliance, or Code Review to start the right security workflow."
       placeholder="Help me assess my"
-      buttonText="Send Message"
       motionPreset="calm"
     />
   );

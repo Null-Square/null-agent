@@ -55,7 +55,11 @@ vi.mock('@modules/notifications/ui/NotificationPanel', () => ({
 }));
 
 vi.mock('@modules/chat', () => ({
-  AssistantPanel: () => null,
+  AssistantButton: ({ placement, onOpen }: { placement: string; onOpen: (button: HTMLButtonElement) => void }) => (
+    <button type="button" onClick={(event) => onOpen(event.currentTarget)}>Assistant {placement}</button>
+  ),
+  AssistantPanel: ({ opener, onClose }: { opener: HTMLElement | null; onClose: () => void }) =>
+    opener ? <button type="button" onClick={onClose}>Opened by {opener.textContent}</button> : null,
 }));
 
 // Spread the real kit rather than listing what this file happens to use: a
@@ -70,10 +74,10 @@ vi.mock('../../../../../packages/design-tokens/src/theme/ThemeProvider', () => (
   useTheme: () => ({ theme: 'dark', toggleTheme: themeMocks.toggleTheme }),
 }));
 
-const renderShell = (width: number) => {
+const renderShell = (width: number, address = '/dashboard') => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
   return render(
-    <MemoryRouter initialEntries={['/dashboard']}>
+    <MemoryRouter initialEntries={[address]}>
       <SidebarLayout>
         <div>Dashboard content</div>
       </SidebarLayout>
@@ -163,6 +167,19 @@ describe('the app shell', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByText('Notification panel')).toBeNull();
+  });
+
+  it('has the assistant at the edge of the window, and in the top bar of a phone', () => {
+    const { unmount } = renderShell(390);
+    for (const placement of ['edge', 'bar']) {
+      fireEvent.click(screen.getByRole('button', { name: `Assistant ${placement}` }));
+      fireEvent.click(screen.getByRole('button', { name: `Opened by Assistant ${placement}` }));
+      expect(screen.queryByRole('button', { name: /^Opened by/ })).toBeNull();
+    }
+    unmount();
+
+    renderShell(1440, '/chat');
+    expect(screen.queryByRole('button', { name: /^Assistant/ })).toBeNull();
   });
 
   it('lets a keyboard skip straight to the page', () => {

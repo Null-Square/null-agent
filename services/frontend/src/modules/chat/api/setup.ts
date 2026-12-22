@@ -98,6 +98,16 @@ export const useSetupReadinessQuery = (
     staleTime: 10_000,
   });
 
+/**
+ * Why the assistant does not answer in this scope yet, or `null`: also while that is not known. The
+ * server has the last word (`scopeVerificationGate`).
+ */
+export const useMissingTarget = (scopeId: string | null | undefined): 'no_target' | 'unverified' | null => {
+  const { data } = useSetupReadinessQuery(scopeId);
+  if (!data || data.counts.verifiedTargetCount > 0) return null;
+  return data.counts.targetCount > 0 ? 'unverified' : 'no_target';
+};
+
 export const useDismissSetupRecommendationMutation = () => {
   const queryClient = useQueryClient();
 

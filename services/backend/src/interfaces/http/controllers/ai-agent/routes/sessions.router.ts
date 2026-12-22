@@ -15,10 +15,7 @@ import {
 } from './helpers/sessionAccess';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
 import type { SessionState } from '@/domains/agent-brain/domain/types';
-import {
-  SessionResponseBuilder, 
-  type SessionUsageDTO as ResponseBuilderSessionUsageDTO,
-} from '../services/SessionResponseBuilder';
+import { SessionResponseBuilder } from '../services/SessionResponseBuilder';
 import { reportCover, reportImages } from '../services/sessionReportPdf';
 import {
   type SessionControllerContext,
@@ -42,6 +39,7 @@ import { deriveSessionStatusForEvent, emitSessionStatusEvent } from '@/domains/a
 import {
   WorkerStartStopPolicy,
 } from '@/domains/agent-brain/application/services/WorkerStartStopPolicy';
+import { sessionUsage } from './helpers/sessionFacts';
 import { writeWorkbenchActionTrace } from './helpers/workbenchLifecycle';
 import { auditOwnRequest } from '../../auditRequest';
 
@@ -117,6 +115,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
     sessionService,
     sessionSummaryService,
     scopeAwareChatContextService,
+    workerStartStopPolicy,
     responseBuilder,
     artifactStorageRoot,
     s3Artifacts,
@@ -129,10 +128,6 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
   const messagingController = new SessionMessagingController(controllerContext);
   const checkpointController = new SessionCheckpointController(controllerContext);
   const artifactController = new SessionArtifactController(controllerContext);
-
-  // Delegate usage resolution to responseBuilder
-  const resolveUsage = (session: SessionState | null): ResponseBuilderSessionUsageDTO | null =>
-    responseBuilder.resolveUsage(session);
 
   const messagesQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -450,13 +445,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
           context: { sessionId, blockedReason, currentReason },
         });
       }
-      const startedChildSessionIds = (
-        blockedReason === 'user_paused'
-        || blockedReason === 'credits_exhausted'
-        || blockedReason === 'runner_unavailable'
-      )
-        ? await workerStartStopPolicy.startChildWorkers(sessionId, blockedReason)
-        : [];
+      const startedChildSessionIds = await workerStartStopPolicy.startChildWorkers(sessionId, blockedReason);
 
       await writeWorkbenchActionTrace({
         traceRecorder: services.traceRecorder,
@@ -488,7 +477,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
         version: session.version ?? 0,
         ...executionReadModel,
         child_recoveries_scheduled: startedChildSessionIds.length,
-        usage: resolveUsage(session),
+        usage: sessionUsage(session),
         message: 'Start accepted. Durable continuation is scheduled.',
       });
     }),

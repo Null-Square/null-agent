@@ -39,13 +39,15 @@ describe('APP_NAV_ITEMS', () => {
 });
 
 describe('shouldRenderAssistantPanel', () => {
-  it('hides the assistant launcher on the Chat page', () => {
+  it('hides the assistant where it is the page itself, and in the workbench', () => {
     expect(shouldRenderAssistantPanel('/chat')).toBe(false);
     expect(shouldRenderAssistantPanel('/chat/123')).toBe(false);
+    expect(shouldRenderAssistantPanel('/runs/run-1/workbench')).toBe(false);
   });
 
   it('shows the assistant launcher on every other page', () => {
     expect(shouldRenderAssistantPanel('/dashboard')).toBe(true);
     expect(shouldRenderAssistantPanel('/')).toBe(true);
+    expect(shouldRenderAssistantPanel('/runs/run-1')).toBe(true);
   });
 });

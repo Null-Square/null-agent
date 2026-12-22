@@ -4,7 +4,6 @@
  * Extracted from sessions.router.ts to centralize response building logic.
  * This service handles:
  * - Session status derivation
- * - Usage metrics resolution
  * - Message/Artifact DTO transformations
  * - Artifact content caching with TTL
  * - Download URL generation
@@ -14,7 +13,6 @@ import * as fs from '@/shared/fs/workspaceFs';
 import { parseS3Uri } from '@/shared/storage/s3Utils';
 import { ErrorFactory, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import type { SessionState } from '@/domains/agent-brain/domain/types';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import { redactProviderReasoningMetadata } from '@/domains/agent-brain/domain/reasoning/providerReasoning';
 import {
@@ -27,31 +25,6 @@ import type { SessionRowDTO } from '@/shared/types/dtos';
 // ============================================================================
 // Types
 // ============================================================================
-
-export interface SessionUsageDTO {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  contextWindow?: number | null;
-  lastTurnInputTokens?: number;
-  contextRemaining?: number | null;
-  cachedPromptTokens?: number;
-  cost?: number;
-  overhead?: number;
-  platformCost?: number;
-  platformPrice?: number;
-  credits?: number;
-  currency?: string;
-  model?: string;
-}
-
-export interface UsageHistoryEntryDTO {
-  turn: number;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  timestamp?: number;
-}
 
 export interface MessageRowDTO {
   id: string;
@@ -103,10 +76,6 @@ export interface SessionArtifact {
   fileType?: string;
   originalName?: string;
 }
-
-// Flag keys for usage data
-const TOKEN_USAGE_FLAG = 'token_usage';
-const TOKEN_USAGE_HISTORY_FLAG = 'token_usage_history';
 
 // ============================================================================
 // SessionResponseBuilder Class
@@ -225,53 +194,6 @@ export class SessionResponseBuilder {
       isProcessing: isProcessingOverride,
       pendingApproval,
     });
-  }
-
-  // ============================================================================
-  // Usage Resolution
-  // ============================================================================
-
-  resolveUsage(session: SessionState | null): SessionUsageDTO | null {
-    const usageFromSession = session?.usage;
-    const usageFromFlags = session?.flags ? session.flags[TOKEN_USAGE_FLAG] : undefined;
-    const baseUsage = (usageFromSession ?? usageFromFlags ?? null) as SessionUsageDTO | null;
-    
-    // Get last turn's input tokens from usage history
-    const historyFlag = session?.flags ? session.flags[TOKEN_USAGE_HISTORY_FLAG] : undefined;
-    const historyEntries = Array.isArray(historyFlag) 
-      ? historyFlag 
-      : ((historyFlag as Record<string, unknown>)?.entries ?? []) as UsageHistoryEntryDTO[];
-    const lastEntry = historyEntries.length > 0 ? historyEntries[historyEntries.length - 1] : null;
-    
-    const lastTurnInputTokens = lastEntry?.promptTokens ?? baseUsage?.promptTokens ?? 0;
-    
-    if (baseUsage && session?.modelContextWindow) {
-      return {
-        ...baseUsage,
-        contextWindow: session.modelContextWindow,
-        lastTurnInputTokens,
-        contextRemaining: Math.max(0, session.modelContextWindow - lastTurnInputTokens),
-      };
-    }
-    
-    if (baseUsage) {
-      return {
-        ...baseUsage,
-        lastTurnInputTokens,
-      };
-    }
-    return baseUsage;
-  }
-
-  resolveUsageHistory(session: SessionState | null): UsageHistoryEntryDTO[] | undefined {
-    const historyFlag = session?.flags ? session.flags[TOKEN_USAGE_HISTORY_FLAG] : undefined;
-    if (Array.isArray(historyFlag)) {
-      return historyFlag as UsageHistoryEntryDTO[];
-    }
-    if (historyFlag && typeof historyFlag === 'object' && Array.isArray((historyFlag as Record<string, unknown>).entries)) {
-      return (historyFlag as Record<string, UsageHistoryEntryDTO[]>).entries;
-    }
-    return undefined;
   }
 
   // ============================================================================

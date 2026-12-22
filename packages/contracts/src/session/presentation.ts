@@ -58,6 +58,8 @@ export interface SessionPresentation {
   kind: SessionDisplayKind;
   label: string;
   pulseAnimate: boolean;
+  /** The agent cannot go on by itself: somebody has to write to it, or let it try again. */
+  needsUser: boolean;
   /** @deprecated Cancellation belongs to the run aggregate, never the session. */
   isTerminalCancellation: false;
   systemPauseCauseCode: SystemPauseCauseCode | null;
@@ -119,6 +121,14 @@ const resolveExecutionPair = (
   isDesiredExecution(input.desiredExecution) && isExecutionCondition(input.condition)
     ? { desiredExecution: input.desiredExecution, condition: input.condition }
     : legacyExecutionPair(input);
+
+/** Only a person can help now: the model refused the request, or gave an error that no retry cures. */
+const isWaitingForUser = (input: SessionPresentationInput): boolean => {
+  const { desiredExecution, condition } = resolveExecutionPair(input);
+  return desiredExecution === 'running'
+    && condition === 'waiting_prerequisite'
+    && (input.blockedReason === 'awaiting_user' || input.conditionReason === 'awaiting_user');
+};
 
 const legacyStatusFor = (
   desiredExecution: DesiredSessionExecution,
@@ -183,12 +193,12 @@ export function resolveSessionDisplayKind(input: SessionPresentationInput = {}):
 export function resolveSessionPresentation(input: SessionPresentationInput = {}): SessionPresentation {
   const pair = resolveExecutionPair(input);
   const kind = resolveSessionDisplayKind(input);
-  const meta = kind === 'waiting_prerequisite' && input.conditionReason === 'provider_quota_exhausted'
-    ? {
-        ...DISPLAY_META.waiting_prerequisite,
-        label: 'Waiting for the usage limit of the model',
-      }
-    : DISPLAY_META[kind];
+  const meta = { ...DISPLAY_META[kind] };
+  const needsUser = isWaitingForUser(input);
+  if (needsUser) meta.label = 'Waiting for you';
+  else if (kind === 'waiting_prerequisite' && input.conditionReason === 'provider_quota_exhausted') {
+    meta.label = 'Waiting for the usage limit of the model';
+  }
   const systemPauseCauseCode = kind === 'recovering'
     ? resolveSystemPauseCauseCode(input.blockedMetaCode)
     : null;
@@ -201,6 +211,7 @@ export function resolveSessionPresentation(input: SessionPresentationInput = {})
     blockedReason: input.blockedReason ?? null,
     kind,
     ...meta,
+    needsUser,
     isTerminalCancellation: false,
     systemPauseCauseCode,
     systemPauseCauseLabel: kind === 'recovering'
@@ -211,15 +222,17 @@ export function resolveSessionPresentation(input: SessionPresentationInput = {})
 
 export function resolveSessionActions(input: SessionPresentationInput = {}): SessionActionAvailability {
   const { desiredExecution, condition } = resolveExecutionPair(input);
+  const needsUser = isWaitingForUser(input);
   return {
     showStop: desiredExecution === 'running'
       && condition !== 'idle'
-      && condition !== 'completed',
-    showStart: desiredExecution === 'stopped' || condition === 'completed',
+      && condition !== 'completed'
+      && !needsUser,
+    showStart: desiredExecution === 'stopped' || condition === 'completed' || needsUser,
   };
 }
 
 export function canAcceptSessionInput(input: SessionPresentationInput = {}): boolean {
   const { desiredExecution, condition } = resolveExecutionPair(input);
-  return desiredExecution === 'stopped' || condition === 'idle' || condition === 'completed';
+  return desiredExecution === 'stopped' || condition === 'idle' || condition === 'completed' || isWaitingForUser(input);
 }

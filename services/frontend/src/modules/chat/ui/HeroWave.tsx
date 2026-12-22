@@ -87,7 +87,6 @@ export type HeroWaveProps = {
   title?: string;
   subtitle?: string;
   placeholder?: string;
-  buttonText?: string;
   motionPreset?: 'default' | 'calm';
 };
 
@@ -313,7 +312,6 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
   title = "Build with AI.",
   subtitle = "The AI Fullstack Engineer. Build prototypes, apps, and websites",
   placeholder = "Describe what you want to create...",
-  buttonText = "Generate",
   motionPreset = 'default',
 }) => {
   const navigate = useNavigate();
@@ -332,13 +330,10 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
   );
   const [prompt, setPrompt] = useState("");
   const [agentStartMode, setAgentStartMode] = useState<'recommended' | 'manual'>('recommended');
-  const [inputMode, setInputMode] = useState<'pentest' | 'compliance' | 'code_review' | 'chat'>(() =>
-    location.pathname === '/chat' ? 'chat' : 'pentest',
-  );
+  const [inputMode, setInputMode] = useState<'pentest' | 'compliance' | 'code_review'>('pentest');
   const [selectedComplianceFramework, setSelectedComplianceFramework] = useState<ComplianceFrameworkKey | undefined>('soc2');
   const [selectedModelCategory, setSelectedModelCategory] = useState<string | undefined>(undefined);
   const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>('cloud');
-  const isChatMode = inputMode === 'chat';
   const isComplianceMode = inputMode === 'compliance';
   const isCodeReviewMode = inputMode === 'code_review';
   const {
@@ -370,10 +365,10 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
   const { data: complianceReadiness } = useComplianceReadinessQuery(activeScope?.id, {
     enabled: isComplianceMode && Boolean(activeScope?.id),
   });
-  const { data: runs } = useRunsQuery(undefined, { enabled: !isChatMode });
+  const { data: runs } = useRunsQuery();
   const { data: scopedRuns } = useRunsQuery(
     activeScope?.id ? { scopeId: activeScope.id } : undefined,
-    { enabled: !isChatMode && !!activeScope?.id },
+    { enabled: !!activeScope?.id },
   );
   const { data: availableModels = [], isLoading: isModelsLoading } = useAvailableModelsQuery();
   const allQuickSuggestions = useMemo(
@@ -422,8 +417,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     [allQuickSuggestions],
   );
   const visibleQuickSuggestions = useMemo(
-    () => (!isChatMode && targetVerificationState === 'verified' ? quickSuggestions : []),
-    [isChatMode, quickSuggestions, targetVerificationState],
+    () => (targetVerificationState === 'verified' ? quickSuggestions : []),
+    [quickSuggestions, targetVerificationState],
   );
   const currentOperationalRun = useMemo(
     () => isCodeReviewMode
@@ -587,19 +582,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     "firewall rules",
     "phishing posture",
   ]);
-  const chatPlaceholderBase = 'Ask about';
-  const chatSuggestionsRef = useRef<string[]>([
-    "the latest run",
-    "open risks",
-    "scope assets",
-    "techniques tried",
-    "rules of engagement",
-    "critical issues",
-    "repo context",
-    "target coverage",
-  ]);
-  const activePlaceholderBase = isChatMode ? chatPlaceholderBase : agentPlaceholderBase;
-  const activeSuggestions = isChatMode ? chatSuggestionsRef.current : agentSuggestionsRef.current;
+  const activePlaceholderBase = agentPlaceholderBase;
+  const activeSuggestions = agentSuggestionsRef.current;
   const [animatedPlaceholder, setAnimatedPlaceholder] = useState<string>(activePlaceholderBase);
   const typingStateRef = useRef({
     suggestionIndex: 0,
@@ -615,14 +599,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     if (!prefilledPrompt) return;
     if (prompt.trim().length > 0) return;
     setPrompt(prefilledPrompt);
-    if (!isChatMode) {
-      setAgentStartMode('manual');
-    }
-  }, [isChatMode, location.search, prompt]);
-
-  useEffect(() => {
-    setInputMode(location.pathname === '/chat' ? 'chat' : 'pentest');
-  }, [location.pathname]);
+    setAgentStartMode('manual');
+  }, [location.search, prompt]);
 
   useEffect(() => {
     if (prefersReducedMotion) {
@@ -1428,15 +1406,6 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
 
     const modelCategory = selectedModelCategory ?? defaultModelCategory;
 
-    if (inputMode === 'chat') {
-      if (!value || isRefusedAsUnverified(scopeId)) return;
-      const nextParams = new URLSearchParams({ prompt: value });
-      if (modelCategory) nextParams.set('modelCategory', modelCategory);
-      setPrompt('');
-      navigate(`/chat?${nextParams.toString()}`);
-      return;
-    }
-
     if (isCodeReviewMode) {
       if (codeReviewStartBlockReason) {
         toastService.error(codeReviewStartBlockReason);
@@ -1497,10 +1466,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     }
   };
 
-  const submitPending = isChatMode
-    ? false
-    : isCodeReviewMode
-      ? startCodeReview.isPending
+  const submitPending = isCodeReviewMode
+    ? startCodeReview.isPending
     : isComplianceMode
       ? startComplianceAssessment.isPending
       : createRunMutation.isPending;
@@ -1535,31 +1502,23 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
       !activeScope?.id ||
       Boolean(targetVerificationMessage) ||
       (isComplianceMode && Boolean(complianceStartBlockReason));
-  const modeFrameClasses = isChatMode
+  const modeFrameClasses = isComplianceMode
     ? isDark
-      ? 'border-primary/45'
-      : 'border-primary/40'
-    : isComplianceMode
-      ? isDark
-        ? 'border-success/35'
-        : 'border-success/30'
+      ? 'border-success/35'
+      : 'border-success/30'
     : isCodeReviewMode
       ? isDark
         ? 'border-primary/35'
         : 'border-primary/30'
     : 'border-border/60 ';
-  const modeFocusRingClasses = isChatMode
-    ? 'focus-within:ring-1 focus-within:ring-primary/35'
-    : isComplianceMode
-      ? 'focus-within:ring-1 focus-within:ring-success/35'
+  const modeFocusRingClasses = isComplianceMode
+    ? 'focus-within:ring-1 focus-within:ring-success/35'
     : isCodeReviewMode
       ? 'focus-within:ring-1 focus-within:ring-primary/35'
     : 'focus-within:ring-1 focus-within:ring-ns-yellow/40';
   const activePlaceholder = animatedPlaceholder;
-  const modeDescription = isChatMode
-    ? 'Read-only assistant with scope context'
-    : isComplianceMode
-      ? 'Checks the controls of a framework'
+  const modeDescription = isComplianceMode
+    ? 'Checks the controls of a framework'
     : isCodeReviewMode
       ? 'Reads one commit of your code'
       : 'Tests the targets of this scope';
@@ -1725,12 +1684,12 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         </button>
                       </div>
 
-                      <div className={cn('text-[11px] font-mono uppercase tracking-[0.22em]', isChatMode ? 'text-primary' : 'text-muted-foreground')}>
+                      <div className="text-[11px] font-mono uppercase tracking-[0.22em] text-muted-foreground">
                         {modeDescription}
                       </div>
                     </div>
 
-                    {isChatMode || (inputMode === 'pentest' && agentStartMode === 'manual') ? (
+                    {inputMode === 'pentest' && agentStartMode === 'manual' ? (
                       <Textarea
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
@@ -1858,21 +1817,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         ) : null}
                       </div>
 
-                      {isChatMode ? (
-                        <button
-                          type="submit"
-                          disabled={submitDisabled}
-                          aria-label={buttonText}
-                          data-testid="chat-hero-submit"
-                          title={!activeScope?.id ? 'Select a scope first' : targetVerificationMessage ?? buttonText}
-                          className={cn(
-                            'inline-flex h-11 w-11 items-center justify-center self-end rounded-none bg-primary text-ns-inverse transition-opacity hover:opacity-90 sm:self-auto',
-                            submitDisabled ? 'cursor-not-allowed opacity-50' : '',
-                          )}
-                        >
-                          <ArrowUpRight className="h-5 w-5" />
-                        </button>
-                      ) : inputMode === 'pentest' && agentStartMode === 'manual' ? (
+                      {inputMode === 'pentest' && agentStartMode === 'manual' ? (
                         <div className="flex items-center gap-3 self-end sm:self-auto">
                           <button
                             type="button"

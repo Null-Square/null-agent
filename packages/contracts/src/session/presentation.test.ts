@@ -64,6 +64,22 @@ describe('canonical session presentation', () => {
     });
   });
 
+  it.each(['blockedReason', 'conditionReason'] as const)('offers to go on, and takes a message, when only a person can help (%s)', (field) => {
+    const state = { desiredExecution: 'running', condition: 'waiting_prerequisite', [field]: 'awaiting_user' } as const;
+    expect(resolveSessionPresentation(state)).toMatchObject({
+      kind: 'waiting_prerequisite',
+      label: 'Waiting for you',
+      needsUser: true,
+    });
+    expect(resolveSessionActions(state)).toEqual({ showStop: false, showStart: true });
+    expect(canAcceptSessionInput(state)).toBe(true);
+
+    const waitsForSomethingElse = { ...state, [field]: null };
+    expect(resolveSessionPresentation(waitsForSomethingElse)).toMatchObject({ label: 'Waiting', needsUser: false });
+    expect(resolveSessionActions(waitsForSomethingElse)).toEqual({ showStop: true, showStart: false });
+    expect(canAcceptSessionInput(waitsForSomethingElse)).toBe(false);
+  });
+
   it('allows input only when stopped, idle, or completed', () => {
     expect(canAcceptSessionInput({ desiredExecution: 'stopped', condition: 'recovering' })).toBe(true);
     expect(canAcceptSessionInput({ desiredExecution: 'running', condition: 'idle' })).toBe(true);

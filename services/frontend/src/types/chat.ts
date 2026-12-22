@@ -1,6 +1,5 @@
 // features/ai-chat/types.ts
 
-import type { ReactNode } from "react";
 import type {
   TaskSummary,
   TimelineEntry as ContractTimelineEntry,
@@ -181,7 +180,6 @@ export interface AIChatContextType {
   readOnlySession?: boolean;
   sessionMode: "interactive" | "automated" | null;
   runStatus?: string | null;
-  workbenchHeaderSlot?: ReactNode;
   sessionStatus:
     | "idle"
     | "running"
@@ -219,11 +217,9 @@ export interface AIChatContextType {
   workerTasks?: WorkerTaskRecord[];
   workerResult?: WorkerResultArtifact;
   pendingApproval?: ApprovalRequest | null;
-  starterPrompt?: string;
   addMessage: (message: AIChatMessageInput) => string;
   sendPrompt: (prompt: string) => Promise<void>;
   abortTurn: () => Promise<void>;
-  clearMessages: () => Promise<string>;
   approvePendingAction: (actionId: string) => Promise<void>;
   denyPendingAction: (actionId: string, reason?: string) => Promise<void>;
   toastMessage?: string;
@@ -633,10 +629,12 @@ export interface ChatSessionMeta {
   workerTasks?: WorkerTaskRecord[];
   workerResult?: WorkerResultArtifact;
   pendingApproval?: ApprovalRequest | null;
+  scopeId?: string | null;
+  /** The assessment this session works for. A conversation with the assistant has none. */
+  runId?: string | null;
 }
 
 export interface AssistantChatSessionMeta extends ChatSessionMeta {
-  scopeId?: string | null;
   assistantMode?: "read_only_chat";
   sessionKind?: "assistant_chat";
 }

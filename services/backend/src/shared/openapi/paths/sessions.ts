@@ -103,6 +103,10 @@ const SessionSummarySchema = z.object({
 const SessionDetailsSchema = z.object({
     id: z.string().uuid(),
     ...SessionExecutionReadModelSchema,
+    scopeId: z.string().uuid().nullable().openapi({ description: 'The scope the session works in.' }),
+    runId: z.string().uuid().nullable().openapi({
+        description: 'The assessment the session works for. Null for a conversation with the assistant.',
+    }),
     version: z.number().optional(),
     userId: z.string().optional(),
     status: SessionStatusSchema,

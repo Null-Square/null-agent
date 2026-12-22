@@ -20,7 +20,7 @@ import { SessionService } from '@/domains/agent-brain/application/services/Sessi
 import { SessionRepository } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
 import {
   MessageRepository,
-  type ConversationOpening,
+  type ConversationOutline,
 } from '@/domains/agent-brain/adapters/persistence/MessageRepository';
 import type { Message, SessionState } from '@/domains/agent-brain/domain/types';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
@@ -48,7 +48,7 @@ const CHAT_ASSISTANT_CONTEXT = [
   'Do not use shell access, direct HTTP requests, browser automation, or file-writing/export tools.',
   'Answer inline in chat. Never create summary files, report files, downloads, or exports from chat mode.',
   'Only call tools that are explicitly available in the current model tool list; never invent calls to file_read, file_write, shell, HTTP, or browser tools.',
-  'If the user wants to launch testing, tell them to switch back to Pentester mode after setup is ready.',
+  'If the user wants to launch testing, tell them to start an assessment from the Assessments page or the page of the scope, once a target is verified.',
   'Be explicit when the requested answer is not supported by current scope data.',
   '',
   '=== NULLSQUARE MARKDOWN REPORTING ===',
@@ -124,8 +124,7 @@ type AssistantSessionListItem = {
 };
 
 type AssistantSessionRecord = AssistantSessionListItem & {
-  liveSession?: SessionState;
-  persistedTitle?: string | null;
+  persistedTitle: string | null;
   hasVisibleConversation: boolean;
 };
 
@@ -231,12 +230,13 @@ const describeChat = (params: {
   persistedTitle?: string | null;
   createdAt: number;
   /** Undefined when nothing readable is stored for the session. */
-  stored?: ConversationOpening;
-}): { title: string; hasVisibleConversation: boolean } => {
+  stored?: ConversationOutline;
+}): { title: string; hasVisibleConversation: boolean; lastActive: number } => {
   const liveMessages = Array.isArray(params.liveSession?.messages)
     ? params.liveSession.messages.map((message) => ({
         role: message.role,
         content: message.content,
+        timestamp: message.timestamp,
         metadata: isRecord(message.metadata) ? message.metadata : undefined,
       }))
     : [];
@@ -250,6 +250,12 @@ const describeChat = (params: {
       (prompt ? deriveAssistantTitleFromPrompt(prompt) : undefined) ||
       buildFallbackChatTitle(params.createdAt),
     hasVisibleConversation: Boolean(params.stored) || hasVisibleConversationContent(liveMessages),
+    // Opening a conversation touches its session, so only what was said in it tells how recent it is.
+    lastActive: Math.max(
+      params.createdAt,
+      params.stored?.lastMessageAt.getTime() ?? 0,
+      ...liveMessages.filter(isVisibleMessage).map((message) => message.timestamp ?? 0),
+    ),
   };
 };
 
@@ -322,8 +328,8 @@ const collectAssistantSessionsForUser = async ({
   const rowById = new Map(persistedRows.map((row) => [row.id, row]));
   const liveById = new Map(liveSessions.map((session) => [session.id, session]));
   const mergedIds = Array.from(new Set([...rowById.keys(), ...liveById.keys()]));
-  const openingById = new Map(
-    (await messageRepository.listConversationOpenings(mergedIds)).map((opening) => [opening.sessionId, opening]),
+  const outlineById = new Map(
+    (await messageRepository.listConversationOutlines(mergedIds)).map((outline) => [outline.sessionId, outline]),
   );
   const executionReadModels = services
     ? await services.sessionStore.getExecutionReadModels(mergedIds)
@@ -347,12 +353,7 @@ const collectAssistantSessionsForUser = async ({
       continue;
     }
 
-    const createdAtRaw = row?.createdAt ?? liveSession?.createdAt ?? Date.now();
-    const createdAt = toMillis(createdAtRaw, Date.now());
-    const lastActiveRaw = liveSession?.lastActive ?? row?.lastActiveAt ?? createdAtRaw;
-    const lastActive = toMillis(lastActiveRaw, createdAt);
-    const updatedAtRaw = row?.updatedAt ?? lastActiveRaw;
-    const updatedAt = toMillis(updatedAtRaw, lastActive);
+    const createdAt = toMillis(row?.createdAt ?? liveSession?.createdAt, Date.now());
     const derivedState = sessionResolverService.deriveRuntimeState({
       session: row ?? null,
       liveSession,
@@ -368,11 +369,11 @@ const collectAssistantSessionsForUser = async ({
         executionClaimExpiresAt: row?.executionClaimExpiresAt ?? null,
         nextAttemptAt: row?.nextAttemptAt ?? null,
       });
-    const { title, hasVisibleConversation } = describeChat({
+    const { title, hasVisibleConversation, lastActive } = describeChat({
       liveSession,
       persistedTitle: row?.title,
       createdAt,
-      stored: openingById.get(sessionId),
+      stored: outlineById.get(sessionId),
     });
 
     sessions.push({
@@ -380,14 +381,13 @@ const collectAssistantSessionsForUser = async ({
       ...executionReadModel,
       title,
       createdAt,
-      updatedAt,
+      updatedAt: toMillis(row?.updatedAt, lastActive),
       lastActive,
       status: derivedState.status,
       scopeId,
       summary,
       assistantMode: 'read_only_chat',
       sessionKind: 'assistant_chat',
-      liveSession,
       persistedTitle: row?.title ?? null,
       hasVisibleConversation,
     });
@@ -558,7 +558,9 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         .sort((left, right) => right.lastActive - left.lastActive);
 
       res.status(200).json({
-        sessions: sessions.slice(0, limit),
+        sessions: sessions
+          .slice(0, limit)
+          .map(({ persistedTitle: _title, hasVisibleConversation: _shown, ...session }): AssistantSessionListItem => session),
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to list assistant chat history');

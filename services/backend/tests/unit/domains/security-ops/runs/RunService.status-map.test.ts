@@ -187,6 +187,13 @@ describe('deriveRunDisplayState', () => {
       interactionType: 'none',
     });
   });
+
+  it('tells a pause a person made from one that needs a person', () => {
+    const pauseReason = (status: string) => deriveRunDisplayState({ goal: 'Assess API auth flow', status }).pauseReason;
+
+    expect(pauseReason('user_paused')).toBe('manual');
+    expect(pauseReason('awaiting_user')).toBe('awaiting_user');
+  });
 });
 
 describe('buildRunIdempotencyKey', () => {

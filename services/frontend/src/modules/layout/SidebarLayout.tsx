@@ -11,7 +11,7 @@ import {
 } from '@null-ai/design-tokens/ui';
 
 import { useAuth, useProfile } from '@modules/auth';
-import { AssistantPanel } from '@modules/chat';
+import { AssistantButton, AssistantPanel } from '@modules/chat';
 import { useAttention, useMarkSeen } from '@modules/layout/api/attention';
 import { useNotificationStream } from '@modules/notifications/hooks/useNotificationStream';
 import { useUnreadCount } from '@modules/notifications/hooks/useNotifications';
@@ -123,6 +123,10 @@ export default function SidebarLayout({ children }: { children: ReactNode }) {
     count: attention?.[item.id] ?? 0,
   });
 
+  // The button that opened the assistant gets the focus back.
+  const [assistantOpener, setAssistantOpener] = useState<HTMLElement | null>(null);
+  const hasAssistant = signedIn && shouldRenderAssistantPanel(pathname);
+
   const unread = signedIn ? (unreadCount ?? 0) : 0;
   const activeScopeName = scopes.find((scope) => scope.id === activeScopeId)?.name;
 
@@ -147,12 +151,24 @@ export default function SidebarLayout({ children }: { children: ReactNode }) {
         holdOpen={scopeMenuOpen}
         mobileMark={<Logo alt="" className="h-6 w-6 shrink-0" />}
         mobileTitle={activeScopeName ?? 'Null AI'}
-        mobileActions={signedIn ? <NotificationBell unread={unread} position="bottom-right" /> : undefined}
+        mobileActions={
+          signedIn ? (
+            <>
+              {hasAssistant ? <AssistantButton placement="bar" onOpen={setAssistantOpener} /> : null}
+              <NotificationBell unread={unread} position="bottom-right" />
+            </>
+          ) : undefined
+        }
       >
         <ConnectionNotice />
         {children}
       </AppShell>
-      {shouldRenderAssistantPanel(pathname) ? <AssistantPanel /> : null}
+      {hasAssistant ? (
+        <>
+          <AssistantButton placement="edge" onOpen={setAssistantOpener} />
+          <AssistantPanel opener={assistantOpener} onClose={() => setAssistantOpener(null)} />
+        </>
+      ) : null}
     </>
   );
 }

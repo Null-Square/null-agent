@@ -14,6 +14,5 @@ export { messageActions, sessionActions, configActions } from '@modules/chat/sto
 export {
   default as AIChatProvider,
   useAIChat,
-  useAIChatContext,
 } from './AIChatContext';
 export type { AIChatContextType } from '@/types/chat';

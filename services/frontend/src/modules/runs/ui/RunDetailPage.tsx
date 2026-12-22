@@ -11,12 +11,9 @@ import {
   ListNotice,
   RecordTable,
   RunFindingList,
-  RunStatusBadge,
   StatusPill,
   StatusTabs,
-  type StatusTone,
 } from '@null-ai/design-tokens/ui';
-import { resolveSessionPresentation, type SessionDisplayKind } from '@null-ai/contracts';
 import {
   useComplianceReadinessQuery,
   useRunCodeReviewQuery,
@@ -28,9 +25,7 @@ import {
 } from '@/modules/security-ops/api';
 import type { Asset, CodeReviewFinding, Run } from '@/modules/security-ops/types';
 import { useOrgPermissions } from '@modules/permissions';
-import { useSessionActions, useSessionDetailsQuery, useSessionImages } from '@modules/sessions';
-import { resolveEffectiveSessionRuntime } from '@modules/sessions/lib/sessionStateUtils';
-import { SessionActionButtons } from '@modules/sessions/ui/SessionActionButtons';
+import { SessionControl, useSessionDetailsQuery, useSessionImages } from '@modules/sessions';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
 import { useTabParam } from '@shared/hooks/useTabParam';
@@ -41,8 +36,8 @@ import { agentsOfRun } from '../lib/agents';
 import { complianceChecksOfRun } from '../lib/complianceChecks';
 import { formatDuration } from '../lib/duration';
 import { stripMissionEnvelopeFromPlan } from '../lib/missionEnvelopePlan';
-import { queuedReasonLabel } from '../lib/queuePresentation';
-import { isRunAwaitingPlanApproval, resolveRunSessionId } from '../lib/runState';
+import { standingOf } from '../lib/runStanding';
+import { resolveRunSessionId } from '../lib/runState';
 import { isTerminalRunStatus } from '../lib/runStatus';
 import { worstFirst } from '../lib/worstFirst';
 import { ActivityTab } from './components/ActivityTab';
@@ -50,22 +45,11 @@ import { AgentsTab } from './components/AgentsTab';
 import { ComplianceChecks } from './components/ComplianceChecks';
 import { PlanDecision } from './components/PlanDecision';
 import { ReportTab } from './components/ReportTab';
+import { RunStandingPills } from './components/RunStandingPills';
 import { SeveritySummary } from './components/SeveritySummary';
 
 const TABS = ['overview', 'report', 'plan', 'compliance', 'findings', 'assets', 'agents', 'activity'] as const;
 type TabId = (typeof TABS)[number];
-
-const TONE_OF_SESSION: Record<SessionDisplayKind, StatusTone> = {
-  idle: 'neutral',
-  running: 'signal',
-  recovering: 'signal',
-  stopped: 'neutral',
-  waiting_approval: 'warning',
-  waiting_credits: 'warning',
-  waiting_runner: 'warning',
-  waiting_prerequisite: 'warning',
-  completed: 'success',
-};
 
 /** The report is written in the last moments, so its session is followed a little longer than the assessment. */
 const LAST_WORDS_MS = 60_000;
@@ -180,7 +164,6 @@ export default function RunDetailPage() {
     refetchOnMount: 'always',
   });
   const findImage = useSessionImages(sessionId, session?.artifacts);
-  const { stopSession, startSession, isStopping, isStarting } = useSessionActions();
   const plan = useMemo(() => stripMissionEnvelopeFromPlan(run?.plan), [run?.plan]);
 
   usePageTitle(run?.title);
@@ -189,43 +172,8 @@ export default function RunDetailPage() {
 
   const title = run.title || 'Untitled assessment';
 
-  // How the agent's session stands. Until it is known, the assessment's own state stands in for it.
-  const hasSessionState = Boolean(
-    session?.status || session?.desiredExecution || session?.condition
-      || session?.pause_reason || session?.blocked_reason || session?.interaction_type,
-  );
-  const runtime = resolveEffectiveSessionRuntime({
-    desiredExecution: session?.desiredExecution,
-    condition: session?.condition,
-    conditionReason: session?.conditionReason,
-    status: session?.status,
-    pauseReason: session?.pause_reason ?? null,
-    interactionType: session?.interaction_type ?? 'none',
-    blockedReason: session?.blocked_reason ?? null,
-  });
-  const sessionStatus = hasSessionState
-    ? runtime.status
-    : ['running', 'paused', 'completed', 'failed'].includes(run.status) ? run.status : undefined;
-  const pauseReason = hasSessionState ? runtime.pauseReason : run.pauseReason ?? null;
-  const presentation = resolveSessionPresentation({
-    desiredExecution: hasSessionState ? runtime.desiredExecution : undefined,
-    condition: hasSessionState ? runtime.condition : undefined,
-    conditionReason: hasSessionState ? runtime.conditionReason : undefined,
-    status: sessionStatus,
-    pauseReason,
-    interactionType: 'none',
-    blockedReason: runtime.blockedReason,
-    blockedMetaCode: session?.blocked_meta?.code,
-  });
-
-  const isPlanning = Boolean(run.plannerSessionId) && !run.executorSessionId && run.status === 'running';
-  const isAwaitingApproval = isRunAwaitingPlanApproval(run);
-  const isSessionFree = hasSessionState && runtime.status !== 'paused' && !runtime.blockedReason && !runtime.pauseReason;
-  const isRecovering = !isTerminal && !isSessionFree
-    && (presentation.kind === 'recovering' || (run.status === 'paused' && run.pauseReason === 'system'));
-
-  // The assessment knows best how it ended or what it waits for; in between, its session does.
-  const showsSessionState = hasSessionState && !isTerminal && !isAwaitingApproval && run.status !== 'queued';
+  const standing = standingOf(run, session);
+  const { isAwaitingApproval, notice } = standing;
 
   const reportMarkdown = (isCodeReview ? codeReview?.report?.markdown : session?.report)?.trim();
   // One that did not finish can leave a part of a report behind. That is not a report to hand out.
@@ -285,12 +233,7 @@ export default function RunDetailPage() {
         subline={facts}
         badges={
           <>
-            {showsSessionState ? (
-              <StatusPill tone={TONE_OF_SESSION[presentation.kind]}>{presentation.label}</StatusPill>
-            ) : (
-              <RunStatusBadge status={run.status} pauseReason={run.pauseReason} interactionType={run.interactionType} />
-            )}
-            {isPlanning ? <StatusPill>{run.plan?.trim() ? 'Changing the plan' : 'Writing the plan'}</StatusPill> : null}
+            <RunStandingPills run={run} standing={standing} />
             {run.impactTolerance === 'full' && run.trigger === 'manual' && !isCodeReview && !isCompliance ? (
               <StatusPill tone="warning">Full exploitation allowed</StatusPill>
             ) : null}
@@ -299,22 +242,7 @@ export default function RunDetailPage() {
         actions={
           <>
             {hasReport && tab !== 'report' ? <Button onClick={() => setTab('report')}>Read the report</Button> : null}
-            {sessionId && !isTerminal && !isAwaitingApproval && !(isPlanning && run.plan?.trim()) ? (
-              <SessionActionButtons
-                desiredExecution={hasSessionState ? runtime.desiredExecution : undefined}
-                condition={hasSessionState ? runtime.condition : undefined}
-                conditionReason={hasSessionState ? runtime.conditionReason : undefined}
-                status={sessionStatus}
-                blockedReason={runtime.blockedReason}
-                pauseReason={pauseReason}
-                interactionType="none"
-                sessionId={sessionId}
-                onStop={() => stopSession(sessionId)}
-                onStart={() => startSession(sessionId)}
-                isStopping={isStopping}
-                isStarting={isStarting}
-              />
-            ) : null}
+            {sessionId && standing.canBeSteered ? <SessionControl sessionId={sessionId} state={standing.state} /> : null}
             {sessionId ? (
               <Button variant="outline" onClick={() => navigate(paths.runWorkbench(run.id))}>
                 Open workbench
@@ -332,23 +260,7 @@ export default function RunDetailPage() {
             <ListNotice tone="neutral" title="The plan waits for approval" description="Somebody who may approve assessments decides about it." />
           )
         ) : null}
-        {run.status === 'queued' ? (
-          <ListNotice tone="neutral" title="Waiting to start" description={queuedReasonLabel(run.capacityWaitReason)} />
-        ) : null}
-        {presentation.kind === 'waiting_runner' && !isTerminal ? (
-          <ListNotice
-            tone="neutral"
-            title="The runner is not connected"
-            description={`This assessment runs on ${run.runnerName ?? 'its private runner'}. You can start it again when that runner is back.`}
-          />
-        ) : null}
-        {isRecovering ? (
-          <ListNotice
-            tone="neutral"
-            title="Recovering automatically"
-            description={`${presentation.systemPauseCauseLabel ?? 'It was interrupted.'} It goes on by itself, and everything it found so far is kept. You do not have to do anything.`}
-          />
-        ) : null}
+        {notice ? <ListNotice tone="neutral" title={notice.title} description={notice.text} /> : null}
       </div>
 
       <StatusTabs

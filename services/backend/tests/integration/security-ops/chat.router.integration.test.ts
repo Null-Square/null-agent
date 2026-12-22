@@ -33,7 +33,7 @@ const sessionRepositoryMocks = vi.hoisted(() => ({
 }));
 
 const messageRepositoryMocks = vi.hoisted(() => ({
-  listConversationOpenings: vi.fn(),
+  listConversationOutlines: vi.fn(),
 }));
 
 const scopeVerificationGateMocks = vi.hoisted(() => ({
@@ -94,7 +94,7 @@ describe('chat.router integration', () => {
     sessionRepositoryMocks.findById.mockResolvedValue(null);
     sessionRepositoryMocks.updateTitle.mockResolvedValue(true);
     sessionRepositoryMocks.delete.mockResolvedValue(undefined);
-    messageRepositoryMocks.listConversationOpenings.mockResolvedValue([]);
+    messageRepositoryMocks.listConversationOutlines.mockResolvedValue([]);
     scopeAwareChatContextServiceMocks.buildForUser.mockResolvedValue({
       organizationId: 'org-1',
       scopeId: '123e4567-e89b-42d3-a456-426614174000',
@@ -307,10 +307,11 @@ describe('chat.router integration', () => {
         summary: null,
       },
     ]);
-    messageRepositoryMocks.listConversationOpenings.mockResolvedValue([
+    messageRepositoryMocks.listConversationOutlines.mockResolvedValue([
       {
         sessionId: 'assistant-db',
         firstPrompt: 'Summarize prior findings and explain which assets are most affected.',
+        lastMessageAt: new Date('2026-04-03T08:07:00.000Z'),
       },
     ]);
     sessionStoreMocks.listByUser.mockReturnValue([
@@ -338,7 +339,15 @@ describe('chat.router integration', () => {
             id: 'user-live',
             role: 'user',
             content: 'What techniques have already been tried?',
+            timestamp: Date.parse('2026-04-03T11:01:00.000Z'),
             metadata: {},
+          },
+          {
+            id: 'note-live',
+            role: 'user',
+            content: 'A note for the agent',
+            timestamp: Date.parse('2026-04-03T11:14:00.000Z'),
+            metadata: { visibility: 'internal' },
           },
         ],
       },
@@ -352,6 +361,10 @@ describe('chat.router integration', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.sessions).toHaveLength(2);
+    // Neither session counts as recent for having been opened, and nothing of what the agent holds goes out.
+    expect(response.body.sessions[0].lastActive).toBe(Date.parse('2026-04-03T11:01:00.000Z'));
+    expect(response.body.sessions[1].lastActive).toBe(Date.parse('2026-04-03T08:07:00.000Z'));
+    expect(JSON.stringify(response.body)).not.toContain('A note for the agent');
     expect(response.body.sessions[0]).toMatchObject({
       id: 'assistant-live',
       title: 'Technique memory follow-up',
@@ -480,8 +493,8 @@ describe('chat.router integration', () => {
     it('keeps every conversation, however many there are and however old they get', async () => {
       const chats = Array.from({ length: 30 }, (_, index) => storedChat(`chat-${index}`, index * 20));
       sessionRepositoryMocks.listAssistantChats.mockResolvedValue(chats);
-      messageRepositoryMocks.listConversationOpenings.mockResolvedValue(
-        chats.map((chat) => ({ sessionId: chat.id, firstPrompt: `What about ${chat.id}?` })),
+      messageRepositoryMocks.listConversationOutlines.mockResolvedValue(
+        chats.map((chat) => ({ sessionId: chat.id, firstPrompt: `What about ${chat.id}?`, lastMessageAt: chat.createdAt })),
       );
 
       const app = buildApp();
@@ -499,8 +512,8 @@ describe('chat.router integration', () => {
       sessionRepositoryMocks.listAssistantChats.mockResolvedValue([
         storedChat('renamed', 3, { title: 'Login review' }),
       ]);
-      messageRepositoryMocks.listConversationOpenings.mockResolvedValue([
-        { sessionId: 'renamed', firstPrompt: 'Is the login page safe?' },
+      messageRepositoryMocks.listConversationOutlines.mockResolvedValue([
+        { sessionId: 'renamed', firstPrompt: 'Is the login page safe?', lastMessageAt: new Date() },
       ]);
 
       const response = await request(buildApp()).get('/api/app/chat/sessions').query({ scopeId });
@@ -515,8 +528,8 @@ describe('chat.router integration', () => {
         storedChat('empty-but-named', 2, { title: 'Prepared for Monday' }),
         storedChat('talked', 2),
       ]);
-      messageRepositoryMocks.listConversationOpenings.mockResolvedValue([
-        { sessionId: 'talked', firstPrompt: 'Hello' },
+      messageRepositoryMocks.listConversationOutlines.mockResolvedValue([
+        { sessionId: 'talked', firstPrompt: 'Hello', lastMessageAt: new Date() },
       ]);
 
       const response = await request(buildApp()).post('/api/app/chat/sessions').send({ scopeId });

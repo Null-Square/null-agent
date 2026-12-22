@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - When an assessment starts, the app names the targets it leaves out because nobody has verified them.
 - The report of an assessment has a tab of its own, to read there and to download as PDF or Markdown.
 - The page of an assessment lists every agent that worked on it, over all phases, and what each of them did, step by step.
+- The assistant has a page of its own with every conversation about a scope: read one again, go on with it, rename or delete it. Before, only the last five were within reach.
+- You can write to an agent that has stopped, in its workbench. It goes on with what you wrote in mind, and so do the helpers it had given work to.
 - The audit log also records every use of your sign-in link, approvals, exported reports, connected and removed models, started and stopped sessions, and what automations start.
 
 ### Changed
@@ -35,8 +37,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **PDF reports speak for your organization.** They carry its name instead of the name of Null AI's makers, and no longer show a "digital signature" that signed nothing. Tables, diagrams and long lines stay readable in print.
 - The pages of an assessment are rebuilt. They say how it stands and what is missing, list the worst risks first, keep what a code review could not prove apart from its risks, and work on a phone. The address remembers the open tab.
 - The list of assessments shows when each one started, and always offers to start the next one.
+- The workbench is rebuilt. It says in plain words how the agent stands, follows it from phase to phase, shows what it runs and which steps it set itself, and also works in a narrow window and on a phone.
+- An agent that cannot go on by itself says why, for example that the model provider does not know the model, and what you can do. The list of assessments and the dashboard show that it waits for you. Before, it looked as if somebody had paused it.
+- What the assistant wants to change is shown in words, field by field, before you approve or deny it.
 - A message of yours that did not arrive is marked "Not sent".
 - API: `GET /api/app/runs/{id}/helpers` lists the agents that got a part of the work, over all phases. The PDF of a report is also made for code reviews.
+- API: a paused assessment that only a person can help has the `pauseReason` `awaiting_user`; it was `manual` before. A session names its scope and its assessment. `GET /api/app/chat/sessions` no longer sends along everything the server holds of a session.
 - API: a web page of another address is refused, the port included, and there are no CORS answers any more. Scripts and command-line tools are not affected. `GET /health/extended` needs the owner key. The web app always calls its own address, so its build option `VITE_API_BASE_URL` is gone.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
 
@@ -51,6 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - In the Docker install, reloading the Assets page or opening a link to an asset showed an error page of the web server.
 - A tab that was open during an update could not open further pages. It now loads the new version by itself.
 - In lists with buttons in their rows, the column titles did not stand over their columns.
+- The workbench showed the memory of the model as nearly empty, because input from the provider's cache was not counted.
+- Looking at a conversation with the assistant moved it to the top of the list, as if somebody had just written in it.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
@@ -65,6 +73,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - In the app, a diagram in a text of an agent could run scripts too, and such a text could load pictures from any server, which told that server when you read it. Diagrams are now drawn without scripts, and only screenshots of the assessment itself are shown.
 - **A page of another program on this computer could use the app as you.** A browser sends your sign-in to every port of `localhost`, so a vulnerable practice shop open on `localhost:3000` could have read your results and started assessments. The app now answers its own pages only. A link to it still opens it.
 - The browser gets a second set of rules (a content security policy): only the app's own scripts run, nothing is loaded from or sent to another server, and no other page can frame the app.
+- A link to the assistant could start a conversation, and with it costs for the model, as soon as you opened it. It now only fills in the question.
 
 ## [3.2.2] - 2026-12-02
 

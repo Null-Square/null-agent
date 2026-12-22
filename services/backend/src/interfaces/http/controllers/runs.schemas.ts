@@ -14,7 +14,7 @@ const ListStatusSchema = z.enum([
   'cancelled',
 ]);
 
-const PauseReasonSchema = z.enum(['manual', 'approval', 'credits', 'runner', 'system']).nullable();
+const PauseReasonSchema = z.enum(['manual', 'awaiting_user', 'approval', 'credits', 'runner', 'system']).nullable();
 const ExecutionTargetSchema = z.enum(['cloud', 'scope_runner']);
 const InteractionTypeSchema = z.enum(['none', 'plan_approval']);
 

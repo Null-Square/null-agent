@@ -8,7 +8,7 @@ import {
   type SessionExecutionReadModel,
 } from '@null-ai/contracts';
 import { toastService } from '@shared/services/toastService';
-import { describeError } from '@/shared/lib/apiError';
+import { describeError, toApiError } from '@/shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 import type { ChatSessionMeta } from '@/types/chat';
 
@@ -83,21 +83,16 @@ export const useSessionActions = (): SessionActionsHook => {
       const data = await response.json().catch(() => ({})) as Record<string, unknown>;
       if (!response.ok) {
         applyCommittedProjection(sessionId, data);
-        const message = typeof data.message === 'string'
-          ? data.message
-          : `Failed to ${action} session`;
-        if (response.status !== 409 || action === 'start') toastService.error(message);
+        const message = describeError(toApiError({ response: { status: response.status, data } }));
+        if (response.status !== 409 || action === 'start') toastService.error(`Could not ${action} the agent`, message);
         return { success: false, error: message, data };
       }
       applyCommittedProjection(sessionId, data);
-      const message = typeof data.message === 'string'
-        ? data.message
-        : action === 'stop' ? 'Session stopped' : 'Session started';
-      toastService.success(message);
+      toastService.success(action === 'stop' ? 'Stopped. It goes on when you start it again.' : 'The agent goes on.');
       return { success: true, data };
     } catch (error) {
       const message = describeError(error);
-      toastService.error(message);
+      toastService.error(`Could not ${action} the agent`, message);
       return { success: false, error: message };
     } finally {
       if (action === 'stop') setIsStopping(false);

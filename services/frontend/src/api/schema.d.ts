@@ -165,6 +165,16 @@ export interface paths {
                                 /** @enum {string} */
                                 condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                                 conditionReason?: string | null;
+                                /**
+                                 * Format: uuid
+                                 * @description The scope the session works in.
+                                 */
+                                scopeId: string | null;
+                                /**
+                                 * Format: uuid
+                                 * @description The assessment the session works for. Null for a conversation with the assistant.
+                                 */
+                                runId: string | null;
                                 version?: number;
                                 userId?: string;
                                 /** @enum {string} */
@@ -1746,7 +1756,7 @@ export interface paths {
                             /** @enum {string} */
                             status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                             /** @enum {string|null} */
-                            pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                             /** @enum {string} */
                             interactionType?: "none" | "plan_approval";
                             awaitingPlanApproval?: boolean;
@@ -1905,7 +1915,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2097,7 +2107,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2238,7 +2248,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2379,7 +2389,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2572,7 +2582,7 @@ export interface paths {
                             /** @enum {string} */
                             status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                             /** @enum {string|null} */
-                            pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                             /** @enum {string} */
                             interactionType?: "none" | "plan_approval";
                             awaitingPlanApproval?: boolean;
@@ -3160,7 +3170,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -3379,7 +3389,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;

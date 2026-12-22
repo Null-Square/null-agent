@@ -316,6 +316,7 @@ describe('useChatStreaming (pause protection)', () => {
       updatedAt: Date.now(),
     };
     const { client, wrapper } = createClient(idleSession);
+    client.setQueryData<ChatSessionSnapshot>(['ai-agent-session', 's7'], { ...idleSession, report: '# Report' });
     const options = createOptions();
 
     const { result } = renderHook(() => useChatStreaming(options), { wrapper });
@@ -381,6 +382,8 @@ describe('useChatStreaming (pause protection)', () => {
         shell: expect.objectContaining({ command: 'npm test', chunks: ['npm test'] }),
       },
       timeline: [expect.objectContaining({ id: 'tool:shell', title: 'Running shell' })],
+      // The stream has no report, which does not mean that there is none.
+      report: '# Report',
     });
   });
 

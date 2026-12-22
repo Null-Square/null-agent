@@ -23,8 +23,16 @@ import {
   ensureSessionAccess,
   ensureSessionExists,
 } from '../routes/helpers/sessionAccess';
+import {
+  getBlockedMeta,
+  getSecurityOpsRecord,
+  getStringProp,
+  isRecord,
+  sessionOrigin,
+  sessionUsage,
+  sessionUsageHistory,
+} from '../routes/helpers/sessionFacts';
 import { ErrorFactory, isAppError, toAppError, getErrorMessage } from '@/shared/errors';
-import type { SessionUsageDTO, UsageHistoryEntryDTO } from '@/shared/types/dtos';
 import {
   SCOPE_AWARE_CHAT_CONTEXT_SCHEMA,
   type ScopeAwareChatContextMetadata,
@@ -47,23 +55,6 @@ export const sessionUpdateBodySchema = z.object({
 });
 
 // Helpers
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const getStringProp = (record: Record<string, unknown> | undefined, key: string): string | undefined => {
-  if (!record) return undefined;
-  const prop = record[key];
-  return typeof prop === 'string' ? prop : undefined;
-};
-
-const getBlockedMeta = (metadata: unknown, liveSession?: SessionState): Record<string, unknown> | null => {
-  if (isRecord(liveSession?.blockedMeta)) {
-    return liveSession.blockedMeta;
-  }
-  const record = isRecord(metadata) ? metadata : undefined;
-  return isRecord(record?.blockedMeta) ? record.blockedMeta as Record<string, unknown> : null;
-};
-
 const normalizeExecutionTarget = (value: unknown): 'cloud' | 'scope_runner' | undefined => {
   if (value === 'scope_runner') {
     return 'scope_runner';
@@ -72,24 +63,6 @@ const normalizeExecutionTarget = (value: unknown): 'cloud' | 'scope_runner' | un
     return 'cloud';
   }
   return undefined;
-};
-
-const getSecurityOpsRecord = (
-  liveSession: SessionState | undefined,
-  metadata: unknown,
-): { liveSecurityOps?: Record<string, unknown>; metadataSecurityOps?: Record<string, unknown> } => {
-  const liveSecurityOps = isRecord(liveSession?.flags?.securityops)
-    ? (liveSession.flags.securityops as Record<string, unknown>)
-    : undefined;
-  const metadataRecord = isRecord(metadata) ? metadata : undefined;
-  const metadataFlags = isRecord(metadataRecord?.flags)
-    ? (metadataRecord.flags as Record<string, unknown>)
-    : undefined;
-  const metadataSecurityOps = isRecord(metadataFlags?.securityops)
-    ? (metadataFlags.securityops as Record<string, unknown>)
-    : undefined;
-
-  return { liveSecurityOps, metadataSecurityOps };
 };
 
 const resolveExecutionMetadata = (
@@ -316,12 +289,14 @@ export class SessionCrudController extends BaseSessionController {
         session: {
           id: liveSession.id,
           ...executionReadModel,
+          ...sessionOrigin(liveSession, persistedRow),
           userId: liveSession.userId,
           title: liveSession.title ?? liveSession.task?.title ?? null,
           status: derivedState.status,
           pause_reason: derivedState.pauseReason,
           interaction_type: derivedState.interactionType,
           blocked_reason: derivedState.blockedReason ?? undefined,
+          blocked_meta: getBlockedMeta(persistedRow?.metadata, liveSession),
           isProcessing: derivedState.isProcessing,
           pendingApproval: liveSession.pendingApproval ?? null,
           completed: derivedState.completed,
@@ -334,8 +309,8 @@ export class SessionCrudController extends BaseSessionController {
           report: reportContent ?? null,
           messages: visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m)),
           plan: liveSession.plan ?? [],
-          usage: this.responseBuilder.resolveUsage(liveSession),
-          usageHistory: this.responseBuilder.resolveUsageHistory(liveSession),
+          usage: sessionUsage(liveSession),
+          usageHistory: sessionUsageHistory(liveSession?.flags),
           artifacts: [],
           liveToolStreams: liveSession.liveToolStreams ?? {},
           timeline: liveSession.timeline ?? [],
@@ -371,10 +346,7 @@ export class SessionCrudController extends BaseSessionController {
     const execution = resolveExecutionMetadata(undefined, metadata);
     const workerMetadata = resolveWorkerMetadata(undefined, metadata);
     const taskTitle = getStringProp(metadata, 'taskTitle');
-    const usage = isRecord(metadata.usage) ? (metadata.usage as unknown as SessionUsageDTO) : null;
-    const usageHistory = Array.isArray(metadata.usageHistory)
-      ? (metadata.usageHistory as UsageHistoryEntryDTO[])
-      : [];
+    const flags = isRecord(metadata.flags) ? metadata.flags : undefined;
     const liveToolStreams = isRecord(metadata.liveToolStreams)
       ? (metadata.liveToolStreams as Record<string, unknown>)
       : {};
@@ -392,6 +364,7 @@ export class SessionCrudController extends BaseSessionController {
       session: {
         id: row.id,
         ...executionReadModel,
+        ...sessionOrigin(undefined, row),
         userId: row.userId,
         title: row.title ?? taskTitle ?? null,
         status: derivedState.status,
@@ -411,8 +384,8 @@ export class SessionCrudController extends BaseSessionController {
         messages: visibleMessages.map((m) => this.responseBuilder.toMessageResponse(m)),
         plan: row.plan ?? [],
         artifacts: [],
-        usage,
-        usageHistory: usageHistory,
+        usage: sessionUsage({ flags }),
+        usageHistory: sessionUsageHistory(flags),
         liveToolStreams: liveToolStreams,
         timeline: timeline,
         executionTarget: execution.executionTarget,

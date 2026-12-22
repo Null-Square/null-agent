@@ -828,6 +828,18 @@
                           "type": "string",
                           "nullable": true
                         },
+                        "scopeId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid",
+                          "description": "The scope the session works in."
+                        },
+                        "runId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid",
+                          "description": "The assessment the session works for. Null for a conversation with the assistant."
+                        },
                         "version": {
                           "type": "number"
                         },
@@ -1256,6 +1268,8 @@
                         "id",
                         "desiredExecution",
                         "condition",
+                        "scopeId",
+                        "runId",
                         "status",
                         "createdAt",
                         "lastActive",
@@ -4124,6 +4138,7 @@
                         "nullable": true,
                         "enum": [
                           "manual",
+                          "awaiting_user",
                           "approval",
                           "credits",
                           "runner",
@@ -4624,6 +4639,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",
@@ -5209,6 +5225,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",
@@ -5736,6 +5753,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",
@@ -6263,6 +6281,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",
@@ -6856,6 +6875,7 @@
                       "nullable": true,
                       "enum": [
                         "manual",
+                        "awaiting_user",
                         "approval",
                         "credits",
                         "runner",
@@ -8575,6 +8595,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",
@@ -9130,6 +9151,7 @@
                           "nullable": true,
                           "enum": [
                             "manual",
+                            "awaiting_user",
                             "approval",
                             "credits",
                             "runner",

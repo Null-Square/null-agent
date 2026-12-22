@@ -25,14 +25,11 @@ export const configReducer = (
   switch (action.type) {
     case 'config/set':
       return { ...state, value: { ...state.value, ...action.payload } };
-    case 'config/setUsage':
-      return {
-        ...state,
-        value: {
-          ...state.value,
-          usage: { ...(state.value.usage ?? {}), ...(action.payload ?? {}) },
-        },
-      };
+    case 'config/setUsage': {
+      // An event tells only a part of it. What it leaves open stays as it was.
+      const told = Object.fromEntries(Object.entries(action.payload ?? {}).filter(([, value]) => value !== undefined));
+      return { ...state, value: { ...state.value, usage: { ...state.value.usage, ...told } } };
+    }
     default:
       return state;
   }

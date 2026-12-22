@@ -15,10 +15,11 @@ const normalizeMessageRow = (row: AgentMessageRow): MessageRow => ({
   toolCallId: row.toolCallId ?? undefined,
 });
 
-/** What a list of conversations shows of one: how it began, and whether anything was said in it. */
-export type ConversationOpening = {
+/** What a list of conversations shows of one: how it began, and when something was last said in it. */
+export type ConversationOutline = {
   sessionId: string;
   firstPrompt: string | null;
+  lastMessageAt: Date;
 };
 
 export class MessageRepository {
@@ -96,7 +97,7 @@ export class MessageRepository {
   }
 
   /** One row per session that has something a person can read; a session missing here is empty. */
-  async listConversationOpenings(sessionIds: readonly string[]): Promise<ConversationOpening[]> {
+  async listConversationOutlines(sessionIds: readonly string[]): Promise<ConversationOutline[]> {
     if (sessionIds.length === 0) return [];
     return this.database
       .select({
@@ -105,6 +106,7 @@ export class MessageRepository {
           array_agg(${agentMessages.content} ORDER BY ${agentMessages.createdAt}, ${agentMessages.id})
             FILTER (WHERE ${agentMessages.role} = 'user')
         )[1]`,
+        lastMessageAt: sql<Date>`max(${agentMessages.createdAt})`.mapWith(agentMessages.createdAt),
       })
       .from(agentMessages)
       .where(

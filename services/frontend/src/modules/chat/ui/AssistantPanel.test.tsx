@@ -1,235 +1,142 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import AssistantPanel from './AssistantPanel';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
+import { AssistantButton, AssistantPanel } from './AssistantPanel';
 
 const mocks = vi.hoisted(() => ({
-  dismissRecommendation: vi.fn(),
-  navigate: vi.fn(),
-  assistantHistory: [] as Array<{ id: string; title: string | null; summary: string | null }>,
-  setupReadinessData: {
-    recommendations: [
-      {
-        id: 'verify_target',
-        title: 'Verify target ownership',
-        description: 'Finish provider, DNS, or HTTP verification before assessment.',
-        reason: 'Ownership still needs verification before assessments can run.',
-        status: 'required',
-        prompt: 'Explain the fastest safe way to verify this target.',
-        href: '/scopes/scope-1',
-        dismissible: true,
-        stateSignature: 'sig-verify-target',
-        priority: 90,
-      },
-    ],
-  } as any,
+  scopes: [] as Array<{ id: string; name: string }>,
+  readiness: {} as Record<string, unknown>,
+  missingTarget: null as 'no_target' | 'unverified' | null,
+  conversations: [] as unknown[],
+  create: vi.fn(),
+  dismiss: vi.fn(),
 }));
-
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
-  return {
-    ...actual,
-    useNavigate: () => mocks.navigate,
-  };
-});
 
 vi.mock('@shared/contexts/ScopeContext', () => ({
-  useScope: () => ({
-    activeScopeId: 'scope-1',
-    scopes: [{ id: 'scope-1', name: 'Prod Scope', status: 'active' }],
-  }),
+  useScope: () => ({ activeScopeId: mocks.scopes[0]?.id ?? null, scopes: mocks.scopes }),
+}));
+vi.mock('@modules/chat/api', () => ({
+  uploadScopeDocument: vi.fn(),
+  useMissingTarget: () => mocks.missingTarget,
+  useSetupReadinessQuery: () => ({ data: mocks.readiness }),
+  useAssistantChatSessionsQuery: () => ({ data: mocks.conversations, isLoading: false }),
+  useCreateScopedChatSessionMutation: () => ({ mutateAsync: mocks.create, isPending: false }),
+  useDeleteAssistantChatSessionMutation: () => ({ mutateAsync: vi.fn() }),
+  useDismissSetupRecommendationMutation: () => ({ mutate: mocks.dismiss, isPending: false }),
 }));
 
-vi.mock('@modules/chat/api', () => ({
-  useSetupReadinessQuery: () => ({
-    data: mocks.setupReadinessData,
-  }),
-  useAssistantChatSessionsQuery: () => ({
-    data: mocks.assistantHistory,
-    isLoading: false,
-  }),
-  useDismissSetupRecommendationMutation: () => ({
-    isPending: false,
-    mutate: mocks.dismissRecommendation,
-    variables: null,
-  }),
-}));
+const verify = {
+  id: 'verify_target', title: 'Verify the target', description: 'It is not verified yet.', status: 'required',
+  prompt: 'Explain how to verify it', href: '/scopes/scope-1', priority: 90,
+};
+const automate = {
+  id: 'create_automation', title: 'Run assessments regularly', description: 'Nothing runs by itself yet.', status: 'recommended',
+  prompt: 'Suggest an automation', dismissible: true, stateSignature: 'signature', priority: 10,
+};
+
+const Address = () => {
+  const { pathname, search } = useLocation();
+  return <output>{pathname}{search}</output>;
+};
+function Shell() {
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <AssistantButton placement="edge" onOpen={setOpener} />
+      <AssistantPanel opener={opener} onClose={() => setOpener(null)} />
+      <Address />
+    </>
+  );
+}
+const launcher = () => screen.getByRole('button', { name: /^Open the assistant/, hidden: true });
+const open = () => {
+  render(<MemoryRouter initialEntries={['/runs']}><Shell /></MemoryRouter>);
+  fireEvent.click(launcher());
+};
+const isClosed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+const address = () => document.querySelector('output')?.textContent;
 
 describe('AssistantPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.setupReadinessData = {
-      recommendations: [
-        {
-          id: 'verify_target',
-          title: 'Verify target ownership',
-          description: 'Finish provider, DNS, or HTTP verification before assessment.',
-          reason: 'Ownership still needs verification before assessments can run.',
-          status: 'required',
-          prompt: 'Explain the fastest safe way to verify this target.',
-          href: '/scopes/scope-1',
-          dismissible: true,
-          stateSignature: 'sig-verify-target',
-          priority: 90,
-        },
-      ],
-    };
+    mocks.scopes = [{ id: 'scope-1', name: 'Shop' }];
+    mocks.readiness = { nextBestActions: [], recommendations: [] };
+    mocks.missingTarget = null;
+    mocks.conversations = [];
+    mocks.create.mockResolvedValue({ sessionId: 'new' });
   });
 
-  it('lists recent conversations so the panel can resume one', () => {
-    // Resuming a conversation is the most common reason to open the panel, and
-    // it was only ever on the chat page.
-    mocks.assistantHistory = [
-      { id: 'session-1', title: 'Export authorization review', summary: 'Two risks promoted.' },
-    ];
-
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-
-    expect(screen.getByText('Recent')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Export authorization review'));
-    expect(mocks.navigate).toHaveBeenCalledWith('/chat?session=session-1');
-
-    mocks.assistantHistory = [];
+  it('opens beside the page and gives the focus back to its button', async () => {
+    open();
+    expect(screen.getByRole('dialog', { name: 'Assistant' })).toHaveTextContent('Shop');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await isClosed();
+    expect(launcher()).toHaveFocus();
   });
 
-  it('shows each recommendation as one row that starts it in one click', () => {
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-
-    expect(screen.getByText('Verify target ownership')).toBeInTheDocument();
-    // The reason is the row's subtitle now, not a disclosure: it used to take a
-    // click to reveal and a second click on one of two buttons to act.
-    expect(screen.getByText(/ownership still needs verification/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /dismiss verify target ownership/i })).toBeNull();
-    // The composer keeps the only "send" button on the panel.
-    expect(screen.getAllByRole('button', { name: /send/i })).toHaveLength(1);
+  it('counts what it would suggest, each thing once', () => {
+    mocks.readiness = { nextBestActions: [verify], recommendations: [automate, verify, { ...automate, id: 'review_scope' }] };
+    render(<MemoryRouter><Shell /></MemoryRouter>);
+    expect(launcher()).toHaveAccessibleName('Open the assistant, 2 suggestions');
   });
 
-  it('leads target actions to the scope instead of the assistant chat', () => {
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-    // One click on the row: these navigate rather than sending a chat prompt.
-    fireEvent.click(screen.getByText('Verify target ownership'));
-
-    expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
-    expect(mocks.navigate).not.toHaveBeenCalledWith(expect.stringContaining('prompt='));
+  it('starts a conversation with a message, and opens it', async () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Your message'), { target: { value: 'What is open?' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    expect(mocks.create).toHaveBeenCalledWith({ scopeId: 'scope-1', initialPrompt: 'What is open?' });
+    expect(address()).toBe('/chat?session=new');
+    await isClosed();
   });
 
-  it('keeps the automation recommendation visible when setup gaps are also present', () => {
-    mocks.setupReadinessData = {
-      recommendations: [
-        {
-          id: 'add_target',
-          title: 'Add first target',
-          description: 'Add the first authorized target.',
-          status: 'required',
-          prompt: 'Help add a target.',
-          stateSignature: 'sig-add-target',
-          priority: 100,
-        },
-        {
-          id: 'define_rules',
-          title: 'Define rules of engagement',
-          description: 'Capture boundaries and constraints.',
-          status: 'required',
-          prompt: 'Help define rules.',
-          stateSignature: 'sig-roe',
-          priority: 95,
-        },
-        {
-          id: 'review_scope',
-          title: 'Review current posture',
-          description: 'Review configured context.',
-          status: 'recommended',
-          prompt: 'Review this scope.',
-          stateSignature: 'sig-review',
-          priority: 85,
-        },
-        {
-          id: 'create_automation',
-          title: 'Schedule automated checks',
-          description: 'Prepare recurring checks for this scope.',
-          status: 'recommended',
-          prompt: 'Help me prepare a safe recurring automation plan.',
-          dismissible: true,
-          stateSignature: 'sig-automation',
-          priority: 40,
-        },
-      ],
-    };
-
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-
-    expect(screen.getByText('Schedule automated checks')).toBeInTheDocument();
-    expect(screen.queryByText('Review current posture')).toBeNull();
-
-    fireEvent.click(screen.getByText('Schedule automated checks'));
-
-    expect(screen.getByRole('button', { name: /dismiss schedule automated checks/i })).toBeInTheDocument();
+  it('stays open and says why when no conversation could begin', async () => {
+    mocks.create.mockRejectedValue(new ApiError(ERROR_CODES.LLM_NOT_CONNECTED, 'No model is connected yet. Connect one in Settings, then try again.'));
+    open();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Overview of this scope' })); });
+    expect(screen.getByRole('alert')).toHaveTextContent('No model is connected yet.');
+    expect(address()).toBe('/runs');
   });
 
-  it('shows scope assistant tasks when there are no setup recommendations', () => {
-    mocks.setupReadinessData = {
-      recommendations: [],
-      nextBestActions: [],
-    };
+  it('asks about a suggestion with one click, and can put it away', async () => {
+    mocks.readiness = { nextBestActions: [], recommendations: [automate] };
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss “Run assessments regularly”' }));
+    expect(mocks.dismiss).toHaveBeenCalledWith({
+      scopeId: 'scope-1', actionId: 'create_automation', stateSignature: 'signature', surface: 'assistant',
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
 
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-
-    expect(screen.queryByText(/no active recommendations/i)).toBeNull();
-    expect(screen.getByText('Ask about this scope')).toBeInTheDocument();
-    expect(screen.getAllByText('Scope overview')[0]).toBeInTheDocument();
-    expect(screen.getAllByText('Explain risks')[0]).toBeInTheDocument();
-    expect(screen.getAllByText('Prioritize fixes')[0]).toBeInTheDocument();
-    expect(screen.getAllByText('Latest run')[0]).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByText('Run assessments regularly')); });
+    expect(mocks.create).toHaveBeenCalledWith({ scopeId: 'scope-1', initialPrompt: 'Suggest an automation' });
   });
-});
 
-describe('AssistantPanel as a dialog', () => {
-  it('takes the keyboard when it opens and gives it back on Escape', async () => {
-    render(
-      <MemoryRouter>
-        <AssistantPanel />
-      </MemoryRouter>,
-    );
+  it('says once that a target is missing, where a message would be written', async () => {
+    mocks.readiness = { nextBestActions: [verify], recommendations: [automate] };
+    mocks.missingTarget = 'unverified';
+    open();
+    expect(screen.queryByLabelText('Your message')).toBeNull();
+    expect(screen.getAllByText('Verify the target')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('link', { name: 'Verify the target' }));
+    expect(address()).toBe('/scopes/scope-1');
+    await isClosed();
+  });
 
-    const launcher = screen.getByRole('button', { name: /open security assistant/i });
-    launcher.focus();
-    fireEvent.click(launcher);
+  it('leads to an earlier conversation', async () => {
+    mocks.conversations = [{ id: 'one two', title: 'Login risks', lastActive: Date.now(), updatedAt: Date.now() }];
+    open();
+    expect(screen.getByRole('link', { name: 'All conversations' })).toHaveAttribute('href', '/chat');
+    fireEvent.click(screen.getByText('Login risks'));
+    expect(address()).toBe('/chat?session=one%20two');
+    await isClosed();
+  });
 
-    const dialog = screen.getByRole('dialog', { name: 'Null' });
-    expect(dialog).toContainElement(document.activeElement as HTMLElement);
-
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(launcher).toHaveFocus();
+  it('needs a scope', async () => {
+    mocks.scopes = [];
+    open();
+    expect(screen.getByRole('dialog')).toHaveTextContent('No scope chosen');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to scopes' }));
+    expect(address()).toBe('/scopes');
   });
 });

@@ -162,6 +162,8 @@ export const normalizeRunDashboardStatus = (status: string): string => {
     case 'user_paused':
     case 'awaiting_user':
     case 'awaiting_approval':
+    case 'runner_unavailable':
+    case 'system_paused':
       return 'paused';
     default:
       return normalizeString(status) || 'unknown';

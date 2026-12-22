@@ -1,15 +1,14 @@
-import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
 import { useAIChat } from '@modules/chat/model/AIChatContext';
 import { currentWork } from '@modules/chat/lib/currentWork';
 import type { ActivityEntry, AIChatMessage } from '@/types/chat';
+import { useStickToEnd } from '@shared/hooks/useStickToEnd';
+import { formatMoment } from '@shared/lib/formatDay';
 import { cn } from '@shared/lib/utils';
 import { Markdown } from '@shared/ui/Markdown';
 
 type StreamVariant = 'terminal' | 'clean';
-
-const formatTime = (time: number | Date): string =>
-  new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 const shorten = (text: string, maxLength = 220): string => {
   const line = text.replace(/\s+/g, ' ').trim();
@@ -59,7 +58,7 @@ function Entry({ icon, name, time, note, tone, children }: {
 }
 
 const MessageEntry = memo(function MessageEntry({ message, compact }: { message: AIChatMessage; compact: boolean }) {
-  const time = formatTime(message.timestamp);
+  const time = formatMoment(message.timestamp);
   const plainText = cn('whitespace-pre-wrap break-words leading-[1.7] text-foreground', compact ? 'text-[13.5px]' : 'text-[14.5px]');
 
   if (message.role === 'user') {
@@ -80,7 +79,7 @@ const MessageEntry = memo(function MessageEntry({ message, compact }: { message:
 
   if (message.role === 'assistant') {
     return (
-      <Entry icon="chat" name="Null" time={time}>
+      <Entry icon="chat" name={compact ? 'Agent' : 'Assistant'} time={time}>
         <Markdown text={message.content} className={compact ? 'text-[13.5px]' : undefined} />
       </Entry>
     );
@@ -103,7 +102,7 @@ function PhaseEvents({ events }: { events: ActivityEntry[] }) {
       <ol className="border-t border-border/60">
         {events.map((event) => (
           <li key={event.id} className="flex gap-4 border-b border-border/60 py-3">
-            <span className="flex-none pt-px font-mono text-[12px] tabular-nums text-muted-foreground">{formatTime(event.ts)}</span>
+            <span className="flex-none pt-px font-mono text-[12px] tabular-nums text-muted-foreground">{formatMoment(event.ts)}</span>
             <div className="min-w-0">
               <div className={cn('break-words text-[13.5px] font-medium', event.status === 'error' ? 'text-destructive' : 'text-foreground')}>
                 {event.title}
@@ -123,7 +122,6 @@ const ENDINGS: Record<string, string> = {
   error: 'This phase stopped because of an error.',
   cancelled: 'This phase was cancelled.',
   aborted: 'This phase was cancelled.',
-  paused: 'Paused. It goes on when you resume it.',
 };
 
 interface ChatStreamTerminalProps {
@@ -144,39 +142,33 @@ const ChatStreamTerminal = ({
   scopeLabel = null,
 }: ChatStreamTerminalProps) => {
   const {
-    messages, isLoading, sessionStatus, toolStreams, runStatus, activity, readOnlySession,
+    messages, isLoading, sessionStatus, desiredExecution, toolStreams, runStatus, activity, readOnlySession,
     streamConnected, lastStreamActivityAt, lastStreamPingAt,
   } = useAIChat();
   const compact = variant !== 'clean';
 
   // The session knows best. The assessment only counts while the session has not said anything.
   const status = sessionStatus && sessionStatus !== 'idle' ? sessionStatus : runStatus;
-  const ending = readOnlySession && status === 'paused' ? undefined : ENDINGS[status ?? ''];
+  const isPaused = status === 'paused';
+  const ending = isPaused
+    ? !readOnlySession && desiredExecution === 'stopped' ? 'Stopped. It goes on when you let it continue, or write to it.' : undefined
+    : ENDINGS[status ?? ''];
   const isToolRunning = useMemo(() => Object.values(toolStreams ?? {}).some((stream) => stream.status === 'running'), [toolStreams]);
-  const isWorking = !ending && (isLoading || sessionStatus === 'running' || isToolRunning);
+  const isWorking = !isPaused && !ending && (isLoading || sessionStatus === 'running' || isToolRunning);
   const lostConnection = isWorking && streamConnected === false && Boolean(lastStreamActivityAt || lastStreamPingAt);
 
   const shown = useMemo(() => readable(messages, showUserMessages), [messages, showUserMessages]);
   const events = useMemo(() => (readOnlySession ? (activity ?? []).slice(-24) : []), [activity, readOnlySession]);
 
-  // New messages scroll into view, unless the reader has scrolled up to read something else.
-  const viewRef = useRef<HTMLDivElement | null>(null);
-  const isAtEnd = useRef(true);
-  const lastLength = shown[shown.length - 1]?.content.length ?? 0;
-  useEffect(() => {
-    const view = viewRef.current;
-    if (view && isAtEnd.current) view.scrollTop = view.scrollHeight;
-  }, [shown.length, lastLength, isWorking]);
+  const { viewRef, contentRef, onScroll } = useStickToEnd();
 
   return (
     <div
       ref={viewRef}
-      onScroll={({ currentTarget: view }) => {
-        isAtEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
-      }}
-      className={cn('custom-scrollbar h-full min-h-[280px] w-full overflow-y-auto overflow-x-hidden', compact ? 'px-5 py-6' : 'px-6 py-10 sm:px-10')}
+      onScroll={onScroll}
+      className={cn('custom-scrollbar h-full w-full overflow-y-auto overflow-x-hidden', compact ? 'px-5 py-6' : 'px-4 py-8 sm:px-6 sm:py-10')}
     >
-      <div className={cn('mx-auto flex min-h-full w-full flex-col', compact ? 'max-w-4xl' : 'max-w-3xl')}>
+      <div ref={contentRef} className={cn('mx-auto flex min-h-full w-full flex-col', compact ? 'max-w-4xl' : 'max-w-3xl')}>
         <div role="log" aria-label="Conversation">
           {shown.map((message) => <MessageEntry key={message.id} message={message} compact={compact} />)}
         </div>

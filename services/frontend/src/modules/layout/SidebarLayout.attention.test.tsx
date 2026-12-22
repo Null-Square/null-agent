@@ -65,7 +65,7 @@ vi.mock('./ui/ConnectionNotice', () => ({ ConnectionNotice: () => null }));
 vi.mock('@modules/notifications/ui/NotificationPanel', () => ({
   NotificationPanel: () => null,
 }));
-vi.mock('@modules/chat', () => ({ AssistantPanel: () => null }));
+vi.mock('@modules/chat', () => ({ AssistantButton: () => null, AssistantPanel: () => null }));
 
 const renderSidebar = (path = '/dashboard') =>
   render(

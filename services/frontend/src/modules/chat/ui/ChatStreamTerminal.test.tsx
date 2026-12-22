@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import ChatStreamTerminal from './ChatStreamTerminal';
 import { useAIChat } from '@modules/chat/model/AIChatContext';
 
@@ -83,7 +83,7 @@ describe('ChatStreamTerminal', () => {
     render(<ChatStreamTerminal />);
 
     expect(screen.getByText('You')).toBeInTheDocument();
-    expect(screen.getByText('Null')).toBeInTheDocument();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('Sending')).toBeInTheDocument();
     expect(screen.getAllByText('Hello')).toHaveLength(1);
     expect(screen.queryByText('hidden kickoff')).toBeNull();
@@ -105,7 +105,7 @@ describe('ChatStreamTerminal', () => {
     render(<ChatStreamTerminal showUserMessages={false} />);
 
     expect(screen.queryByText('You')).toBeNull();
-    expect(screen.getByText('Null')).toBeInTheDocument();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('world')).toBeInTheDocument();
   });
 
@@ -202,29 +202,6 @@ describe('ChatStreamTerminal', () => {
     expect(screen.getByRole('status')).toHaveTextContent('The live view lost its connection');
   });
 
-  it('follows new messages only while the reader is at the end', () => {
-    const say = (count: number) => createChatValue({
-      messages: Array.from({ length: count }, (_, index) => ({
-        id: `a${index}`, role: 'assistant' as const, content: `Message ${index}`, status: 'sent' as const, timestamp: new Date(),
-      })),
-    });
-    mockUseAIChat.mockReturnValue(say(1));
-    const { container, rerender } = render(<ChatStreamTerminal />);
-    const view = container.firstElementChild as HTMLElement;
-    Object.defineProperty(view, 'scrollHeight', { value: 1000, configurable: true });
-    Object.defineProperty(view, 'clientHeight', { value: 300, configurable: true });
-
-    mockUseAIChat.mockReturnValue(say(2));
-    rerender(<ChatStreamTerminal />);
-    expect(view.scrollTop).toBe(1000);
-
-    view.scrollTop = 100;
-    fireEvent.scroll(view);
-    mockUseAIChat.mockReturnValue(say(3));
-    rerender(<ChatStreamTerminal />);
-    expect(view.scrollTop).toBe(100);
-  });
-
   it('does not show a paused terminal banner when session status is running but run status is stale paused', () => {
     mockUseAIChat.mockReturnValue(
       createChatValue({
@@ -245,7 +222,7 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.queryByText(/^Paused/)).toBeNull();
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Running a command');
   });
 
@@ -263,7 +240,26 @@ describe('ChatStreamTerminal', () => {
     render(<ChatStreamTerminal />);
 
     expect(screen.getByText('Historical recon transcript')).toBeInTheDocument();
-    expect(screen.queryByText(/^Paused/)).toBeNull();
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
+  });
+
+  it('says how a stopped agent goes on, and leaves every other pause to the page around it', () => {
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'paused', desiredExecution: 'stopped' }));
+    const { rerender } = render(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopped. It goes on when you let it continue, or write to it.');
+
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'paused', desiredExecution: 'running', pauseReason: 'credits' }));
+    rerender(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('calls the assistant by its name in a conversation with it', () => {
+    mockUseAIChat.mockReturnValue(createChatValue({
+      messages: [{ id: 'a1', role: 'assistant', content: 'Hello', status: 'sent', timestamp: new Date() }],
+    }));
+    render(<ChatStreamTerminal variant="clean" />);
+    expect(screen.getByText('Assistant')).toBeInTheDocument();
+    expect(screen.queryByText('Agent')).toBeNull();
   });
 
   it('renders clean assistant messages as Markdown with tables and Mermaid diagrams', () => {

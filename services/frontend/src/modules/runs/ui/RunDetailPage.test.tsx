@@ -3,7 +3,7 @@ import { fireEvent, render as renderPlain, screen, waitFor, within } from "@test
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import RunDetailPage from "./RunDetailPage";
 
-const mockSessionActionButtons = vi.fn();
+const mockSessionControl = vi.fn();
 const mockActivityTab = vi.fn();
 const confirmMock = vi.hoisted(() => vi.fn());
 const permissionMocks = vi.hoisted(() => ({
@@ -49,8 +49,11 @@ vi.mock("@modules/sessions", () => ({
   useSessionDetailsQuery: vi.fn(),
   useSessionArtifactsQuery: vi.fn(),
   useSessionArtifactContentQuery: vi.fn(),
-  useSessionActions: vi.fn(),
   useSessionImages: () => () => null,
+  SessionControl: (props: Record<string, unknown>) => {
+    mockSessionControl(props);
+    return <div data-testid="session-control" />;
+  },
 }));
 
 vi.mock("./components/ActivityTab", () => ({
@@ -64,13 +67,6 @@ vi.mock("@shared/ui/TimeAgo", () => ({
   TimeAgo: ({ date }: { date: string | number | Date }) => (
     <span>{String(date)}</span>
   ),
-}));
-
-vi.mock("@modules/sessions/ui/SessionActionButtons", () => ({
-  SessionActionButtons: (props: Record<string, unknown>) => {
-    mockSessionActionButtons(props);
-    return <div data-testid="session-action-buttons" />;
-  },
 }));
 
 vi.mock("@shared/api", () => ({
@@ -183,13 +179,6 @@ describe("RunDetailPage", () => {
     vi.mocked(sessionsApi.useSessionArtifactContentQuery).mockReturnValue({
       data: undefined,
     } as never);
-    vi.mocked(sessionsApi.useSessionActions).mockReturnValue({
-      stopSession: vi.fn(),
-      startSession: vi.fn(),
-      isStopping: false,
-      isStarting: false,
-    } as never);
-
   });
 
   it("shows semantic session controls instead of planner approval buttons for manual pauses", () => {
@@ -197,14 +186,11 @@ describe("RunDetailPage", () => {
 
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /ask for changes/i })).toBeNull();
-    expect(screen.getByTestId("session-action-buttons")).toBeInTheDocument();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "paused",
-        pauseReason: "manual",
-        interactionType: "none",
-      }),
-    );
+    expect(screen.getByTestId("session-control")).toBeInTheDocument();
+    expect(mockSessionControl).toHaveBeenCalledWith({
+      sessionId: "session-executor",
+      state: expect.objectContaining({ status: "paused", pauseReason: "manual" }),
+    });
   });
 
   it("says where it runs, since when, and for which scope", () => {
@@ -218,7 +204,7 @@ describe("RunDetailPage", () => {
     expect(facts).not.toHaveTextContent(/Running for/);
     expect(screen.queryByText("CREDITS")).toBeNull();
     expect(screen.getByRole("tab", { name: /activity/i })).toBeInTheDocument();
-    expect(screen.getByTestId("session-action-buttons")).toBeInTheDocument();
+    expect(screen.getByTestId("session-control")).toBeInTheDocument();
   });
 
   it("opens the tab that its address names, and keeps the address up to date", () => {
@@ -280,13 +266,10 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "paused",
-        pauseReason: "manual",
-        interactionType: "none",
-      }),
-    );
+    expect(mockSessionControl).toHaveBeenCalledWith({
+      sessionId: "session-executor",
+      state: expect.objectContaining({ status: "paused", pauseReason: "manual" }),
+    });
   });
 
   it("uses the executor session as the canonical parent even if the active session still points at planner state", () => {
@@ -345,7 +328,7 @@ describe("RunDetailPage", () => {
       screen.getByRole("button", { name: /approve/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /ask for changes/i })).toBeInTheDocument();
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
+    expect(screen.queryByTestId("session-control")).toBeNull();
   });
 
   describe("a plan that waits for a decision", () => {
@@ -459,8 +442,8 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
-    expect(mockSessionActionButtons).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("session-control")).toBeNull();
+    expect(mockSessionControl).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /cancel run/i })).toBeNull();
     // How the assessment ended counts, not in which state its session was left behind.
     expect(screen.getByText("Cancelled")).toBeInTheDocument();
@@ -498,13 +481,9 @@ describe("RunDetailPage", () => {
     expect(screen.getByText(/the report is still being finished/i)).toBeInTheDocument();
     expect(screen.getByText(/you do not have to do anything/i)).toBeInTheDocument();
     expect(screen.queryByText(/resume action/i)).toBeNull();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        desiredExecution: "running",
-        condition: "recovering",
-        status: "running",
-        pauseReason: "system",
-        blockedReason: "system_paused",
+        state: expect.objectContaining({ desiredExecution: "running", condition: "recovering" }),
       }),
     );
   });
@@ -592,11 +571,9 @@ describe("RunDetailPage", () => {
     // mock invented.
     expect(screen.getAllByText(/^Running$/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/recovering automatically/i)).toBeNull();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        status: "running",
-        pauseReason: null,
-        blockedReason: null,
+        state: expect.objectContaining({ status: "running", pauseReason: null, blockedReason: null }),
       }),
     );
   });
@@ -632,13 +609,9 @@ describe("RunDetailPage", () => {
     // cannot flatten recovery back into a generic Running badge.
     expect(screen.getAllByText(/^Recovering$/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/recovering automatically/i)).toBeInTheDocument();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        desiredExecution: "running",
-        condition: "recovering",
-        status: "running",
-        pauseReason: "system",
-        blockedReason: "system_paused",
+        state: expect.objectContaining({ desiredExecution: "running", condition: "recovering" }),
       }),
     );
   });
@@ -666,8 +639,8 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
-    expect(mockSessionActionButtons).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("session-control")).toBeNull();
+    expect(mockSessionControl).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /cancel run/i })).toBeNull();
   });
 

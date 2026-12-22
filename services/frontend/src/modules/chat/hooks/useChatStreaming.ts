@@ -444,11 +444,11 @@ export const useChatStreaming = ({
             queryClient.setQueryData<ChatSessionSnapshot | undefined>(
               ['ai-agent-session', session],
               (previous) => {
-                const nextSnapshot = shouldPreferSessionSnapshot(previous, snapshot)
-                  ? snapshot
-                  : previous ?? snapshot;
+                const isNewer = shouldPreferSessionSnapshot(previous, snapshot);
+                // The stream leaves out what takes time to collect, such as the report. What is known of it stays.
+                const nextSnapshot = isNewer ? { ...previous, ...snapshot } : previous ?? snapshot;
                 logWorkbenchDebug(
-                  nextSnapshot === snapshot ? 'stream.bootstrap.applied' : 'stream.bootstrap.ignored',
+                  isNewer ? 'stream.bootstrap.applied' : 'stream.bootstrap.ignored',
                   {
                     sessionId: session,
                     previous: summarizeSessionSnapshot(previous),

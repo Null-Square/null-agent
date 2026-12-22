@@ -119,6 +119,7 @@ export const useDeleteAssistantChatSessionMutation = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { failure: 'Could not delete the conversation' },
     mutationFn: async (sessionId: string) =>
       authenticatedFetch<{ success: boolean }>(`/api/app/chat/sessions/${encodeURIComponent(sessionId)}`, {
         method: 'DELETE',

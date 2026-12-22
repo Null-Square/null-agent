@@ -303,6 +303,7 @@ export const SessionSchema = z.object({
     .optional()
     .transform((val) => (Number.isFinite(val) ? Number(val) : Date.now())),
   scopeId: z.string().nullable().optional(),
+  runId: z.string().nullable().optional(),
   assistantMode: z.literal("read_only_chat").optional(),
   sessionKind: z.literal("assistant_chat").optional(),
   turn: z.number().optional(),

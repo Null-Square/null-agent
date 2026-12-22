@@ -128,7 +128,7 @@ export interface RunServiceOptions {
 }
 
 export type RunDisplayStatus = 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
-export type RunPauseReason = 'manual' | 'approval' | 'credits' | 'runner' | 'system';
+export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'runner' | 'system';
 export type RunInteractionType = 'none' | 'plan_approval';
 
 export interface RunDisplayState {
@@ -600,8 +600,9 @@ export const deriveRunDisplayState = (
     case 'credits_exhausted':
       return { status: 'paused', pauseReason: 'credits', interactionType: 'none', awaitingPlanApproval };
     case 'user_paused':
-    case 'awaiting_user':
       return { status: 'paused', pauseReason: 'manual', interactionType: 'none', awaitingPlanApproval };
+    case 'awaiting_user':
+      return { status: 'paused', pauseReason: 'awaiting_user', interactionType: 'none', awaitingPlanApproval };
     case 'awaiting_approval':
       return {
         status: 'paused',

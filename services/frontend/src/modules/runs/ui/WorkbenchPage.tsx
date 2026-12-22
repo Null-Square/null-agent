@@ -1,180 +1,58 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
-import { AgentWorkbenchPhaseRail, DetailBackLink, DetailPageShell, ListEmptyState } from '@null-ai/design-tokens/ui';
-import { ChatPage } from '@modules/chat';
+import { DetailBackLink, DetailPageShell, ListEmptyState } from '@null-ai/design-tokens/ui';
 import { useRunDetailQuery, useRunPhasesQuery } from '@/modules/security-ops/api';
-import type { RunPhaseSessionEntry } from '@/modules/security-ops/types';
-import { useSessionDetailsQuery } from '@modules/sessions';
+import AIChatProvider from '@modules/chat/model/AIChatContext';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
-import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { resolveRunSessionId } from '../lib/runState';
 import { isTerminalRunStatus } from '../lib/runStatus';
+import { workbenchSteps } from '../lib/workbenchSteps';
+import { Workbench } from './components/Workbench';
 
-function WorkbenchPhaseNavigator({
-  phases,
-  activeSessionId,
-  selectedSessionId,
-  onSelectPhase,
-}: {
-  phases: RunPhaseSessionEntry[];
-  activeSessionId: string | null | undefined;
-  selectedSessionId: string | null | undefined;
-  onSelectPhase: (phase: RunPhaseSessionEntry) => void;
-}) {
-  if (phases.length === 0) return null;
-
-  return (
-    <AgentWorkbenchPhaseRail
-      phases={phases.map((phase) => ({
-        id: phase.id,
-        label: phase.label,
-        status: phase.status,
-        selectable: Boolean(phase.sessionId),
-        selected: phase.sessionId === selectedSessionId,
-        active: phase.sessionId === activeSessionId,
-      }))}
-      onSelect={(phaseId) => {
-        const phase = phases.find((entry) => entry.id === phaseId);
-        if (phase) onSelectPhase(phase);
-      }}
-    />
-  );
-}
-
-/**
- * WorkbenchPage - run-scoped live chat + terminal.
- * Binds the chat module to the run session ID.
- */
+/** The agents of one assessment at work. It follows them from phase to phase until the reader chooses one. */
 export default function WorkbenchPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id = '' } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const runQuery = useRunDetailQuery(id ?? '');
-  const run = runQuery.data;
-  usePageTitle(run?.title ? `${run.title}, workbench` : null);
-  const activeSessionId = resolveRunSessionId(run);
-  const isTerminalRun = isTerminalRunStatus(run?.status);
-  const { data: phases = [], isLoading: isLoadingPhases } = useRunPhasesQuery(id ?? '', {
+
+  const runQuery = useRunDetailQuery(id, {
     enabled: Boolean(id),
-    refetchInterval: isTerminalRun ? false : 5000,
+    refetchInterval: (query) => (isTerminalRunStatus(query.state.data?.status) ? false : 5_000),
   });
-  const querySessionId = searchParams.get('session');
-  const phaseSessionIds = useMemo(
-    () => new Set(phases.map((phase) => phase.sessionId).filter((sessionId): sessionId is string => Boolean(sessionId))),
-    [phases],
-  );
-  const selectedSessionId =
-    querySessionId && (isLoadingPhases || phaseSessionIds.has(querySessionId))
-      ? querySessionId
-      : activeSessionId;
-  const isReviewingHistoricalPhase = Boolean(
-    selectedSessionId && activeSessionId && selectedSessionId !== activeSessionId,
-  );
-  const selectedPhase = useMemo(
-    () => phases.find((phase) => phase.sessionId === selectedSessionId) ?? null,
-    [phases, selectedSessionId],
-  );
-  const activeReplacementPhase = useMemo(
-    () =>
-      selectedPhase
-        ? phases.find(
-            (phase) =>
-              phase.phase === selectedPhase.phase &&
-              phase.status === 'running' &&
-              Boolean(phase.sessionId) &&
-              phase.sessionId !== selectedSessionId,
-          ) ?? null
-        : null,
-    [phases, selectedPhase, selectedSessionId],
-  );
-
-  const { data: sessionSnapshot } = useSessionDetailsQuery(selectedSessionId ?? undefined, {
-    staleTime: 0,
-    refetchOnMount: 'always',
+  const run = runQuery.data;
+  const isTerminal = isTerminalRunStatus(run?.status);
+  const { data: phases, isLoading: isLoadingPhases } = useRunPhasesQuery(id, {
+    enabled: Boolean(run),
+    refetchInterval: isTerminal ? false : 5_000,
   });
-
-  useEffect(() => {
-    if (!activeSessionId) return;
-    const currentSession = searchParams.get('session');
-    if (currentSession) {
-      if (isLoadingPhases) return;
-      if (currentSession === activeSessionId || phaseSessionIds.has(currentSession)) return;
-    }
-
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.set('session', activeSessionId);
-    nextParams.delete('new');
-    setSearchParams(nextParams, { replace: true });
-  }, [activeSessionId, isLoadingPhases, phaseSessionIds, searchParams, setSearchParams]);
-
-  useEffect(() => {
-    logWorkbenchDebug('workbench.route', {
-      runId: id ?? null,
-      activeSessionId: activeSessionId ?? null,
-      selectedSessionId: selectedSessionId ?? null,
-      runStatus: run?.status ?? null,
-      snapshot: summarizeSessionSnapshot(sessionSnapshot),
-    });
-  }, [activeSessionId, id, run?.status, selectedSessionId, sessionSnapshot]);
-
-  const handleSelectPhase = (phase: RunPhaseSessionEntry) => {
-    if (!phase.sessionId) return;
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.set('session', phase.sessionId);
-    nextParams.delete('new');
-    setSearchParams(nextParams);
-  };
-
-  const handleOpenActiveReplacement = () => {
-    if (!activeReplacementPhase?.sessionId) return;
-    handleSelectPhase(activeReplacementPhase);
-  };
-
-  const phaseNavigator =
-    id ? (
-      <div className="flex min-w-0 flex-col gap-2">
-        <WorkbenchPhaseNavigator
-          phases={phases}
-          activeSessionId={activeSessionId}
-          selectedSessionId={selectedSessionId}
-          onSelectPhase={handleSelectPhase}
-        />
-        {activeReplacementPhase?.sessionId ? (
-          <div className="flex min-w-0 items-center gap-2 text-xs text-warning">
-            <span className="truncate">
-              This phase session is stale. Active {activeReplacementPhase.label} session is available.
-            </span>
-            <button
-              type="button"
-              onClick={handleOpenActiveReplacement}
-              className="inline-flex shrink-0 items-center gap-1 border border-warning/30 px-2 py-1 text-xs font-bold text-warning hover:bg-warning/10"
-            >
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              Open active
-            </button>
-          </div>
-        ) : null}
-      </div>
-    ) : undefined;
+  const steps = useMemo(() => (run ? workbenchSteps(run, phases ?? []) : []), [run, phases]);
+  usePageTitle(run ? `${run.title || 'Untitled assessment'}, workbench` : null);
 
   const backLink = (
-    <DetailBackLink label="Assessment" onClick={() => navigate(id ? paths.runDetail(id) : paths.runsList)} />
+    <DetailBackLink
+      label={run ? <span className="max-sm:sr-only">Assessment</span> : 'Assessment'}
+      onClick={() => navigate(id ? paths.runDetail(id) : paths.runsList)}
+    />
   );
-
   if (!run) return <RecordPlaceholder kind="assessment" icon="runs" backLink={backLink} query={runQuery} />;
 
-  if (!selectedSessionId) {
+  const currentSessionId = resolveRunSessionId(run);
+  // The one in the address is the reader's choice. Without one, the page shows the agent at work.
+  const chosen = searchParams.get('session');
+  const isKnown = Boolean(chosen) && (isLoadingPhases || steps.some(({ sessionId }) => sessionId === chosen));
+  const sessionId = isKnown && chosen ? chosen : currentSessionId;
+
+  if (!sessionId) {
     return (
       <DetailPageShell backLink={backLink}>
         <ListEmptyState
           icon="workbench"
           title="Nothing to watch yet"
           description={
-            isTerminalRun
+            isTerminal
               ? 'This assessment ended before its agent started working, so there is no conversation to show.'
               : 'The agent has not started on this assessment yet. This page shows its work as soon as it does.'
           }
@@ -183,15 +61,30 @@ export default function WorkbenchPage() {
     );
   }
 
+  const select = (next: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === currentSessionId) params.delete('session');
+    else params.set('session', next);
+    setSearchParams(params);
+  };
+
   return (
-    <ChatPage
-      sessionId={selectedSessionId}
+    <AIChatProvider
+      key={sessionId}
+      sessionId={sessionId}
       runStatus={run.status}
-      workbenchHeaderSlot={phaseNavigator}
-      readOnlySession={isReviewingHistoricalPhase}
+      readOnlySession={isTerminal || sessionId !== currentSessionId}
       syncSessionList={false}
-    />
+    >
+      <Workbench
+        run={run}
+        steps={steps}
+        sessionId={sessionId}
+        currentSessionId={currentSessionId}
+        backLink={backLink}
+        onSelect={select}
+        onReadPlan={() => navigate(`${paths.runDetail(run.id)}?tab=plan`)}
+      />
+    </AIChatProvider>
   );
 }
-
-

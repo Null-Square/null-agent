@@ -14,14 +14,8 @@ export { Button } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { IconButton } from './IconButton';
 export type { IconButtonProps } from './IconButton';
-export { AgentWorkbenchShell, AgentWorkbenchPhaseRail } from './AgentWorkbench';
-export type {
-  AgentWorkbenchShellProps,
-  AgentWorkbenchTone,
-  AgentWorkbenchPhaseItem,
-  AgentWorkbenchPhaseStatus,
-  AgentWorkbenchPhaseRailProps,
-} from './AgentWorkbench';
+export { AgentWorkbench } from './AgentWorkbench';
+export type { AgentWorkbenchProps } from './AgentWorkbench';
 // The detail kit — main column plus the sticky 360px rail. Four entities, one
 // skeleton; the rail is a workflow, not a properties list.
 export {

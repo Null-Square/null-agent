@@ -453,7 +453,7 @@ export type RunStatus =
   | 'completed'
   | 'failed'
   | 'cancelled';
-export type RunPauseReason = 'manual' | 'approval' | 'credits' | 'runner' | 'system';
+export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'runner' | 'system';
 export type RunInteractionType = 'none' | 'plan_approval';
 export type RunTrigger = 'manual' | 'scheduled' | 'event';
 export type ExecutionTarget = 'cloud' | 'scope_runner';

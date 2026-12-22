@@ -7,6 +7,7 @@ import {
 import type { AgentApiServices } from '../types';
 import type { AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
 import { ensureSessionAccess, ensureSessionExists } from './helpers/sessionAccess';
+import { getBlockedMeta, sessionOrigin, sessionUsage } from './helpers/sessionFacts';
 import { AppError, toAppError } from '@/shared/errors';
 import { SSE_KEEPALIVE_MS } from '@/config/timeouts';
 import { ERROR_CODES } from '@null-ai/contracts';
@@ -14,8 +15,6 @@ import { deriveSessionEventState } from '@/domains/agent-brain/application/orche
 import type { Message, SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
 import { redactProviderReasoningMetadata } from '@/domains/agent-brain/domain/reasoning/providerReasoning';
 import { resolveRunnerSessionBinding } from '@/domains/security-ops/runners/runnerSession';
-
-const TOKEN_USAGE_HISTORY_FLAG = 'token_usage_history';
 
 export const streamRouter = (services: AgentApiServices): Router => {
   const router = Router();
@@ -50,50 +49,6 @@ export const streamRouter = (services: AgentApiServices): Router => {
     bucket: artifact.bucket,
   });
 
-  const toUsageResponse = (session: SessionState) => {
-    const usage = session.usage;
-    if (!usage) {
-      return null;
-    }
-    const promptTokens = typeof usage.promptTokens === 'number' ? usage.promptTokens : 0;
-    const completionTokens = typeof usage.completionTokens === 'number' ? usage.completionTokens : 0;
-    const totalTokens =
-      typeof usage.totalTokens === 'number'
-        ? usage.totalTokens
-        : promptTokens + completionTokens;
-    const rawHistory = session.flags?.[TOKEN_USAGE_HISTORY_FLAG];
-    const historyEntries = Array.isArray(rawHistory)
-      ? rawHistory
-      : (
-        typeof rawHistory === 'object' &&
-        rawHistory !== null &&
-        Array.isArray((rawHistory as { entries?: unknown[] }).entries)
-          ? (rawHistory as { entries: Array<Record<string, unknown>> }).entries
-          : []
-      );
-    const lastEntry =
-      historyEntries.length > 0
-        ? historyEntries[historyEntries.length - 1]
-        : undefined;
-    const historyPromptTokens =
-      typeof lastEntry?.promptTokens === 'number'
-        ? lastEntry.promptTokens
-        : undefined;
-    const lastTurnInputTokens = historyPromptTokens ?? promptTokens;
-    return {
-      ...usage,
-      promptTokens,
-      completionTokens,
-      totalTokens,
-      lastTurnInputTokens,
-      contextWindow: session.modelContextWindow ?? usage.contextWindow ?? null,
-      contextRemaining:
-        typeof session.modelContextWindow === 'number'
-          ? Math.max(session.modelContextWindow - lastTurnInputTokens, 0)
-          : usage.contextRemaining ?? null,
-    };
-  };
-
   const buildBootstrapSnapshot = async (session: SessionState) => {
     const completed = (session.flags?.session as Record<string, unknown> | undefined)?.completed === true;
     const blockedReason = getBlockedReason(session);
@@ -107,12 +62,15 @@ export const streamRouter = (services: AgentApiServices): Router => {
     return {
       id: session.id,
       ...executionReadModel,
+      ...sessionOrigin(session),
       userId: session.userId,
       title: session.title ?? session.task?.title ?? null,
       status: derivedState.status,
       pause_reason: derivedState.pauseReason,
       interaction_type: derivedState.interactionType,
-      blocked_reason: blockedReason ?? undefined,
+      blocked_reason: blockedReason,
+      blocked_meta: getBlockedMeta(undefined, session),
+      pendingApproval: session.pendingApproval ?? null,
       isProcessing: session.stateMachine?.isProcessing() ?? false,
       completed,
       mode: session.mode,
@@ -129,7 +87,7 @@ export const streamRouter = (services: AgentApiServices): Router => {
         .filter(isVisibleMessage)
         .map(toMessageResponse),
       plan: session.plan ?? [],
-      usage: toUsageResponse(session),
+      usage: sessionUsage(session),
       artifacts: (session.artifacts ?? []).map(toArtifactResponse),
       liveToolStreams: session.liveToolStreams ?? {},
       timeline: session.timeline ?? [],

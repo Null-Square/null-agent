@@ -97,7 +97,7 @@ maybeDescribe('MessageRepository (integration)', () => {
     expect(remaining).toHaveLength(0);
   });
 
-  itMaybe('says how a conversation began and leaves out sessions with nothing to read', async () => {
+  itMaybe('says how a conversation began and when something was last said, and leaves out sessions with nothing to read', async () => {
     if (!harness) return;
     const repo = new MessageRepository(harness.db as any);
     const talked = await insertAgentSession(harness.db);
@@ -112,18 +112,19 @@ maybeDescribe('MessageRepository (integration)', () => {
       say(talked, 'user', 'scope context', 0, { visibility: 'internal' }),
       say(talked, 'user', 'Second question', 9),
       say(talked, 'user', 'First question', 1, { visibility: 'public' }),
+      say(talked, 'user', 'note for the agent', 20, { visibility: 'internal' }),
       say(answeredOnly, 'assistant', 'Hello', 1),
       say(internalOnly, 'user', 'scope context', 0, { visibility: 'internal' }),
       say(internalOnly, 'assistant', '   ', 1),
     ]);
 
-    const openings = await repo.listConversationOpenings([talked, answeredOnly, internalOnly, empty]);
+    const outlines = await repo.listConversationOutlines([talked, answeredOnly, internalOnly, empty]);
 
-    expect(openings).toHaveLength(2);
-    expect(openings).toEqual(expect.arrayContaining([
-      { sessionId: talked, firstPrompt: 'First question' },
-      { sessionId: answeredOnly, firstPrompt: null },
+    expect(outlines).toHaveLength(2);
+    expect(outlines).toEqual(expect.arrayContaining([
+      { sessionId: talked, firstPrompt: 'First question', lastMessageAt: at(9) },
+      { sessionId: answeredOnly, firstPrompt: null, lastMessageAt: at(1) },
     ]));
-    expect(await repo.listConversationOpenings([])).toEqual([]);
+    expect(await repo.listConversationOutlines([])).toEqual([]);
   });
 });

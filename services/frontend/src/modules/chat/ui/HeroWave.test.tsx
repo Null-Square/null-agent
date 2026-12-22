@@ -382,30 +382,6 @@ describe('HeroWave mission modes', () => {
     expect(mocks.createRun).not.toHaveBeenCalled();
   });
 
-  it('blocks chat mode too when the target is unverified', () => {
-    mocks.targetVerificationMessage = 'Show that you control a target of this scope.';
-    mocks.targetVerificationState = 'pending';
-
-    renderHome('/chat');
-
-    expect(screen.getByTestId('chat-hero-submit')).toBeDisabled();
-    expect(screen.getByText('No target of this scope is verified yet.')).toBeInTheDocument();
-
-    fireEvent.click(button('Verify the target'));
-
-    expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
-    expect(mocks.navigate).not.toHaveBeenCalledWith(expect.stringContaining('/chat?'));
-  });
-
-  it('does not gate chat mode once the target is verified', () => {
-    mocks.targetVerificationMessage = null;
-    mocks.targetVerificationState = 'verified';
-
-    renderHome('/chat');
-
-    expect(screen.queryByText('No target of this scope is verified yet.')).not.toBeInTheDocument();
-  });
-
   it('opens the assessment it started', async () => {
     mocks.createRun.mockResolvedValue({ run: { id: 'run-1' }, sessionId: 'session-1', warnings: [] });
     renderHome();
