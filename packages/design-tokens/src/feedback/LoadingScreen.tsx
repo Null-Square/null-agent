@@ -64,13 +64,13 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           theme provider has mounted, so it cannot ask React which theme is on
           — and a logo that swaps a frame later is its own kind of flicker. */}
       <FullLogo
+        name="null-ai"
         variant="light"
-        alt="NullSquare"
         className="ns-loader-ink-light ns-loader-breathe h-7 w-auto select-none md:h-9"
       />
       <FullLogo
+        name="null-ai"
         variant="dark"
-        alt="NullSquare"
         className="ns-loader-ink-dark ns-loader-breathe h-7 w-auto select-none md:h-9"
       />
 

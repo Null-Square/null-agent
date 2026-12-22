@@ -21,7 +21,7 @@ export type LogoProps = {
   variant?: LogoVariant;
 };
 
-export const Logo = ({ className = 'w-6 h-6', alt = 'NullSquare' }: LogoProps) => (
+export const Logo = ({ className = 'w-6 h-6', alt = 'Null AI' }: LogoProps) => (
   <img
     src={mark}
     alt={alt}

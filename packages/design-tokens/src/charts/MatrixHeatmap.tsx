@@ -33,7 +33,7 @@ export interface MatrixHeatmapProps {
 }
 
 const toneFor = (value: number, ceiling: number): string => {
-  if (value <= 0) return 'rgba(245,245,247,0.02)';
+  if (value <= 0) return 'color-mix(in srgb, var(--ns-fg) 4%, transparent)';
   const ratio = value / ceiling;
   if (ratio > 0.66) return 'var(--ns-critical)';
   if (ratio > 0.33) return 'var(--ns-high)';

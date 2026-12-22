@@ -16,7 +16,8 @@ import { cn } from '../cn';
  * display scale is the display face, which is what `.dnum` specifies.
  *
  * Two rules carried over from the doc:
- *   - **The quiet cell.** A zero dims to bone-3 rather than shouting in red,
+ *   - **The quiet cell.** A zero dims rather than shouting in red (the figure
+ *     only: its label still has to be read to know what is at zero),
  *     because on this product an empty severity bucket is the win state — "a
  *     healthy board is mostly black, and that is the argument". The doc applies
  *     the same treatment to `38 / 38 controls passing` (`.dcell--quiet`): good
@@ -89,14 +90,14 @@ export const ListMetrics: React.FC<ListMetricsProps> = ({ label, items, classNam
                 name={item.icon}
                 size={22}
                 signalColor="currentColor"
-                className={cn('mb-5', isZero ? 'text-foreground/30' : 'text-muted-foreground')}
+                className={cn('mb-5', isZero ? 'text-foreground/45' : 'text-muted-foreground')}
               />
             ) : null}
 
             <div
               className={cn(
                 'text-[3rem] font-extrabold leading-none tracking-[-0.05em] tabular-nums',
-                isZero ? 'text-foreground/30' : SEVERITY_CLASS[item.severity ?? 'none'],
+                isZero ? 'text-foreground/45' : SEVERITY_CLASS[item.severity ?? 'none'],
               )}
             >
               {item.value}
@@ -106,9 +107,7 @@ export const ListMetrics: React.FC<ListMetricsProps> = ({ label, items, classNam
                 </em>
               ) : null}
             </div>
-            <div className={cn('mt-[13px] truncate text-sm', isZero ? 'text-foreground/30' : 'text-muted-foreground')}>
-              {item.label}
-            </div>
+            <div className="mt-[13px] truncate text-sm text-muted-foreground">{item.label}</div>
           </div>
         );
       })}

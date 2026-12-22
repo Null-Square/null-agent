@@ -1,3 +1,5 @@
+import productOnDark from '../assets/null-ai-on-dark.svg';
+import productOnLight from '../assets/null-ai-on-light.svg';
 import signatureOnDark from '../assets/signature-on-dark.svg';
 import signatureOnLight from '../assets/signature-on-light.svg';
 
@@ -48,6 +50,9 @@ import signatureOnLight from '../assets/signature-on-light.svg';
 
 export type FullLogoVariant = 'dark' | 'light';
 
+/** Whose name follows the square: the company's, or the product's. Same outlines, same seam. */
+export type FullLogoName = 'nullsquare' | 'null-ai';
+
 /** Which wordmark. Defaults to `latin`, so a consumer with no locale is right. */
 export type FullLogoScript = 'latin' | 'arabic';
 
@@ -55,6 +60,8 @@ export type FullLogoProps = {
   className?: string;
   alt?: string;
   variant?: FullLogoVariant;
+  /** The Latin mark only: the Arabic one is the company's. */
+  name?: FullLogoName;
   script?: FullLogoScript;
 };
 
@@ -74,7 +81,8 @@ const AR = {
 
 export const FullLogo = ({
   className = 'h-6 w-auto',
-  alt = 'NullSquare',
+  name = 'nullsquare',
+  alt = name === 'null-ai' ? 'Null AI' : 'NullSquare',
   variant = 'dark',
   script = 'latin',
 }: FullLogoProps) => {
@@ -104,9 +112,12 @@ export const FullLogo = ({
     );
   }
 
+  const [onDark, onLight] =
+    name === 'null-ai' ? [productOnDark, productOnLight] : [signatureOnDark, signatureOnLight];
+
   return (
     <img
-      src={variant === 'light' ? signatureOnDark : signatureOnLight}
+      src={variant === 'light' ? onDark : onLight}
       alt={alt}
       className={className}
       decoding="async"

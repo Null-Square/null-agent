@@ -162,7 +162,7 @@ export function RecordTable<T>({
             className={cn(
               'ns-record-table__row group border-b border-border/60 px-6 transition-colors',
               interactive &&
-                'cursor-pointer hover:bg-elevated/40 focus-visible:bg-elevated/40 focus-visible:outline-none',
+                'cursor-pointer hover:bg-elevated/40 focus-visible:bg-elevated/40 focus-visible:-outline-offset-2',
               rowClassName?.(row),
             )}
           >

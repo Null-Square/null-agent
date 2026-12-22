@@ -27,11 +27,11 @@ function pausedInfo(
   pauseReason?: RunPauseReason | null,
   interactionType?: RunInteractionType | null,
 ): RunStatusInfo {
-  if (interactionType === 'plan_approval') return { tone: 'warning', label: 'Plan Approval', pulse: true };
-  if (pauseReason === 'approval') return { tone: 'warning', label: 'Awaiting Approval', pulse: true };
-  if (pauseReason === 'credits') return { tone: 'warning', label: 'No Credits' };
-  if (pauseReason === 'runner') return { tone: 'warning', label: 'Runner Offline', pulse: true };
-  if (pauseReason === 'system') return { tone: 'neutral', label: 'Recoverable Pause' };
+  if (interactionType === 'plan_approval') return { tone: 'warning', label: 'Plan to approve', pulse: true };
+  if (pauseReason === 'approval') return { tone: 'warning', label: 'Waiting for approval', pulse: true };
+  if (pauseReason === 'credits') return { tone: 'warning', label: 'Model credit used up' };
+  if (pauseReason === 'runner') return { tone: 'warning', label: 'Runner offline', pulse: true };
+  if (pauseReason === 'system') return { tone: 'neutral', label: 'Paused, can resume' };
   return { tone: 'neutral', label: 'Paused' };
 }
 

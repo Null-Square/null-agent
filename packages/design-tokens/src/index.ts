@@ -9,7 +9,7 @@ export type { StatusPillProps, StatusTone } from './StatusPill';
 export { FacetSelect } from './FacetSelect';
 export type { FacetSelectProps, FacetOption } from './FacetSelect';
 export { FullLogo } from './FullLogo';
-export type { FullLogoProps, FullLogoVariant, FullLogoScript } from './FullLogo';
+export type { FullLogoProps, FullLogoName, FullLogoVariant, FullLogoScript } from './FullLogo';
 export { Button } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { IconButton } from './IconButton';
@@ -179,6 +179,7 @@ export type {
   AppRailGroup,
   AppRailIdentity,
   AppRailAccount,
+  AppRailLinkProps,
 } from './navigation';
 
 // Theme — one provider, one wipe, both selectors
