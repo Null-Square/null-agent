@@ -192,7 +192,26 @@ maybeDescribe('SessionRepository (integration)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.userId).toBe(userId);
   });
+
+  itMaybe('lists a person\'s chats and nothing else, latest first, however many assessments ran since', async () => {
+    if (!harness) return;
+    const userId = newId();
+    const [scopeA, scopeB] = [newId(), newId()];
+    const day = (n: number) => new Date(Date.UTC(2025, 0, n));
+    const chat = (scopeId: string) => ({
+      flags: { securityops: { assistantMode: 'read_only_chat', scopeId } },
+    });
+    const older = await insertAgentSession(harness.db, { userId, scopeId: scopeA, metadata: chat(scopeA), lastActiveAt: day(1) });
+    const newer = await insertAgentSession(harness.db, { userId, metadata: chat(scopeA), lastActiveAt: day(3) });
+    const elsewhere = await insertAgentSession(harness.db, { userId, scopeId: scopeB, metadata: chat(scopeB), lastActiveAt: day(2) });
+    await insertAgentSession(harness.db, { userId: newId(), scopeId: scopeA, metadata: chat(scopeA) });
+    await insertAgentSession(harness.db, { userId, scopeId: scopeA, lastActiveAt: day(9) });
+
+    const ids = async (options: { scopeId?: string; limit: number }) =>
+      (await repo.listAssistantChats(userId, options)).map((row) => row.id);
+
+    expect(await ids({ limit: 10 })).toEqual([newer, elsewhere, older]);
+    expect(await ids({ scopeId: scopeA, limit: 10 })).toEqual([newer, older]);
+    expect(await ids({ limit: 1 })).toEqual([newer]);
+  });
 });
-
-
-

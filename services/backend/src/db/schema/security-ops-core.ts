@@ -665,8 +665,9 @@ export const runs = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // An assessment outlives its conversation: removing a session never removes the run it did.
     sessionId: uuid("session_id")
-      .references(() => agentSessions.id, { onDelete: "cascade" }),
+      .references(() => agentSessions.id, { onDelete: "set null" }),
     plannerSessionId: uuid("planner_session_id").references(() => agentSessions.id, {
       onDelete: "set null",
     }),

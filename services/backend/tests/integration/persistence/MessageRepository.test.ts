@@ -96,7 +96,34 @@ maybeDescribe('MessageRepository (integration)', () => {
     const remaining = await repo.listBySession(sessionId);
     expect(remaining).toHaveLength(0);
   });
+
+  itMaybe('says how a conversation began and leaves out sessions with nothing to read', async () => {
+    if (!harness) return;
+    const repo = new MessageRepository(harness.db as any);
+    const talked = await insertAgentSession(harness.db);
+    const answeredOnly = await insertAgentSession(harness.db);
+    const internalOnly = await insertAgentSession(harness.db);
+    const empty = await insertAgentSession(harness.db);
+    const at = (second: number) => new Date(Date.UTC(2025, 0, 1, 0, 0, second));
+    const say = (sessionId: string, role: string, content: string, second: number, metadata = {}) =>
+      ({ id: newId(), sessionId, role, content, metadata, createdAt: at(second) });
+
+    await repo.appendMany([
+      say(talked, 'user', 'scope context', 0, { visibility: 'internal' }),
+      say(talked, 'user', 'Second question', 9),
+      say(talked, 'user', 'First question', 1, { visibility: 'public' }),
+      say(answeredOnly, 'assistant', 'Hello', 1),
+      say(internalOnly, 'user', 'scope context', 0, { visibility: 'internal' }),
+      say(internalOnly, 'assistant', '   ', 1),
+    ]);
+
+    const openings = await repo.listConversationOpenings([talked, answeredOnly, internalOnly, empty]);
+
+    expect(openings).toHaveLength(2);
+    expect(openings).toEqual(expect.arrayContaining([
+      { sessionId: talked, firstPrompt: 'First question' },
+      { sessionId: answeredOnly, firstPrompt: null },
+    ]));
+    expect(await repo.listConversationOpenings([])).toEqual([]);
+  });
 });
-
-
-

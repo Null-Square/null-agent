@@ -2,69 +2,80 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TraceRetentionService } from '@/domains/agent-brain/infrastructure/telemetry';
 import { opsMetrics } from '@/shared/metrics/opsMetrics';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const recording = (sessionId: string) => ({
+  sessionId,
+  traceKey: `${sessionId}/trace.ndjson`,
+  markdownKey: `${sessionId}/trace.md`,
+  costKey: `${sessionId}/cost.md`,
+  artifactsPrefix: `${sessionId}/artifacts/`,
+});
+
+const setup = (batches: Array<Array<ReturnType<typeof recording>>>) => {
+  const repo = {
+    listUpdatedBefore: vi.fn(async () => (batches.shift() ?? []) as never),
+    delete: vi.fn(async () => undefined),
+  };
+  const s3 = {
+    deleteObject: vi.fn(async () => undefined),
+    deletePrefix: vi.fn(async () => undefined),
+  };
+  const recordRetention = vi.spyOn(opsMetrics, 'recordRetention').mockImplementation(() => undefined);
+  return { repo, s3, recordRetention };
+};
+
 describe('TraceRetentionService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('no-ops when S3 is not configured', async () => {
-    const repo = { list: vi.fn() } as any;
-    const service = new TraceRetentionService(repo);
+  it('keeps every recording when no number of days was chosen', async () => {
+    const { repo, s3 } = setup([[recording('old')]]);
 
-    await service.cleanup();
+    await new TraceRetentionService(repo, s3, 0).cleanup();
 
-    expect(repo.list).not.toHaveBeenCalled();
+    expect(repo.listUpdatedBefore).not.toHaveBeenCalled();
+    expect(s3.deleteObject).not.toHaveBeenCalled();
   });
 
-  it('deletes expired trace objects and records metrics', async () => {
-    const now = Date.now();
-    const repo = {
-      list: vi.fn().mockResolvedValue([
-        {
-          traceKey: 'trace-old.ndjson',
-          markdownKey: 'trace-old.md',
-          costKey: 'cost-old.md',
-          artifactsPrefix: 'artifacts/old/',
-          updatedAt: new Date(now - 20 * 24 * 60 * 60 * 1000),
-        },
-        {
-          traceKey: 'trace-new.ndjson',
-          markdownKey: 'trace-new.md',
-          costKey: 'cost-new.md',
-          artifactsPrefix: 'artifacts/new/',
-          updatedAt: new Date(now - 1 * 24 * 60 * 60 * 1000),
-        },
-      ]),
-    } as any;
-    const s3 = {
-      deleteObject: vi.fn().mockResolvedValue(undefined),
-      deletePrefix: vi.fn().mockResolvedValue(undefined),
-    } as any;
-    const recordRetention = vi.spyOn(opsMetrics, 'recordRetention').mockImplementation(() => undefined);
-    const service = new TraceRetentionService(repo, s3, 14);
+  it('does nothing without a store', async () => {
+    const { repo } = setup([[recording('old')]]);
 
-    await service.cleanup();
+    await new TraceRetentionService(repo, undefined, 14).cleanup();
 
-    expect(s3.deleteObject).toHaveBeenCalledWith('trace-old.ndjson');
-    expect(s3.deleteObject).toHaveBeenCalledWith('trace-old.md');
-    expect(s3.deleteObject).toHaveBeenCalledWith('cost-old.md');
-    expect(s3.deletePrefix).toHaveBeenCalledWith('artifacts/old/');
-    expect(s3.deleteObject).not.toHaveBeenCalledWith('trace-new.ndjson');
+    expect(repo.listUpdatedBefore).not.toHaveBeenCalled();
+  });
+
+  it('deletes what is older than the chosen age, then forgets it', async () => {
+    const { repo, s3, recordRetention } = setup([[recording('old')]]);
+
+    await new TraceRetentionService(repo, s3, 14).cleanup();
+
+    const cutoff = (repo.listUpdatedBefore.mock.calls[0] as unknown as [Date])[0];
+    expect(Math.abs(Date.now() - 14 * DAY_MS - cutoff.getTime())).toBeLessThan(5_000);
+    expect(s3.deleteObject.mock.calls.flat()).toEqual(['old/trace.ndjson', 'old/trace.md', 'old/cost.md']);
+    expect(s3.deletePrefix).toHaveBeenCalledWith('old/artifacts/');
+    expect(repo.delete).toHaveBeenCalledWith('old');
     expect(recordRetention).toHaveBeenCalledWith(expect.any(Number), 1, 'ok');
   });
 
-  it('records error metrics and rethrows on failure', async () => {
-    const repo = {
-      list: vi.fn().mockRejectedValue(new Error('boom')),
-    } as any;
-    const s3 = {
-      deleteObject: vi.fn(),
-      deletePrefix: vi.fn(),
-    } as any;
-    const recordRetention = vi.spyOn(opsMetrics, 'recordRetention').mockImplementation(() => undefined);
-    const service = new TraceRetentionService(repo, s3, 14);
+  it('goes on past the first batch', async () => {
+    const first = Array.from({ length: 200 }, (_, index) => recording(`a${index}`));
+    const { repo, s3, recordRetention } = setup([first, [recording('last')]]);
 
-    await expect(service.cleanup()).rejects.toThrow('boom');
+    await new TraceRetentionService(repo, s3, 14).cleanup();
+
+    expect(repo.delete).toHaveBeenCalledTimes(201);
+    expect(recordRetention).toHaveBeenCalledWith(expect.any(Number), 201, 'ok');
+  });
+
+  it('keeps the entry of a recording it could not delete, and reports the failure', async () => {
+    const { repo, s3, recordRetention } = setup([[recording('old')]]);
+    s3.deletePrefix.mockRejectedValue(new Error('boom'));
+
+    await expect(new TraceRetentionService(repo, s3, 14).cleanup()).rejects.toThrow('boom');
+
+    expect(repo.delete).not.toHaveBeenCalled();
     expect(recordRetention).toHaveBeenCalledWith(expect.any(Number), 0, 'error');
   });
 });

@@ -8,6 +8,13 @@
       "when": 1795679058596,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797954683897,
+      "tag": "0001_keep_assessment_history",
+      "breakpoints": true
     }
   ]
 }

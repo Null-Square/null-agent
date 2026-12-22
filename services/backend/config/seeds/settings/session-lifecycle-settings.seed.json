@@ -1,5 +1,5 @@
 {
-  "maxAgeDays": 30,
+  "maxAgeDays": 0,
   "maxCountPerUser": 0,
-  "retentionEnabled": true
+  "retentionEnabled": false
 }

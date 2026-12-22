@@ -18,7 +18,10 @@ import { scopeVerificationGate } from '@/domains/security-ops/scopes/securityOps
 import { SetupReadinessService } from '@/domains/security-ops/setup/SetupReadinessService';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SessionRepository } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
-import { MessageRepository } from '@/domains/agent-brain/adapters/persistence/MessageRepository';
+import {
+  MessageRepository,
+  type ConversationOpening,
+} from '@/domains/agent-brain/adapters/persistence/MessageRepository';
 import type { Message, SessionState } from '@/domains/agent-brain/domain/types';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
@@ -63,9 +66,14 @@ const CreateChatSessionBodySchema = z.object({
   initialPrompt: z.string().trim().max(8_000).optional(),
 });
 
+const DEFAULT_CHAT_HISTORY_LIMIT = 20;
+const MAX_CHAT_HISTORY_LIMIT = 200;
+/** A chat that was opened and left without a word is not history. It is cleared a day later. */
+const EMPTY_CHAT_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 const ListChatSessionsQuerySchema = z.object({
   scopeId: z.string().uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(10).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_CHAT_HISTORY_LIMIT).optional(),
 });
 
 const SetupStateQuerySchema = z.object({
@@ -97,10 +105,6 @@ const UpdateChatSessionBodySchema = z.object({
   title: z.string().trim().min(1).max(255),
 });
 
-const MAX_ASSISTANT_SESSIONS_PER_SCOPE = 10;
-const DEFAULT_ASSISTANT_HISTORY_LIMIT = 10;
-const EMPTY_ASSISTANT_CHAT_RETENTION_MS = 24 * 60 * 60 * 1000;
-const INACTIVE_ASSISTANT_CHAT_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
 type ChatLogger = Pick<typeof logger, 'warn' | 'error'>;
 
 type AssistantSessionListItem = {
@@ -222,16 +226,13 @@ const hasVisibleConversationContent = (
     return content.length > 0;
   });
 
-const resolveAssistantHistoryTitle = async (
-  params: {
-    sessionId: string;
-    liveSession?: SessionState;
-    persistedTitle?: string | null;
-    createdAt: number;
-    messageRepository: MessageRepository;
-  },
-): Promise<{ title: string; hasVisibleConversation: boolean }> => {
-  const explicitTitle = params.liveSession?.title?.trim() || params.persistedTitle?.trim() || '';
+const describeChat = (params: {
+  liveSession?: SessionState;
+  persistedTitle?: string | null;
+  createdAt: number;
+  /** Undefined when nothing readable is stored for the session. */
+  stored?: ConversationOpening;
+}): { title: string; hasVisibleConversation: boolean } => {
   const liveMessages = Array.isArray(params.liveSession?.messages)
     ? params.liveSession.messages.map((message) => ({
         role: message.role,
@@ -239,36 +240,16 @@ const resolveAssistantHistoryTitle = async (
         metadata: isRecord(message.metadata) ? message.metadata : undefined,
       }))
     : [];
-
-  const livePrompt = findFirstVisibleUserPrompt(liveMessages);
-  const derivedLiveTitle = livePrompt ? deriveAssistantTitleFromPrompt(livePrompt) : undefined;
-  if (explicitTitle) {
-    return {
-      title: explicitTitle,
-      hasVisibleConversation: hasVisibleConversationContent(liveMessages) || Boolean(derivedLiveTitle),
-    };
-  }
-  if (derivedLiveTitle) {
-    return { title: derivedLiveTitle, hasVisibleConversation: true };
-  }
-
-  const page = await params.messageRepository.listBySessionPaged(params.sessionId, { limit: 100 });
-  const dbMessages = page.data.map((message) => ({
-    role: message.role,
-    content: message.content,
-    metadata: isRecord(message.metadata) ? message.metadata : undefined,
-  }));
-  const prompt = findFirstVisibleUserPrompt(dbMessages);
-  const derivedDbTitle = prompt ? deriveAssistantTitleFromPrompt(prompt) : undefined;
-  const hasVisibleConversation = hasVisibleConversationContent(dbMessages);
-
-  if (derivedDbTitle) {
-    return { title: derivedDbTitle, hasVisibleConversation };
-  }
+  // The stored prompt comes first: a long live conversation may have dropped its beginning.
+  const prompt = params.stored?.firstPrompt ?? findFirstVisibleUserPrompt(liveMessages);
 
   return {
-    title: buildFallbackChatTitle(params.createdAt),
-    hasVisibleConversation,
+    title:
+      params.liveSession?.title?.trim() ||
+      params.persistedTitle?.trim() ||
+      (prompt ? deriveAssistantTitleFromPrompt(prompt) : undefined) ||
+      buildFallbackChatTitle(params.createdAt),
+    hasVisibleConversation: Boolean(params.stored) || hasVisibleConversationContent(liveMessages),
   };
 };
 
@@ -325,21 +306,25 @@ const collectAssistantSessionsForUser = async ({
   services,
   sessionRepository,
   messageRepository,
-  log,
 }: {
   userId: string;
   requestedScopeId?: string;
   services?: AgentApiServices;
   sessionRepository: SessionRepository;
   messageRepository: MessageRepository;
-  log: ChatLogger;
 }): Promise<AssistantSessionRecord[]> => {
-  const persistedRows = await sessionRepository.listByUser(userId, { limit: 500, offset: 0 });
+  const persistedRows = await sessionRepository.listAssistantChats(userId, {
+    scopeId: requestedScopeId,
+    limit: MAX_CHAT_HISTORY_LIMIT,
+  });
   const liveSessions = services?.sessionStore.listByUser(userId) ?? [];
 
   const rowById = new Map(persistedRows.map((row) => [row.id, row]));
   const liveById = new Map(liveSessions.map((session) => [session.id, session]));
   const mergedIds = Array.from(new Set([...rowById.keys(), ...liveById.keys()]));
+  const openingById = new Map(
+    (await messageRepository.listConversationOpenings(mergedIds)).map((opening) => [opening.sessionId, opening]),
+  );
   const executionReadModels = services
     ? await services.sessionStore.getExecutionReadModels(mergedIds)
     : new Map(
@@ -383,28 +368,17 @@ const collectAssistantSessionsForUser = async ({
         executionClaimExpiresAt: row?.executionClaimExpiresAt ?? null,
         nextAttemptAt: row?.nextAttemptAt ?? null,
       });
-    let titleResolution: { title: string; hasVisibleConversation: boolean };
-    try {
-      titleResolution = await resolveAssistantHistoryTitle({
-        sessionId,
-        liveSession,
-        persistedTitle: row?.title ?? null,
-        createdAt,
-        messageRepository,
-      });
-    } catch (error) {
-      const appErr = toAppError(error);
-      log.warn({ err: appErr, sessionId }, '[chat] Failed to resolve assistant history title');
-      titleResolution = {
-        title: row?.title?.trim() || liveSession?.title?.trim() || buildFallbackChatTitle(createdAt),
-        hasVisibleConversation: Boolean(summary),
-      };
-    }
+    const { title, hasVisibleConversation } = describeChat({
+      liveSession,
+      persistedTitle: row?.title,
+      createdAt,
+      stored: openingById.get(sessionId),
+    });
 
     sessions.push({
       id: sessionId,
       ...executionReadModel,
-      title: titleResolution.title,
+      title,
       createdAt,
       updatedAt,
       lastActive,
@@ -415,16 +389,16 @@ const collectAssistantSessionsForUser = async ({
       sessionKind: 'assistant_chat',
       liveSession,
       persistedTitle: row?.title ?? null,
-      hasVisibleConversation: titleResolution.hasVisibleConversation,
+      hasVisibleConversation,
     });
   }
 
   return sessions;
 };
 
-const runAssistantRetentionCleanup = async ({
+/** Clears chats nobody wrote in. Conversations are only ever deleted by the person who had them. */
+const clearEmptyChats = async ({
   userId,
-  scopeId,
   keepSessionId,
   services,
   sessionRepository,
@@ -432,66 +406,29 @@ const runAssistantRetentionCleanup = async ({
   log,
 }: {
   userId: string;
-  scopeId?: string;
-  keepSessionId?: string;
+  keepSessionId: string;
   services?: AgentApiServices;
   sessionRepository: SessionRepository;
   messageRepository: MessageRepository;
   log: ChatLogger;
 }): Promise<void> => {
-  const now = Date.now();
-  const assistantSessions = await collectAssistantSessionsForUser({
-    userId,
-    services,
-    sessionRepository,
-    messageRepository,
-    log,
-  });
-
-  const deletedIds = new Set<string>();
-  for (const session of assistantSessions) {
-    const isExpiredEmpty =
-      !session.hasVisibleConversation &&
-      !session.summary &&
-      now - session.createdAt >= EMPTY_ASSISTANT_CHAT_RETENTION_MS;
-    const isExpiredInactive = now - session.lastActive >= INACTIVE_ASSISTANT_CHAT_RETENTION_MS;
-
-    if ((isExpiredEmpty || isExpiredInactive) && session.id !== keepSessionId) {
-      await deleteAssistantSession({
-        sessionId: session.id,
-        services,
-        sessionRepository,
-      });
-      deletedIds.add(session.id);
-    }
-  }
-
-  if (!scopeId) {
-    return;
-  }
-
-  const scopedSessions = assistantSessions
-    .filter((session) => session.scopeId === scopeId && !deletedIds.has(session.id))
-    .sort((left, right) => left.lastActive - right.lastActive || left.createdAt - right.createdAt);
-
-  const protectedSessionId = keepSessionId && scopedSessions.some((session) => session.id === keepSessionId)
-    ? keepSessionId
-    : null;
-
-  let remainingCount = scopedSessions.length;
-  for (const session of scopedSessions) {
-    if (remainingCount <= MAX_ASSISTANT_SESSIONS_PER_SCOPE) {
-      break;
-    }
-    if (protectedSessionId && session.id === protectedSessionId) {
-      continue;
-    }
-    await deleteAssistantSession({
-      sessionId: session.id,
+  try {
+    const chats = await collectAssistantSessionsForUser({
+      userId,
       services,
       sessionRepository,
+      messageRepository,
     });
-    remainingCount -= 1;
+    const cutoff = Date.now() - EMPTY_CHAT_LIFETIME_MS;
+    for (const chat of chats) {
+      const isEmpty = !chat.hasVisibleConversation && !chat.summary && !chat.persistedTitle?.trim();
+      if (isEmpty && chat.createdAt < cutoff && chat.id !== keepSessionId) {
+        await deleteAssistantSession({ sessionId: chat.id, services, sessionRepository });
+      }
+    }
+  } catch (error) {
+    // Housekeeping never stops someone from starting a chat.
+    log.warn({ err: toAppError(error) }, '[chat] Failed to clear empty chats');
   }
 };
 
@@ -633,16 +570,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
       }
 
       const requestedScopeId = parsed.data.scopeId;
-      const limit = parsed.data.limit ?? DEFAULT_ASSISTANT_HISTORY_LIMIT;
-
-      await runAssistantRetentionCleanup({
-        userId,
-        scopeId: requestedScopeId,
-        services: deps.services,
-        sessionRepository,
-        messageRepository,
-        log,
-      });
+      const limit = parsed.data.limit ?? DEFAULT_CHAT_HISTORY_LIMIT;
 
       const sessions = (await collectAssistantSessionsForUser({
         userId,
@@ -650,7 +578,6 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         services: deps.services,
         sessionRepository,
         messageRepository,
-        log,
       }))
         .filter((session) => session.hasVisibleConversation || Boolean(session.summary))
         .sort((left, right) => right.lastActive - left.lastActive);
@@ -869,9 +796,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         }),
       ]);
 
-      await runAssistantRetentionCleanup({
+      await clearEmptyChats({
         userId,
-        scopeId: scopeContext.metadata.scopeId,
         keepSessionId: session.id,
         services: deps.services,
         sessionRepository,

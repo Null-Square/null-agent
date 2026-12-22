@@ -101,8 +101,8 @@ describe('Trace Settings Seed Schema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('should reject non-positive retention days', () => {
-    const result = TraceSettingsSeedSchema.safeParse({
+  it('accepts 0 days, which keeps every recording, and rejects a negative number', () => {
+    const settings = {
       traceRetentionDays: 0,
       traceInlineLimit: 4096,
       stdoutChunkSize: 65536,
@@ -110,8 +110,9 @@ describe('Trace Settings Seed Schema', () => {
       traceLogsRoot: 'storage/object-store/traces',
       artifactDirName: '.artifacts',
       artifactMaxChars: 50000,
-    });
-    expect(result.success).toBe(false);
+    };
+    expect(TraceSettingsSeedSchema.safeParse(settings).success).toBe(true);
+    expect(TraceSettingsSeedSchema.safeParse({ ...settings, traceRetentionDays: -1 }).success).toBe(false);
   });
 });
 

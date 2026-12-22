@@ -82,7 +82,8 @@ export const TraceSettingsSeedSchema = z.object({
     traceInlineLimit: z.number().int().positive(),
     stdoutChunkSize: z.number().int().positive(),
     traceCompressOverBytes: z.number().int().positive(),
-    traceRetentionDays: z.number().int().positive(),
+    /** Days a recording is kept; 0 keeps every recording. */
+    traceRetentionDays: z.number().int().nonnegative(),
     traceLogsRoot: z.string(),
     artifactDirName: z.string(),
     artifactMaxChars: z.number().int().positive(),

@@ -1,4 +1,4 @@
-import { eq, and, sql, desc } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { agentMessages, type AgentMessageRow, type NewAgentMessageRow } from '@/db/schema';
 import { encodeCursor, decodeCursor, clampLimit } from '@/shared/pagination';
@@ -14,6 +14,12 @@ const normalizeMessageRow = (row: AgentMessageRow): MessageRow => ({
   toolName: row.toolName ?? undefined,
   toolCallId: row.toolCallId ?? undefined,
 });
+
+/** What a list of conversations shows of one: how it began, and whether anything was said in it. */
+export type ConversationOpening = {
+  sessionId: string;
+  firstPrompt: string | null;
+};
 
 export class MessageRepository {
   constructor(private readonly database = db) {}
@@ -87,6 +93,28 @@ export class MessageRepository {
       data: data.map(normalizeMessageRow),
       meta: { hasMore, nextCursor },
     };
+  }
+
+  /** One row per session that has something a person can read; a session missing here is empty. */
+  async listConversationOpenings(sessionIds: readonly string[]): Promise<ConversationOpening[]> {
+    if (sessionIds.length === 0) return [];
+    return this.database
+      .select({
+        sessionId: agentMessages.sessionId,
+        firstPrompt: sql<string | null>`(
+          array_agg(${agentMessages.content} ORDER BY ${agentMessages.createdAt}, ${agentMessages.id})
+            FILTER (WHERE ${agentMessages.role} = 'user')
+        )[1]`,
+      })
+      .from(agentMessages)
+      .where(
+        and(
+          inArray(agentMessages.sessionId, [...sessionIds]),
+          sql`${agentMessages.metadata} ->> 'visibility' IS DISTINCT FROM 'internal'`,
+          sql`btrim(${agentMessages.content}) <> ''`,
+        ),
+      )
+      .groupBy(agentMessages.sessionId);
   }
 
   async deleteBySession(sessionId: string): Promise<void> {

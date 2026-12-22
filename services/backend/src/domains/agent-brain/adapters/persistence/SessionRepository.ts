@@ -472,6 +472,29 @@ export class SessionRepository {
     return rows;
   }
 
+  /** Someone's chats with the assistant, latest first. Sessions that do an assessment's work are not chats. */
+  async listAssistantChats(
+    userId: string,
+    options: { scopeId?: string; limit: number },
+  ): Promise<AgentSessionRow[]> {
+    const flag = (key: string) =>
+      sql`${agentSessions.metadata} -> 'flags' -> 'securityops' ->> ${key}`;
+    return this.database
+      .select()
+      .from(agentSessions)
+      .where(
+        and(
+          eq(agentSessions.userId, userId),
+          sql`(${flag('assistantMode')}) = 'read_only_chat'`,
+          options.scopeId
+            ? sql`coalesce(${agentSessions.scopeId}::text, ${flag('scopeId')}) = ${options.scopeId}`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(agentSessions.lastActiveAt))
+      .limit(options.limit);
+  }
+
   /**
    * Read session runtime state in a single query for consistent reconciliation snapshots.
    */
