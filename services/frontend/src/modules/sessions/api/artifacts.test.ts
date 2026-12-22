@@ -52,9 +52,9 @@ describe('artifacts API', () => {
 
     const data = await downloadArtifactBlob('s1', 'a1');
     expect(data).toBe(blob);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://api.test/api/ai-agent/sessions/s1/artifacts/a1/download',
-    );
+    expect(fetchMock.mock.calls).toEqual([
+      ['http://api.test/api/ai-agent/sessions/s1/artifacts/a1/download', undefined],
+    ]);
   });
 
   it('throws on blob download failures', async () => {

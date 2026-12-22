@@ -6,12 +6,14 @@
  * 2. Generate types: npm run generate:api
  * 3. Import and use:
  * 
- * import { api } from '@/api/client';
- * const { data } = await api.GET('/api/ai-agent/sessions');
+ * import { api } from '@shared/api';
+ * import { unwrap } from '@shared/lib/apiError';
+ * const { sessions } = await unwrap(api.GET('/api/ai-agent/sessions'));
  */
 
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
+import { serverFetch } from '@shared/lib/serverReachability';
 import { toastService } from '@shared/services/toastService';
 import { metrics } from '@shared/lib/metrics';
 
@@ -66,10 +68,13 @@ const buildRequest = (input: RequestInfo | URL, init: RequestInit | undefined) =
     input instanceof Request ? input : new Request(input, init);
 
 // Custom fetch wrapper that retries and handles errors
-const appFetch: typeof fetch = async (input, init) => {
+const appFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = buildRequest(input, init);
 
-    const response = await fetchWithRetry(() => fetch(request));
+    // Reads only. A write may have happened before the error came back, and a request whose body
+    // was already sent cannot be sent again: the browser throws, and that hides the server's answer.
+    const isRead = request.method === 'GET' || request.method === 'HEAD';
+    const response = isRead ? await fetchWithRetry(() => serverFetch(request)) : await serverFetch(request);
     await handleErrorResponse(response);
     return response;
 };
@@ -81,7 +86,6 @@ const handleErrorResponse = async (response: Response) => {
         try {
             const clonedResponse = response.clone();
             const data = await clonedResponse.json();
-            const code = typeof data.code === 'string' ? data.code : undefined;
             const message =
                 typeof data.message === 'string'
                     ? data.message
@@ -90,7 +94,7 @@ const handleErrorResponse = async (response: Response) => {
                         : status === 403
                             ? 'This action is not allowed.'
                             : 'Rate limited. Please wait a moment.';
-            toastService.warning(code ? `${code}` : status === 403 ? 'Not allowed' : 'Rate limited', message);
+            toastService.warning(status === 403 ? 'Not allowed' : 'Too many requests', message);
         } catch {
             // JSON parsing failed, show generic message
             toastService.warning('Request failed', 'An error occurred');

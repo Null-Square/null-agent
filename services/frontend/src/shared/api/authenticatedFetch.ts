@@ -11,6 +11,7 @@
  */
 
 import { parseApiError } from '@shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 
 export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
 
@@ -33,7 +34,7 @@ export async function authenticatedFetch<T>(
     ...options?.headers,
   };
 
-  const response = await fetch(fullUrl, {
+  const response = await serverFetch(fullUrl, {
     ...options,
     headers,
   });
@@ -72,7 +73,7 @@ export async function authenticatedFormDataFetch<T>(
     ...options?.headers,
   };
 
-  const response = await fetch(fullUrl, {
+  const response = await serverFetch(fullUrl, {
     method: 'POST',
     ...options,
     headers,

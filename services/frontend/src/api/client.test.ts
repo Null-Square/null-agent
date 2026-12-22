@@ -86,7 +86,7 @@ describe('api client', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(429);
-    expect(toastService.warning).toHaveBeenCalledWith('Rate limited', 'Rate limit exceeded');
+    expect(toastService.warning).toHaveBeenCalledWith('Too many requests', 'Rate limit exceeded');
   });
 
   it('retries transient failures before succeeding', async () => {

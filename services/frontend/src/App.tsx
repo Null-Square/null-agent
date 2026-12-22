@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { BootScreenProvider, useBootScreen } from '@null-ai/design-tokens/ui';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -6,10 +6,12 @@ import { createQueryClient } from '@shared/lib/queryClient';
 import { TooltipProvider } from '@null-ai/design-tokens/ui';
 import ErrorBoundary from '@shared/ui/ErrorBoundary';
 import { AppToaster } from '@shared/ui/AppToaster';
+import { ConfirmHost } from '@shared/ui/ConfirmHost';
 import { NavigationProvider } from '@shared/contexts/NavigationContext';
 import { FeatureFlagsProvider } from '@shared/contexts/FeatureFlagsContext';
 import { ThemeProvider } from '@shared/contexts/ThemeContext';
 import { metrics } from '@shared/lib/metrics';
+import { formatPageTitle } from '@shared/lib/pageTitle';
 import { AuthProvider, ProtectedRoute, useAuth } from '@modules/auth';
 import { SessionEventBusProvider } from '@modules/sessions';
 import { SidebarLayout } from '@modules/layout';
@@ -24,6 +26,11 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
   const navStartRef = useRef<number>(performance.now());
   const meta = getRouteMeta(location.pathname);
   const routeLayout = meta?.layout ?? (meta?.public ? 'blank' : 'sidebar');
+
+  // Before paint, and before a record page names the tab after its record.
+  useLayoutEffect(() => {
+    document.title = formatPageTitle(meta?.title);
+  }, [location.pathname, meta?.title]);
 
   useEffect(() => {
     const start = performance.now();
@@ -105,6 +112,7 @@ const App = () => (
     <BrowserRouter>
       <AppProviders>
         <AppToaster />
+        <ConfirmHost />
         <AppLayout>
           <div className="min-h-screen bg-background">
             <Suspense fallback={<LoadingFallback />}>

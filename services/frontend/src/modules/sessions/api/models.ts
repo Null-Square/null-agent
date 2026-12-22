@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@shared/api';
-import { parseApiError, shouldRetry } from '@shared/lib/apiError';
+import { shouldRetry, unwrap } from '@shared/lib/apiError';
 import {
   DEFAULT_MODEL_CATEGORY,
   isModelCategory,
@@ -94,8 +94,7 @@ export const useAvailableModelsQuery = () =>
   useQuery<AvailableModelCategory[]>({
     queryKey: ['agent-models'],
     queryFn: async () => {
-      const { data, error } = await api.GET('/api/ai-agent/models');
-      if (error) throw parseApiError(error);
+      const data = await unwrap(api.GET('/api/ai-agent/models'));
       return normalizeAvailableModelCategories((data as { models?: unknown[] } | undefined)?.models);
     },
     staleTime: 60_000, // Categories don't change often

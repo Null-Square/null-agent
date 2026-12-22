@@ -181,6 +181,23 @@ export function parseApiError(error: unknown): ClientApiError {
 export const toApiError = parseApiError;
 
 /**
+ * The data of a typed `api` call, or the server's own error with its status and message.
+ *
+ * The typed client hands back `error` as the bare response body. That alone does not say what the
+ * status was, so a record that is gone would read as a server that crashed, and be asked for again.
+ */
+export const unwrap = async <T>(
+  call: Promise<{ data?: T; error?: unknown; response?: Response }>,
+): Promise<T> => {
+  const { data, error, response } = await call;
+  // An error with an empty body arrives as '', which is still an error.
+  if (error !== undefined && error !== null) {
+    throw parseApiError({ response: { status: response?.status ?? 500, data: error } });
+  }
+  return data as T;
+};
+
+/**
  * Check if error should trigger retry.
  */
 export function shouldRetry(error: unknown): boolean {

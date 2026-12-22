@@ -10,6 +10,7 @@ import {
 import { apiBaseUrl } from '@shared/api';
 import { toastService } from '@shared/services/toastService';
 import { toApiError } from '@/shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 import type { ChatSessionMeta } from '@/types/chat';
 
 export interface SessionActionResult {
@@ -76,7 +77,7 @@ export const useSessionActions = (): SessionActionsHook => {
     if (action === 'stop') setIsStopping(true);
     else setIsStarting(true);
     try {
-      const response = await fetch(
+      const response = await serverFetch(
         `${apiBaseUrl}/api/ai-agent/sessions/${encodeURIComponent(sessionId)}/${action}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' } },
       );

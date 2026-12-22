@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
-import { api, apiBaseUrl, fetchApi, type paths } from '@shared/api';
+import { api, authenticatedFetch, fetchApi, type paths } from '@shared/api';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
-import { parseApiError, shouldRetry } from '@shared/lib/apiError';
+import { shouldRetry, unwrap } from '@shared/lib/apiError';
 import { validateSession, validateSessions } from '@shared/lib/validators';
 import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
@@ -14,8 +14,7 @@ export const useSessionsQuery = (options?: SessionsQueryOptions) =>
     queryKey: ['ai-agent-sessions'],
     enabled: options?.enabled ?? true,
     queryFn: async () => {
-      const { data, error } = await api.GET('/api/ai-agent/sessions');
-      if (error) throw parseApiError(error);
+      const data = await unwrap(api.GET('/api/ai-agent/sessions'));
       if (!Array.isArray(data?.sessions)) return [];
       return validateSessions(data.sessions);
     },
@@ -64,10 +63,9 @@ export const useSessionDetailsQuery = (
     queryKey: ['ai-agent-session', sessionId],
     enabled: options?.enabled ?? !!sessionId,
     queryFn: async () => {
-      const { data, error } = await api.GET('/api/ai-agent/sessions/{sessionId}', {
+      const data = await unwrap(api.GET('/api/ai-agent/sessions/{sessionId}', {
         params: { path: { sessionId: sessionId! } },
-      });
-      if (error) throw parseApiError(error);
+      }));
       if (!data?.session) throw new Error('Session not found');
       const session = validateSession(data.session);
       logWorkbenchDebug('session.details.fetched', summarizeSessionSnapshot(session));
@@ -124,7 +122,7 @@ export const fetchSessionMessages = async (
   sessionId: string,
   opts?: { limit?: number; cursor?: string; direction?: 'forward' | 'backward' },
 ): Promise<{ messages: SessionMessageRaw[]; pagination?: unknown }> => {
-  const { data, error } = await api.GET('/api/ai-agent/sessions/{sessionId}/messages', {
+  const data = await unwrap(api.GET('/api/ai-agent/sessions/{sessionId}/messages', {
     params: {
       path: { sessionId },
       query: {
@@ -132,8 +130,7 @@ export const fetchSessionMessages = async (
         offset: opts?.cursor,
       },
     },
-  });
-  if (error) throw parseApiError(error);
+  }));
   const messages: SessionMessageRaw[] = (data?.messages ?? []).map((m) => {
     const ts = m.createdAt ?? m.timestamp ?? Date.now();
     return {
@@ -152,10 +149,9 @@ export const useDeleteSessionMutation = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (sessionId: string) => {
-      const { error } = await api.DELETE('/api/ai-agent/sessions/{sessionId}', {
+      await unwrap(api.DELETE('/api/ai-agent/sessions/{sessionId}', {
         params: { path: { sessionId } },
-      });
-      if (error) throw parseApiError(error);
+      }));
       return sessionId;
     },
     onMutate: async (sessionId) => {
@@ -195,18 +191,10 @@ export const useRenameSessionMutation = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ sessionId, title }: { sessionId: string; title: string }) => {
-      const res = await fetch(`${apiBaseUrl}/api/ai-agent/sessions/${sessionId}`, {
+      await authenticatedFetch(`/api/ai-agent/sessions/${sessionId}`, {
         method: 'PATCH',
-        headers: { 
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ title }),
-        credentials: 'include',
       });
-      if (!res.ok) {
-        const error = await res.json().catch(() => ({ message: 'Failed to rename session' }));
-        throw new Error(error.message || 'Failed to rename session');
-      }
       return { sessionId, title };
     },
     onMutate: async ({ sessionId, title }) => {

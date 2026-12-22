@@ -58,10 +58,12 @@
   border-color: var(--color-border);
 }
 
-@media (min-width: 1024px) and (max-width: 1600px) {
+/* A gentle step down on laptop screens. Percentages, so the size a person has
+   set in their browser still counts; and never below 90%, because the app's
+   smallest text is already 11px at full size. */
+@media (min-width: 1024px) and (max-width: 1599px) {
   html {
-    /* Scale app linearly between 1024px and 1600px without dropping below readable text size */
-    font-size: clamp(12px, calc(100vw * (16 / 1600)), 16px);
+    font-size: clamp(90%, 1vw, 100%);
   }
 }
 
@@ -76,6 +78,15 @@ body {
 ::selection {
   background-color: var(--color-accent);
   color: var(--color-accent-foreground);
+}
+
+/* One visible focus mark for every control a keyboard can reach. In the base
+   layer, so a control that draws its own (a ring, an edge) still wins. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Text utilities */

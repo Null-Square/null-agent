@@ -1,7 +1,8 @@
 // The local owner and their profile, read from the backend API. There is no sign-in: a browser is the
 // owner once it holds the owner cookie from the link Null AI prints at start (see ownerLink.ts).
 import { api, authenticatedFetch } from '@shared/api';
-import { parseApiError } from '@shared/lib/apiError';
+import { parseApiError, unwrap } from '@shared/lib/apiError';
+import { isUnreachable } from '@shared/lib/serverReachability';
 
 interface User {
   id: string;
@@ -45,22 +46,24 @@ interface ScopeSummary {
   targetCount?: number;
 }
 
-interface AuthError {
+export interface AuthError {
   message: string;
   status?: number;
+  /** Nothing answered: the server is stopped or still starting. */
+  unreachable?: boolean;
 }
 
 class AuthClient {
   async getUser(): Promise<{ error: AuthError | null; data?: User | null }> {
     try {
-      const { data, error, response } = await api.GET('/api/auth/me');
-      if (error) {
-        return { error: { message: parseApiError(error).message, status: response?.status }, data: null };
-      }
+      const data = await unwrap(api.GET('/api/auth/me'));
       return { error: null, data: (data as UserResponse)?.user ?? null };
     } catch (error: unknown) {
       const apiError = parseApiError(error);
-      return { error: { message: apiError.message, status: apiError.status }, data: null };
+      return {
+        error: { message: apiError.message, status: apiError.status, unreachable: isUnreachable(error) },
+        data: null,
+      };
     }
   }
 

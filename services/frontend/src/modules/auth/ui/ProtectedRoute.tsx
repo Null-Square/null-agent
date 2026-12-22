@@ -56,9 +56,9 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
   if (loading) return null;
 
-  /* The backend answers as the local owner; no owner means it could not be
-     reached, and the page shows what it can rather than a sign-in that does
-     not exist. */
+  /* `AuthProvider` opens the app only once it knows the owner, so this is a
+     page outside it (a test, a preview): show it rather than a sign-in that
+     does not exist. */
   if (!user) return <>{children}</>;
 
   if (setupState === 'checking') return null;

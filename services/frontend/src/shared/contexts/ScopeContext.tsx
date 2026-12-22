@@ -22,6 +22,7 @@ export interface Scope {
   attachedRunner?: ScopeAttachedRunnerSummary | null;
   complianceFrameworks?: ComplianceFrameworkKey[];
   targetCount?: number;
+  verifiedTargetCount?: number;
   lastRunAt?: string | null;
   status: string;
   /** Where Code Review reads this scope's code from: a folder or a git URL. */

@@ -46,6 +46,8 @@ const SettingsAuditLogs = lazy(() => import('@/modules/settings/ui/SettingsAudit
 export type RouteConfig = {
   id: string;
   path: string;
+  /** Names the browser tab. A record page puts the record's own name there once it has it. */
+  title?: string;
   element: ReactNode;
   layout?: 'sidebar' | 'blank';
   nav?: boolean;
@@ -65,50 +67,50 @@ export type RouteConfig = {
 
 export const routeRegistry: RouteConfig[] = [
   // Agent-OS Routes
-  { id: 'root', path: '/', element: <HomePage />, nav: true, label: 'Home', icon: Terminal, group: 'Agent', order: 0, layout: 'sidebar' },
+  { id: 'root', path: '/', title: 'Home', element: <HomePage />, nav: true, label: 'Home', icon: Terminal, group: 'Agent', order: 0, layout: 'sidebar' },
   // Conversations are opened from the assistant panel rather than a duplicate
   // primary-navigation destination.
-  { id: 'chat', path: '/chat', element: <Chat />, layout: 'sidebar' },
-  { id: 'setup', path: '/setup', element: <SetupWizard />, layout: 'blank' },
-  { id: 'onboarding', path: '/onboarding', element: <OnboardingPage />, layout: 'blank' },
-  { id: 'dashboard', path: '/dashboard', element: <Dashboard />, nav: true, label: 'Dashboard', icon: LayoutDashboard, group: 'Operations', order: 2, requiredCapability: 'org.read' },
+  { id: 'chat', path: '/chat', title: 'Assistant', element: <Chat />, layout: 'sidebar' },
+  { id: 'setup', path: '/setup', title: 'Set up', element: <SetupWizard />, layout: 'blank' },
+  { id: 'onboarding', path: '/onboarding', title: 'Set up', element: <OnboardingPage />, layout: 'blank' },
+  { id: 'dashboard', path: '/dashboard', title: 'Dashboard', element: <Dashboard />, nav: true, label: 'Dashboard', icon: LayoutDashboard, group: 'Operations', order: 2, requiredCapability: 'org.read' },
 
   // SecurityOps — Primary nav (all four org roles can read findings/assets/runs)
-  { id: 'risks', path: '/risks', element: <Risks />, nav: true, label: 'Risks', icon: AlertTriangle, group: 'Operations', order: 3, requiredCapability: 'org.finding.read' },
+  { id: 'risks', path: '/risks', title: 'Risks', element: <Risks />, nav: true, label: 'Risks', icon: AlertTriangle, group: 'Operations', order: 3, requiredCapability: 'org.finding.read' },
   // Old destinations kept as redirects only — bookmarks, the product tour and
   // notification deep links all still point at them. Audit §7A.
-  { id: 'risk-detail', path: '/risks/:id', element: <FindingDetail />, requiredCapability: 'org.finding.read' },
-  { id: 'risk-advisory-detail', path: '/risks/advisory/:id', element: <ExposureDetail />, requiredCapability: 'org.finding.read' },
+  { id: 'risk-detail', path: '/risks/:id', title: 'Risk', element: <FindingDetail />, requiredCapability: 'org.finding.read' },
+  { id: 'risk-advisory-detail', path: '/risks/advisory/:id', title: 'Risk', element: <ExposureDetail />, requiredCapability: 'org.finding.read' },
   { id: 'findings-legacy', path: '/findings', element: <Navigate to="/risks" replace />, requiredCapability: 'org.finding.read' },
   { id: 'finding-detail-legacy', path: '/findings/:id', element: <LegacyFindingDetailRedirect />, requiredCapability: 'org.finding.read' },
   { id: 'exposures', path: '/exposures', element: <Navigate to="/risks" replace />, requiredCapability: 'org.finding.read' },
   { id: 'exposure-detail-legacy', path: '/exposures/:id', element: <LegacyExposureDetailRedirect />, requiredCapability: 'org.finding.read' },
-  { id: 'assets', path: '/assets', element: <Assets />, nav: true, label: 'Assets', icon: Globe, group: 'Operations', order: 5, requiredCapability: 'org.scope.read' },
-  { id: 'asset-detail', path: '/assets/:id', element: <AssetDetail />, requiredCapability: 'org.scope.read' },
+  { id: 'assets', path: '/assets', title: 'Assets', element: <Assets />, nav: true, label: 'Assets', icon: Globe, group: 'Operations', order: 5, requiredCapability: 'org.scope.read' },
+  { id: 'asset-detail', path: '/assets/:id', title: 'Asset', element: <AssetDetail />, requiredCapability: 'org.scope.read' },
   // Viewer can read runs but not start them; gating starts/cancels happens on the buttons.
-  { id: 'runs', path: '/runs', element: <Runs />, nav: true, label: 'Assessments', icon: Play, group: 'Operations', order: 6, requiredCapability: 'org.scope.read' },
-  { id: 'risk-code-occurrence', path: '/risks/code/:occurrenceId', element: <FindingDetail />, requiredCapability: 'org.finding.read' },
-  { id: 'run-detail', path: '/runs/:id', element: <RunDetail />, requiredCapability: 'org.scope.read' },
-  { id: 'workbench', path: '/runs/:id/workbench', element: <Workbench />, requiredCapability: 'org.scope.read' },
-  { id: 'compliance', path: '/compliance', element: <Compliance />, nav: true, label: 'Compliance', icon: ShieldCheck, group: 'Operations', order: 7, requiredCapability: 'org.scope.read' },
-  { id: 'compliance-control', path: '/compliance/:frameworkKey/:controlId', element: <ComplianceControl />, requiredCapability: 'org.scope.read' },
+  { id: 'runs', path: '/runs', title: 'Assessments', element: <Runs />, nav: true, label: 'Assessments', icon: Play, group: 'Operations', order: 6, requiredCapability: 'org.scope.read' },
+  { id: 'risk-code-occurrence', path: '/risks/code/:occurrenceId', title: 'Risk', element: <FindingDetail />, requiredCapability: 'org.finding.read' },
+  { id: 'run-detail', path: '/runs/:id', title: 'Assessment', element: <RunDetail />, requiredCapability: 'org.scope.read' },
+  { id: 'workbench', path: '/runs/:id/workbench', title: 'Workbench', element: <Workbench />, requiredCapability: 'org.scope.read' },
+  { id: 'compliance', path: '/compliance', title: 'Compliance', element: <Compliance />, nav: true, label: 'Compliance', icon: ShieldCheck, group: 'Operations', order: 7, requiredCapability: 'org.scope.read' },
+  { id: 'compliance-control', path: '/compliance/:frameworkKey/:controlId', title: 'Control', element: <ComplianceControl />, requiredCapability: 'org.scope.read' },
 
   // SecurityOps — Settings + admin surfaces
   // Settings home + organization edit: only admins.
-  { id: 'settings-home', path: '/settings', element: <Settings />, requiredCapability: 'org.settings.write' },
-  { id: 'settings-org', path: '/settings/organization', element: <SettingsOrg />, requiredCapability: 'org.member.manage' },
+  { id: 'settings-home', path: '/settings', title: 'Settings', element: <Settings />, requiredCapability: 'org.settings.write' },
+  { id: 'settings-org', path: '/settings/organization', title: 'Organization', element: <SettingsOrg />, requiredCapability: 'org.member.manage' },
   // Scopes: read-only for analyst/viewer; create/edit gated inside the page.
-  { id: 'settings-scopes', path: '/scopes', element: <SettingsScopes />, requiredCapability: 'org.scope.read' },
-  { id: 'scope-detail', path: '/scopes/:id', element: <ScopeDetail />, requiredCapability: 'org.scope.read' },
+  { id: 'settings-scopes', path: '/scopes', title: 'Scopes', element: <SettingsScopes />, requiredCapability: 'org.scope.read' },
+  { id: 'scope-detail', path: '/scopes/:id', title: 'Scope', element: <ScopeDetail />, requiredCapability: 'org.scope.read' },
   // Runners + credentials + automations: lead/admin only.
-  { id: 'settings-runners', path: '/runners', element: <SettingsRunners />, requiredCapability: 'org.runner.manage' },
-  { id: 'runner-detail', path: '/runners/:id', element: <RunnerDetail />, requiredCapability: 'org.runner.manage' },
-  { id: 'settings-automations', path: '/automations', element: <SettingsAutomations />, requiredCapability: 'org.automation.manage' },
-  { id: 'automation-detail', path: '/automations/:id', element: <AutomationDetail />, requiredCapability: 'org.automation.manage' },
-  { id: 'settings-credentials', path: '/credentials', element: <SettingsCredentials />, requiredCapability: 'org.credentials.write' },
-  { id: 'settings-audit-logs', path: '/audit-logs', element: <SettingsAuditLogs />, requiredCapability: 'org.audit.read' },
+  { id: 'settings-runners', path: '/runners', title: 'Runners', element: <SettingsRunners />, requiredCapability: 'org.runner.manage' },
+  { id: 'runner-detail', path: '/runners/:id', title: 'Runner', element: <RunnerDetail />, requiredCapability: 'org.runner.manage' },
+  { id: 'settings-automations', path: '/automations', title: 'Automations', element: <SettingsAutomations />, requiredCapability: 'org.automation.manage' },
+  { id: 'automation-detail', path: '/automations/:id', title: 'Automation', element: <AutomationDetail />, requiredCapability: 'org.automation.manage' },
+  { id: 'settings-credentials', path: '/credentials', title: 'Credentials', element: <SettingsCredentials />, requiredCapability: 'org.credentials.write' },
+  { id: 'settings-audit-logs', path: '/audit-logs', title: 'Audit log', element: <SettingsAuditLogs />, requiredCapability: 'org.audit.read' },
 
-  { id: 'not-found', path: '*', element: <NotFound />, public: true },
+  { id: 'not-found', path: '*', title: 'Page not found', element: <NotFound />, public: true },
 ];
 
 type NavItemWithOrder = NavItem & { order: number; group: string; requiredCapability?: string };

@@ -4,6 +4,7 @@
  */
 
 import { ApiError, parseApiError, type ApiErrorResponse } from '@shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 
 export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
 
@@ -55,7 +56,7 @@ export const api = {
       if (qs) fullUrl += `?${qs}`;
     }
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'GET',
     });
 
@@ -87,7 +88,7 @@ export const api = {
       ...config?.headers,
     };
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'POST',
       headers,
       body: isFormData ? body : (body ? JSON.stringify(body) : undefined),
@@ -105,7 +106,7 @@ export const api = {
   async delete<T = unknown>(url: string): Promise<AxiosLikeResponse<T>> {
     const fullUrl = `${apiBaseUrl}/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'DELETE',
     });
 
@@ -121,7 +122,7 @@ export const api = {
   async put<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
     const fullUrl = `${apiBaseUrl}/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -141,7 +142,7 @@ export const api = {
   async patch<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
     const fullUrl = `${apiBaseUrl}/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',

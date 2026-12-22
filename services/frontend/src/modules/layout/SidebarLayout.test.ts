@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_NAV_ITEMS } from './SidebarLayout';
+import { APP_CONFIG_ITEMS, APP_NAV_ITEMS } from './navigation';
 import { shouldRenderAssistantPanel } from './sidebarLayoutVisibility';
 
 describe('APP_NAV_ITEMS', () => {
@@ -22,20 +22,30 @@ describe('APP_NAV_ITEMS', () => {
     expect(APP_NAV_ITEMS.some((item) => item.id === 'code-review')).toBe(false);
   });
 
+  it('lights exactly one destination on every page', () => {
+    const lit = (pathname: string) =>
+      [...APP_NAV_ITEMS, ...APP_CONFIG_ITEMS].filter((item) => item.matcher(pathname)).map((item) => item.id);
+
+    expect(lit('/')).toEqual(['agent']);
+    expect(lit('/risks/advisory/1')).toEqual(['risks']);
+    expect(lit('/exposures/1')).toEqual(['risks']);
+    expect(lit('/runs/1/workbench')).toEqual(['runs']);
+    expect(lit('/scopes/1')).toEqual(['scopes']);
+    // The audit log is reached from Settings and goes back there.
+    expect(lit('/audit-logs')).toEqual(['settings']);
+    // A prefix is not a parent.
+    expect(lit('/runs-archive')).toEqual([]);
+  });
 });
 
 describe('shouldRenderAssistantPanel', () => {
   it('hides the assistant launcher on the Chat page', () => {
-    expect(shouldRenderAssistantPanel('/chat', true, false)).toBe(false);
-    expect(shouldRenderAssistantPanel('/chat?prompt=hello', true, false)).toBe(false);
+    expect(shouldRenderAssistantPanel('/chat')).toBe(false);
+    expect(shouldRenderAssistantPanel('/chat/123')).toBe(false);
   });
 
-  it('shows the assistant launcher on desktop app pages outside chat', () => {
-    expect(shouldRenderAssistantPanel('/dashboard', true, false)).toBe(true);
-  });
-
-  it('does not show the assistant launcher on lockout or mobile layouts', () => {
-    expect(shouldRenderAssistantPanel('/dashboard', false, false)).toBe(false);
-    expect(shouldRenderAssistantPanel('/dashboard', true, true)).toBe(false);
+  it('shows the assistant launcher on every other page', () => {
+    expect(shouldRenderAssistantPanel('/dashboard')).toBe(true);
+    expect(shouldRenderAssistantPanel('/')).toBe(true);
   });
 });
