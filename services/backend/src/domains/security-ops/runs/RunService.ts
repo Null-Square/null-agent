@@ -30,6 +30,7 @@ import {
 import type { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { FailedEventService } from '@/domains/security-ops/resilience/FailedEventService';
 import type { ScopeContext, ScopeService } from '@/domains/security-ops/scopes/ScopeService';
+import { AppError, ERROR_CODES } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
@@ -715,7 +716,7 @@ export class RunService {
       .limit(1);
 
     if (!rawRun) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     // GET is deliberately side-effect free. Reconciliation runs through the
@@ -744,7 +745,7 @@ export class RunService {
       .limit(1);
 
     if (!run) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     const updatedRun = await this.updateRunStatus(run, 'cancelled');
@@ -772,7 +773,7 @@ export class RunService {
       .limit(1);
 
     if (!run) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     return this.updateRunStatus(run, nextStatus);
