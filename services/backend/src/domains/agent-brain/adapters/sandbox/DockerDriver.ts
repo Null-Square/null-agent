@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'child_process';
+import { createHash } from 'crypto';
 import type { Readable, Writable } from 'stream';
 import { promisify } from 'util';
 import path from 'path';
@@ -16,17 +17,36 @@ const positiveInteger = (value: unknown): number | undefined => {
   return candidate === undefined ? undefined : Math.max(1, Math.floor(candidate));
 };
 
+/** On every volume that `createFolderVolumes` makes, so that the unused ones can be found. */
+const FOLDER_VOLUME_LABEL = 'nullai.sandbox=true';
+
+/** Docker reads the value of `--mount` as one line of CSV. */
+const mountValue = (fields: string[]): string =>
+  fields.map((field) => (/[",\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field)).join(',');
+
 const DOCKER_CONTROL_TIMEOUT_MS = 15_000;
 const DOCKER_STATS_TIMEOUT_MS = 5_000;
 const DOCKER_TRANSFER_TIMEOUT_MS = 60_000;
 const DOCKER_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+/** A folder of this computer that a container gets. */
+export type DockerMount = {
+  source: string;
+  target: string;
+  readOnly?: boolean;
+  /**
+   * Gives the container only this folder below `source`. Docker looks it up without leaving `source`, so a
+   * sandbox that can write there cannot swap it for a link to this computer's files.
+   */
+  folder?: string;
+};
 
 export type DockerCreateOptions = {
   image: string;
   name: string;
   network: NamespaceAttachment;
   readonlyRootfs: boolean;
-  mounts?: Array<{ source: string; target: string; readOnly?: boolean }>;
+  mounts?: DockerMount[];
   env?: Record<string, string>;
   labels?: Record<string, string>;
   user?: string;
@@ -54,7 +74,7 @@ export class DockerDriver {
   constructor(private readonly log: (message: string) => void) { }
 
   async create(options: DockerCreateOptions): Promise<string> {
-    const args = this.buildRunArgs(options);
+    const args = this.buildRunArgs(options, await this.createFolderVolumes(options));
     this.log(`docker ${args.join(' ')}`);
     const { stdout } = await this.runDocker(args, DOCKER_TRANSFER_TIMEOUT_MS);
     const containerId = stdout.trim();
@@ -347,13 +367,7 @@ export class DockerDriver {
     return spawn('docker', args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   }
 
-  async copyToContainer(containerId: string, options: DockerCopyOptions): Promise<void> {
-    const source = this.normalizeHostPath(options.hostPath);
-    const target = `${containerId}:${options.containerPath}`;
-    this.log(`docker cp ${source} ${target}`);
-    await this.runDocker(['cp', source, target], DOCKER_TRANSFER_TIMEOUT_MS);
-  }
-
+  /** Copies as `docker cp` does: a link in the container arrives as a link, whatever it points to. */
   async copyFromContainer(containerId: string, options: DockerCopyOptions): Promise<void> {
     const source = `${containerId}:${options.containerPath}`;
     const target = this.normalizeHostPath(options.hostPath);
@@ -392,7 +406,42 @@ export class DockerDriver {
     return null;
   }
 
-  private buildRunArgs(options: DockerCreateOptions): string[] {
+  /**
+   * Docker looks a folder up safely only inside a volume, so the folder above it becomes one: a second name
+   * for the same files, by which the container's `--mount` finds it. Returns the volumes by their source.
+   */
+  private async createFolderVolumes(options: DockerCreateOptions): Promise<Map<string, string>> {
+    const volumes = new Map<string, string>();
+    for (const { source, folder } of options.mounts ?? []) {
+      if (folder === undefined || volumes.has(source)) continue;
+      const name = `${options.name}-${createHash('sha256').update(source).digest('hex').slice(0, 12)}`;
+      await this.runDocker([
+        'volume', 'create', '--driver', 'local',
+        '--opt', 'type=none', '--opt', 'o=bind', '--opt', `device=${this.normalizeVolumePath(source)}`,
+        '--label', FOLDER_VOLUME_LABEL,
+        name,
+      ]);
+      volumes.set(source, name);
+    }
+    return volumes;
+  }
+
+  /** Removes volumes whose container is gone. They are names only: the files in the folders stay. */
+  async removeUnusedFolderVolumes(olderThanMs: number): Promise<number> {
+    const listed = await this.runDocker([
+      'volume', 'ls', '--quiet', '--filter', 'dangling=true', '--filter', `label=${FOLDER_VOLUME_LABEL}`,
+    ]);
+    const names = listed.stdout.split('\n').map((name) => name.trim()).filter(Boolean);
+    if (names.length === 0) return 0;
+    const { stdout } = await this.runDocker(['volume', 'inspect', ...names]);
+    const unused = (JSON.parse(stdout) as Array<{ Name: string; CreatedAt?: string }>)
+      .filter(({ CreatedAt }) => Date.now() - Date.parse(CreatedAt ?? '') > olderThanMs)
+      .map(({ Name }) => Name);
+    if (unused.length > 0) await this.runDocker(['volume', 'rm', ...unused]);
+    return unused.length;
+  }
+
+  private buildRunArgs(options: DockerCreateOptions, folderVolumes: Map<string, string>): string[] {
     const args: string[] = ['run', '-d', '--rm', '--name', options.name];
 
     if (typeof options.network === 'string') {
@@ -463,6 +512,17 @@ export class DockerDriver {
 
     if (options.mounts) {
       for (const mount of options.mounts) {
+        if (mount.folder !== undefined) {
+          args.push('--mount', mountValue([
+            'type=volume',
+            `src=${folderVolumes.get(mount.source)}`,
+            `volume-subpath=${mount.folder}`,
+            `dst=${mount.target}`,
+            'volume-nocopy',
+            ...(mount.readOnly ? ['readonly'] : []),
+          ]));
+          continue;
+        }
         const suffix = mount.readOnly ? ':ro' : '';
         args.push('-v', `${this.normalizeVolumePath(mount.source)}:${mount.target}${suffix}`);
       }

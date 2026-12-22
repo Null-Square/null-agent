@@ -1,137 +1,87 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import path from 'path';
+import * as fsp from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const fsMocks = vi.hoisted(() => ({
-  mkdir: vi.fn(),
-  writeFile: vi.fn(),
-  readFile: vi.fn(),
-  open: vi.fn(),
-  stat: vi.fn(),
-  copyFile: vi.fn(),
-}));
+import { FSService } from '@/domains/agent-brain/adapters/sandbox/FSService';
+import type { SessionState } from '@/domains/agent-brain/domain/types';
 
-vi.mock('fs', () => ({
-  promises: {
-    mkdir: (...args: any[]) => fsMocks.mkdir(...args),
-    writeFile: (...args: any[]) => fsMocks.writeFile(...args),
-    readFile: (...args: any[]) => fsMocks.readFile(...args),
-    open: (...args: any[]) => fsMocks.open(...args),
-    stat: (...args: any[]) => fsMocks.stat(...args),
-    copyFile: (...args: any[]) => fsMocks.copyFile(...args),
-  },
-}));
+const session = { id: 's1' } as SessionState;
+const ESCAPE = 'policy.path_outside_workspace';
 
-const cryptoMocks = vi.hoisted(() => ({
-  randomUUID: vi.fn(),
-}));
+let root: string;
+let workspaceDir: string;
+let service: FSService;
 
-vi.mock('crypto', () => ({
-  randomUUID: cryptoMocks.randomUUID,
-}));
+beforeEach(async () => {
+  root = await fsp.mkdtemp(path.join(os.tmpdir(), 'fs-service-'));
+  workspaceDir = path.join(root, 'ns-run-1');
+  await fsp.mkdir(workspaceDir);
+  await fsp.writeFile(path.join(root, 'host-secret'), 'not for the sandbox');
+  service = new FSService({
+    resolveRoots: () => ({ workspaceDir, artifactsDir: path.join(workspaceDir, 'artifacts') }),
+  });
+});
+
+afterEach(() => fsp.rm(root, { recursive: true, force: true }));
 
 describe('FSService', () => {
-  let FSService: typeof import('@/domains/agent-brain/adapters/sandbox').FSService;
-
-  beforeEach(async () => {
-    vi.resetModules();
-    fsMocks.mkdir.mockReset();
-    fsMocks.writeFile.mockReset();
-    fsMocks.readFile.mockReset();
-    fsMocks.open.mockReset();
-    fsMocks.stat.mockReset();
-    fsMocks.copyFile.mockReset();
-    cryptoMocks.randomUUID.mockReturnValue('uuid-1');
-    ({ FSService } = await import('@/domains/agent-brain/adapters/sandbox'));
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('throws when workspace directory is missing', async () => {
-    const service = new FSService({
-      resolveRoots: () => ({ workspaceDir: '' as any, artifactsDir: '' as any }),
-    });
-
-    await expect(service.writeFile({} as any, 'note.txt', 'data')).rejects.toThrow(
+  it('needs a workspace', async () => {
+    const homeless = new FSService({ resolveRoots: () => ({ workspaceDir: '', artifactsDir: '' }) });
+    await expect(homeless.writeFile(session, 'note.txt', 'data')).rejects.toThrow(
       'Session workspace directory is not configured.',
     );
   });
 
-  it('writes files inside the workspace directory', async () => {
-    const workspaceDir = path.join(process.cwd(), 'workspace');
-    const artifactsDir = path.join(workspaceDir, 'artifacts');
-    const service = new FSService({
-      resolveRoots: () => ({ workspaceDir, artifactsDir }),
+  it('writes, reads and describes files in the workspace', async () => {
+    await service.writeFile(session, 'notes/report.txt', 'hello');
+    expect(await fsp.readFile(path.join(workspaceDir, 'notes', 'report.txt'), 'utf8')).toBe('hello');
+    expect(String(await service.readFile(session, 'notes/report.txt'))).toBe('hello');
+    expect(await service.stat(session, 'notes/report.txt')).toMatchObject({
+      size: 5,
+      isDirectory: false,
+      isSymbolicLink: false,
     });
-
-    await service.writeFile({} as any, 'notes/report.txt', 'hello');
-
-    const expectedPath = path.resolve(workspaceDir, 'notes/report.txt');
-    expect(fsMocks.mkdir).toHaveBeenCalledWith(path.dirname(expectedPath), { recursive: true });
-    expect(fsMocks.writeFile).toHaveBeenCalledWith(expectedPath, expect.any(Buffer));
-    const written = fsMocks.writeFile.mock.calls[0][1] as Buffer;
-    expect(written.toString('utf8')).toBe('hello');
   });
 
-  it('rejects paths outside the workspace', async () => {
-    const workspaceDir = path.join(process.cwd(), 'workspace');
-    const artifactsDir = path.join(workspaceDir, 'artifacts');
-    const service = new FSService({
-      resolveRoots: () => ({ workspaceDir, artifactsDir }),
-    });
-
-    await expect(service.readFile({} as any, '../secret.txt')).rejects.toThrow(
-      'policy.path_outside_workspace',
-    );
-    expect(fsMocks.readFile).not.toHaveBeenCalled();
+  it('reads only as much of a file as asked for, from either end', async () => {
+    await service.writeFile(session, 'large.jsonl', 'abcdef');
+    expect(String(await service.readFile(session, 'large.jsonl', 4))).toBe('abcd');
+    expect(String(await service.readFile(session, 'large.jsonl', 0))).toBe('');
+    expect(String(await service.readFile(session, 'large.jsonl', 100))).toBe('abcdef');
+    expect(String(await service.readFileTail(session, 'large.jsonl', 2))).toBe('ef');
+    expect(String(await service.readFileTail(session, 'large.jsonl', 0))).toBe('');
   });
 
-  it('uses a bounded prefix read when maxBytes is provided', async () => {
-    const workspaceDir = path.join(process.cwd(), 'workspace');
-    const artifactsDir = path.join(workspaceDir, 'artifacts');
-    const close = vi.fn();
-    const read = vi.fn(async (buffer: Buffer, offset: number, length: number) => {
-      Buffer.from('abcdef').copy(buffer, offset, 0, length);
-      return { bytesRead: length, buffer };
-    });
-    fsMocks.open.mockResolvedValue({
-      stat: vi.fn(async () => ({ size: 100 })),
-      read,
-      close,
-    });
-    const service = new FSService({
-      resolveRoots: () => ({ workspaceDir, artifactsDir }),
-    });
-
-    const result = await service.readFile({} as any, 'large.jsonl', 4);
-
-    expect(fsMocks.readFile).not.toHaveBeenCalled();
-    expect(fsMocks.open).toHaveBeenCalledWith(path.resolve(workspaceDir, 'large.jsonl'), 'r');
-    expect(read).toHaveBeenCalledWith(expect.any(Buffer), 0, 4, 0);
-    expect(close).toHaveBeenCalled();
-    expect(result.toString('utf8')).toBe('abcd');
-  });
-
-  it('writes artifacts with sanitized names', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(123456);
-    const workspaceDir = path.join(process.cwd(), 'workspace');
-    const artifactsDir = path.join(workspaceDir, 'artifacts');
-    const service = new FSService({
-      resolveRoots: () => ({ workspaceDir, artifactsDir }),
-    });
-
-    const result = await service.writeArtifact({} as any, {
+  it('writes artifacts under names of its own', async () => {
+    const written = await service.writeArtifact(session, {
       prefix: 'my report!',
       extension: '.txt',
       content: 'data',
     });
+    expect(written.relativePath).toMatch(/^artifacts\/my-report--\d+-[0-9a-f-]{36}\.txt$/);
+    expect(await fsp.readFile(written.absolutePath, 'utf8')).toBe('data');
+  });
 
-    expect(result.absolutePath.startsWith(artifactsDir)).toBe(true);
-    expect(result.relativePath.startsWith('artifacts')).toBe(true);
-    const writtenPath = fsMocks.writeFile.mock.calls[0][0] as string;
-    const basename = path.basename(writtenPath);
-    expect(basename.startsWith('my-report-')).toBe(true);
-    expect(basename.endsWith('.txt')).toBe(true);
+  it('refuses names that lead out of the workspace, also into one with a longer name', async () => {
+    await fsp.mkdir(path.join(root, 'ns-run-10'));
+    await fsp.writeFile(path.join(root, 'ns-run-10', 'other.txt'), 'of another run');
+    for (const name of ['../host-secret', '../ns-run-10/other.txt', path.join(root, 'host-secret')]) {
+      await expect(service.readFile(session, name)).rejects.toThrow(ESCAPE);
+      await expect(service.writeFile(session, name, 'x')).rejects.toThrow(ESCAPE);
+    }
+    expect(await fsp.readFile(path.join(root, 'host-secret'), 'utf8')).toBe('not for the sandbox');
+  });
+
+  it('refuses links that lead out of the workspace', async () => {
+    await fsp.symlink(path.join(root, 'host-secret'), path.join(workspaceDir, 'innocent.txt'));
+    await fsp.symlink(root, path.join(workspaceDir, 'artifacts'));
+    await expect(service.readFile(session, 'innocent.txt')).rejects.toThrow(ESCAPE);
+    await expect(service.readFile(session, 'innocent.txt', 4)).rejects.toThrow(ESCAPE);
+    await expect(service.readFileTail(session, 'innocent.txt', 4)).rejects.toThrow(ESCAPE);
+    await expect(service.writeFile(session, 'innocent.txt', 'x')).rejects.toThrow(ESCAPE);
+    await expect(service.writeArtifact(session, { prefix: 'a', content: 'x' })).rejects.toThrow(ESCAPE);
+    expect(await service.stat(session, 'innocent.txt')).toMatchObject({ isSymbolicLink: true });
+    expect((await fsp.readdir(root)).sort()).toEqual(['host-secret', 'ns-run-1']);
   });
 });

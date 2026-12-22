@@ -45,6 +45,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Removed
 - `POST /api/app/scopes/{id}/verify-auto`, a developer shortcut that verified a target without any proof.
 
+### Security
+- **A program in the sandbox could read and change files of your computer.** It shares its working folder with the app. When it left a link there (`report.md` pointing to a private key, for example), the app followed that link: it handed the file to the agent, published it with the report, or wrote to it. The list of files to publish could name files outside the folder too, and sub-agents, saved browser sessions, checkpoints and downloads had the same hole. The app no longer follows a link out of a working folder, and the folders of sub-agents are mounted in a way that Docker itself keeps inside.
+
 ## [3.2.2] - 2026-12-02
 
 ### Added

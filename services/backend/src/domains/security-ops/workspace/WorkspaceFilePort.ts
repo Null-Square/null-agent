@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 
 import type { SessionState } from '@/domains/agent-brain/domain/types';
@@ -49,15 +49,8 @@ export const normalizeWorkspaceRelativePath = (value: string): string => {
   return normalized;
 };
 
-const resolveWithinRoot = (workspacePath: string, relativePath: string): string => {
-  const normalized = normalizeWorkspaceRelativePath(relativePath);
-  const root = path.resolve(workspacePath);
-  const absolute = path.resolve(root, normalized);
-  if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) {
-    throw new Error(`workspace_path_outside_root:${relativePath}`);
-  }
-  return absolute;
-};
+const resolveWithinRoot = (workspacePath: string, relativePath: string): string =>
+  fs.pathInside(workspacePath, normalizeWorkspaceRelativePath(relativePath));
 
 const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 

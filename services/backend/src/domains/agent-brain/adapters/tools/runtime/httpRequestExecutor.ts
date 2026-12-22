@@ -8,7 +8,7 @@ import type { ToolContext } from '@/domains/agent-brain/application/tools/runtim
 import type { ToolResult } from '@/domains/agent-brain/application/tools/runtime/Tool';
 import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
 import { findCloudBlockedNetworkTargetInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';

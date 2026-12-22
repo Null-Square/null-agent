@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import {
     type AgentCheckpointRow,
     type AgentSessionRow,
@@ -150,10 +150,7 @@ export class SessionPersistenceService {
                     this.limitByCount(checkpointRows, options.maxCheckpoints),
                 );
 
-                // Ensure workspace exists
-                if (!fs.existsSync(session.workspaceDir)) {
-                    fs.mkdirSync(session.workspaceDir, { recursive: true });
-                }
+                await fs.mkdir(session.workspaceDir, { recursive: true });
 
                 sessions.push(session);
             }
@@ -189,9 +186,7 @@ export class SessionPersistenceService {
                 this.limitByCount(artifactRows, options.maxArtifacts),
                 this.limitByCount(checkpointRows, options.maxCheckpoints),
             );
-            if (!fs.existsSync(session.workspaceDir)) {
-                fs.mkdirSync(session.workspaceDir, { recursive: true });
-            }
+            await fs.mkdir(session.workspaceDir, { recursive: true });
             return session;
         } catch (error) {
             this.log.error({ err: error, sessionId }, '[SessionPersistence] Unable to hydrate session');

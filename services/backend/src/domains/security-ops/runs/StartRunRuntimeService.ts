@@ -6,7 +6,7 @@ import { createTimelineEntry } from '@/domains/agent-brain/application/orchestra
 import type { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { logger } from '@/shared/logger';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import { resolvePolicyForRunnerType, type RunService } from './RunService';
@@ -415,7 +415,7 @@ export class StartRunRuntimeService {
     }
 
     try {
-      const raw = await fs.readFile(path.resolve(workspaceDir, normalizedRef), 'utf8');
+      const raw = await fs.readFile(fs.pathInside(path.resolve(workspaceDir, expectedRoot), path.resolve(workspaceDir, normalizedRef)), 'utf8');
       const parsed = JSON.parse(raw) as unknown;
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
         ? parsed as T

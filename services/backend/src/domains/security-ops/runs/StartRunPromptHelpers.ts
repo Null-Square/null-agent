@@ -1,7 +1,7 @@
 ﻿import type { PlanItem, ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
 import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
 import type { PhaseDiscoveryReplanSignals, ValidationLeadSummary } from './RunContextService';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 import { parseApprovedPlanItems } from '@/domains/agent-brain/domain/workers/planTaskSelection';
 import {

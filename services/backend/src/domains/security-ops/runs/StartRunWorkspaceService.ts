@@ -14,7 +14,7 @@ import type {
 import { isTransientArtifactSubtreePath } from '@/shared/utils/artifact-path-filters';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import type { RunService } from './RunService';
@@ -477,10 +477,9 @@ export class StartRunWorkspaceService {
     }
 
     const normalizedPath = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-    const absolutePath = path.resolve(workspaceDir, normalizedPath);
     let content: Buffer;
     try {
-      content = await fs.readFile(absolutePath);
+      content = await fs.readFile(fs.pathInside(workspaceDir, normalizedPath));
     } catch {
       return;
     }
@@ -498,35 +497,18 @@ export class StartRunWorkspaceService {
       return;
     }
 
-    const normalizedRoot = relativeRoot.replace(/\\/g, '/').replace(/^\/+/, '');
-    const absoluteRoot = path.resolve(workspaceDir, normalizedRoot);
-    const stat = await fs.stat(absoluteRoot).catch(() => null);
+    const root = fs.pathInside(workspaceDir, relativeRoot.replace(/\\/g, '/').replace(/^\/+/, ''));
+    const stat = await fs.stat(root).catch(() => null);
     if (!stat?.isDirectory()) {
       return;
     }
 
-    const walk = async (currentDir: string): Promise<void> => {
-      const entries = await fs.readdir(currentDir, { withFileTypes: true });
-      for (const entry of entries) {
-        const absoluteEntry = path.join(currentDir, entry.name);
-        const relativePath = path.relative(workspaceDir, absoluteEntry).replace(/\\/g, '/');
-        if (isTransientArtifactSubtreePath(relativePath)) {
-          continue;
-        }
-
-        if (entry.isDirectory()) {
-          await walk(absoluteEntry);
-          continue;
-        }
-        if (!entry.isFile()) {
-          continue;
-        }
-
-        const content = await fs.readFile(absoluteEntry);
-        await this.deps.agentServices.sandbox.writeFile(session, relativePath, content);
-      }
-    };
-
-    await walk(absoluteRoot);
+    const inWorkspace = (name: string): string =>
+      path.relative(path.resolve(workspaceDir), path.join(root, name)).replace(/\\/g, '/');
+    const files = await fs.listFiles(root, { skip: (name) => isTransientArtifactSubtreePath(inWorkspace(name)) });
+    for (const file of files) {
+      const content = await fs.readFile(file.absolutePath);
+      await this.deps.agentServices.sandbox.writeFile(session, inWorkspace(file.relativePath), content);
+    }
   }
 }

@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import os from 'os';
 import { createHash, randomUUID } from 'crypto';
@@ -102,8 +102,7 @@ export class S3WorkspaceManager implements WorkspaceManager {
      * The path is deterministic based on the selected owner ID.
      */
     allocateWorkspace(ownerId: string, options: WorkspaceAllocationOptions = {}): string {
-        const prefix = options.kind === 'run' ? 'ns-run' : 'ns-agent';
-        return path.join(this.localRoot, `${prefix}-${ownerId}`);
+        return path.join(this.localRoot, fs.workspaceFolderName(options.kind === 'run' ? 'run' : 'agent', ownerId));
     }
 
     /**
@@ -192,7 +191,7 @@ export class S3WorkspaceManager implements WorkspaceManager {
         if (!stats.isDirectory()) throw new Error(`workspace.snapshot_not_directory:${workspaceDir}`);
 
         const snapshotId = `${Date.now()}-${randomUUID()}`;
-        const files = await this.walkDirectory(workspaceDir);
+        const files = await fs.listFiles(workspaceDir);
         files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
         const manifestFiles: WorkspaceSnapshotManifest['files'] = [];
         const directoryHash = createHash('sha256');
@@ -391,7 +390,7 @@ export class S3WorkspaceManager implements WorkspaceManager {
             const entries = await fs.readdir(this.localRoot, { withFileTypes: true });
             for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
-                if (!entry.name.startsWith('ns-agent-') && !entry.name.startsWith('ns-run-')) continue;
+                if (!fs.workspaceFolderOwner(entry.name)) continue;
 
                 const fullPath = path.join(this.localRoot, entry.name);
                 const stats = await fs.stat(fullPath);
@@ -435,7 +434,7 @@ export class S3WorkspaceManager implements WorkspaceManager {
             return true;
         }
 
-        const size = await this.getDirectorySize(workspaceDir);
+        const size = await fs.folderSize(workspaceDir);
         if (size > this.maxBytesPerWorkspace) {
             this.blocked++;
             this.lastBlockedAt = Date.now();
@@ -490,54 +489,10 @@ export class S3WorkspaceManager implements WorkspaceManager {
         return this.s3.makeKey(this.snapshotRootKey(ownerId), snapshotId, 'files', relativePath);
     }
 
-    // Helper: Walk directory recursively and return all files
-    private async walkDirectory(dir: string): Promise<{ absolutePath: string; relativePath: string }[]> {
-        const results: { absolutePath: string; relativePath: string }[] = [];
-        await this.walkDirectoryRecursive(dir, dir, results);
-        return results;
-    }
-
-    private async walkDirectoryRecursive(
-        baseDir: string,
-        currentDir: string,
-        results: { absolutePath: string; relativePath: string }[],
-    ): Promise<void> {
-        const entries = await fs.readdir(currentDir, { withFileTypes: true });
-        for (const entry of entries) {
-            const absolutePath = path.join(currentDir, entry.name);
-            if (entry.isDirectory()) {
-                await this.walkDirectoryRecursive(baseDir, absolutePath, results);
-            } else if (entry.isFile()) {
-                const relativePath = path.relative(baseDir, absolutePath).replace(/\\/g, '/');
-                results.push({ absolutePath, relativePath });
-            }
-        }
-    }
-
-    // Helper: Get directory size recursively
-    private async getDirectorySize(dir: string): Promise<number> {
-        let total = 0;
-        try {
-            const entries = await fs.readdir(dir, { withFileTypes: true });
-            for (const entry of entries) {
-                const fullPath = path.join(dir, entry.name);
-                const stats = await fs.stat(fullPath);
-                if (stats.isDirectory()) {
-                    total += await this.getDirectorySize(fullPath);
-                } else {
-                    total += stats.size;
-                }
-            }
-        } catch {
-            // Directory doesn't exist or can't be read
-        }
-        return total;
-    }
-
     // Helper: Get hash of directory contents for integrity check
     private async getDirectoryHash(dir: string): Promise<string> {
         const hash = createHash('sha256');
-        const files = await this.walkDirectory(dir);
+        const files = await fs.listFiles(dir);
 
         // Sort for deterministic hash
         files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));

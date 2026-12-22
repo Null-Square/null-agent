@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import type { DatabaseClient } from '@/db/client';

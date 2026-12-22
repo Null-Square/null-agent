@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { ensureSandboxWritableDirectory } from './workspacePermissions';
 
@@ -38,7 +38,7 @@ export const copyPathIfPresent = async (sourcePath: string, targetPath: string):
   }
 
   await ensureDirectory(dirnameFsPath(targetPath));
-  await fs.cp(sourcePath, targetPath, { recursive: true });
+  await fs.cp(sourcePath, targetPath);
   return true;
 };
 

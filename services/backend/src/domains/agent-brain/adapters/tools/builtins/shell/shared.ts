@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 
 import type { ManagedShellJobResult } from '@/domains/agent-brain/adapters/sandbox';
@@ -660,8 +660,7 @@ export const statWorkspaceArtifact = async (
       ? session.workspaceDir
       : ctx.workspaceDir;
   if (workspaceDir) {
-    const localPath = path.resolve(workspaceDir, relativePath);
-    const stat = await fs.stat(localPath).catch(() => null);
+    const stat = await fs.stat(fs.pathInside(workspaceDir, relativePath)).catch(() => null);
     if (stat) {
       return {
         exists: true,
@@ -827,29 +826,17 @@ export const syncWorkspaceEntryToSandbox = async (
   workspaceDir: string,
   relativePath: string,
 ): Promise<void> => {
-  const absolutePath = path.resolve(workspaceDir, relativePath);
+  const absolutePath = fs.pathInside(workspaceDir, relativePath);
   const stat = await fs.stat(absolutePath).catch(() => null);
-  if (!stat) {
-    return;
-  }
-  if (stat.isDirectory()) {
-    const entries = await fs.readdir(absolutePath, { withFileTypes: true });
-    for (const entry of entries) {
-      const childRelativePath = path.posix.join(relativePath.replace(/\\/g, '/'), entry.name);
-      if (entry.isDirectory()) {
-        await syncWorkspaceEntryToSandbox(ctx, session, workspaceDir, childRelativePath);
-        continue;
-      }
-      if (!entry.isFile()) {
-        continue;
-      }
-      const content = await fs.readFile(path.resolve(workspaceDir, childRelativePath));
-      await ctx.sandbox.writeFile(session, childRelativePath, content);
+  if (stat?.isDirectory()) {
+    for (const file of await fs.listFiles(absolutePath)) {
+      const name = path.posix.join(relativePath.replace(/\\/g, '/'), file.relativePath);
+      await ctx.sandbox.writeFile(session, name, await fs.readFile(file.absolutePath));
     }
     return;
   }
 
-  if (!stat.isFile()) {
+  if (!stat?.isFile()) {
     return;
   }
   const content = await fs.readFile(absolutePath);

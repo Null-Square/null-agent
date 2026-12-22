@@ -421,10 +421,10 @@ describe('BrowserAction', () => {
     const result = await BrowserAction.run({ action: 'screenshot', label: 'login page', fullPage: true }, ctx);
 
     expect(result.ok).toBe(true);
-    expect(page.screenshot).toHaveBeenCalledWith(expect.objectContaining({
-      path: expect.stringContaining(path.join('.artifacts', 'browser', 'screenshots')),
-      fullPage: true,
-    }));
+    // Playwright gets no path: it would write through any link the sandbox left there.
+    expect(page.screenshot).toHaveBeenCalledWith({ fullPage: true, mask: expect.any(Array) });
+    const [shot] = await fs.readdir(path.join(workspaceDir, '.artifacts', 'browser', 'screenshots'));
+    expect(shot).toMatch(/login-page\.png$/);
     expect(result.data).toEqual(expect.objectContaining({
       success: true,
       action: 'screenshot',
@@ -482,15 +482,10 @@ describe('BrowserAction', () => {
     ctx.workspaceDir = workspaceDir;
     const page = makePage();
     const context = {
-      storageState: vi.fn(async ({ path: outputPath }: { path: string }) => {
-        await fs.mkdir(path.dirname(outputPath), { recursive: true });
-        await fs.writeFile(
-          outputPath,
-          JSON.stringify({ cookies: [{ domain: 'example.com', name: 'sid', value: 'secret' }], origins: [] }),
-          'utf8',
-        );
-        return { cookies: [{ domain: 'example.com', name: 'sid', value: 'secret' }], origins: [] };
-      }),
+      storageState: vi.fn(async () => ({
+        cookies: [{ domain: 'example.com', name: 'sid', value: 'secret' }],
+        origins: [],
+      })),
     };
     browserSessionManagerMocks.requireLiveSession.mockResolvedValue({
       page,
@@ -511,6 +506,10 @@ describe('BrowserAction', () => {
       cookie_count: 1,
       origin_count: 0,
     }));
+    expect(context.storageState).toHaveBeenCalledWith();
+    const folder = path.join(workspaceDir, '.artifacts', 'browser', 'state');
+    const [saved] = await fs.readdir(folder);
+    expect(JSON.parse(await fs.readFile(path.join(folder, saved), 'utf8')).cookies).toHaveLength(1);
 
     await fs.rm(workspaceDir, { recursive: true, force: true });
   });
@@ -524,7 +523,7 @@ describe('BrowserAction', () => {
       tracing: {
         start: vi.fn().mockResolvedValue(undefined),
         stop: vi.fn(async ({ path: outputPath }: { path: string }) => {
-          await fs.mkdir(path.dirname(outputPath), { recursive: true });
+          expect(outputPath.startsWith(workspaceDir)).toBe(false);
           await fs.writeFile(outputPath, 'trace-zip');
         }),
       },

@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import path from 'path';
 import { promisify } from 'util';
+import * as fs from '@/shared/fs/workspaceFs';
 import type { SessionState, SandboxPolicySummary } from '../../domain/types';
 import type { SessionStore } from '../../application/core/SessionStore';
 import type {
@@ -486,14 +487,6 @@ export class SandboxManager {
     }
   }
 
-  async cpIn(session: SessionState, srcHostPath: string, destPath: string): Promise<void> {
-    await this.fsService.copyIn(session, srcHostPath, destPath);
-  }
-
-  async cpOut(session: SessionState, srcPath: string, destHostPath: string): Promise<void> {
-    await this.fsService.copyOut(session, srcPath, destHostPath);
-  }
-
   async runSidecar(
     options: Partial<SidecarOptions> & {
       session?: SessionState;
@@ -579,6 +572,7 @@ export class SandboxManager {
     return normalized;
   }
 
+  /** A file that only the container has, brought into the workspace. Null when there is none to bring. */
   private async tryMirrorWorkspaceFileFromContainer(
     session: SessionState,
     targetPath: string,
@@ -592,21 +586,25 @@ export class SandboxManager {
       return null;
     }
 
-    const containerPath = path.posix.join('/workspace', relativePath);
-    const fs = await import('fs/promises');
-    const os = await import('os');
-    const tempFilePath = path.join(os.tmpdir(), `download-${session.id}-${Date.now()}-${path.basename(relativePath)}`);
-
+    const folder = await fs.privateFolder('null-ai-copy');
     try {
+      const copy = path.join(folder, 'file');
       await this.docker.copyFromContainer(session.containerId, {
-        hostPath: tempFilePath,
-        containerPath,
+        hostPath: copy,
+        containerPath: path.posix.join('/workspace', relativePath),
       });
-      const content = await fs.readFile(tempFilePath);
+      // A link arrives as a link. Reading it here would read a file of this computer.
+      if (!(await fs.lstat(copy)).isFile()) {
+        return null;
+      }
+      const content = await fs.readFile(copy);
       await this.fsService.writeFile(session, relativePath, content);
       return { relativePath, content };
+    } catch (error) {
+      this.log.debug({ err: error, sessionId: session.id, relativePath }, 'No file to bring from the container');
+      return null;
     } finally {
-      await fs.unlink(tempFilePath).catch(() => undefined);
+      await fs.rm(folder, { recursive: true, force: true });
     }
   }
 

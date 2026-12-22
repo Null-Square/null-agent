@@ -504,7 +504,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
         }
 
         try {
-          const buffer = await artifactController.readArtifactBuffer(artifact, session);
+          const buffer = await responseBuilder.readArtifact(sessionId, artifact, session?.workspaceDir);
           if (buffer.length > PDF_REPORT_IMAGE_MAX_BYTES) {
             log.warn(
               { sessionId, artifactId: artifact.id, sizeBytes: buffer.length },

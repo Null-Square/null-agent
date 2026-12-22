@@ -472,26 +472,10 @@ describe('ContainerLifecycleManager', () => {
           }),
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'scans', 'task-1'),
-              target: '/workspace/.artifacts/scans/task-1',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.artifacts/scans/task-1', target: '/workspace/.artifacts/scans/task-1' },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -544,21 +528,9 @@ describe('ContainerLifecycleManager', () => {
           }),
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -695,26 +667,10 @@ describe('ContainerLifecycleManager', () => {
         expect.objectContaining({
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'scans', 'task-1'),
-              target: '/workspace/.artifacts/scans/task-1',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.artifacts/scans/task-1', target: '/workspace/.artifacts/scans/task-1' },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -725,6 +681,60 @@ describe('ContainerLifecycleManager', () => {
     } finally {
       await fs.rm(workspaceDir, { recursive: true, force: true });
     }
+  });
+
+  describe('the folders of a worker in a workspace that its lead can change', () => {
+    let root: string;
+    let session: SessionState;
+    let deps: ReturnType<typeof buildDeps>;
+    let manager: ContainerLifecycleManager;
+
+    beforeEach(async () => {
+      root = await fs.mkdtemp(path.join(os.tmpdir(), 'nullai-worker-link-'));
+      await fs.mkdir(path.join(root, 'host-folder'));
+      await fs.mkdir(path.join(root, 'ns-run-1'));
+      session = makeSession({
+        id: 'worker-1',
+        workspaceDir: path.join(root, 'ns-run-1'),
+        sandboxImage: 'img',
+        coordination: { role: 'worker', writeScope: ['/workspace/evidence'] } as any,
+      });
+      deps = buildDeps();
+      deps.sessionStore.get.mockReturnValue(session);
+      manager = new ContainerLifecycleManager(
+        deps.docker as any,
+        deps.policy as any,
+        deps.imageResolver as any,
+        60_000,
+        deps.sessionStore as any,
+        deps.traceRecorder as any,
+        { sandbox: { user: 'agent' } } as any,
+        undefined,
+        undefined,
+        deps.policyFacade as any,
+      );
+    });
+
+    afterEach(() => fs.rm(root, { recursive: true, force: true }));
+
+    it('are refused when one is a link to a folder of this computer', async () => {
+      await fs.symlink(path.join(root, 'host-folder'), path.join(session.workspaceDir, 'evidence'));
+
+      await expect(manager.createContainer(session)).rejects.toThrow('policy.path_outside_workspace');
+      expect(deps.docker.create).not.toHaveBeenCalled();
+    });
+
+    it('are replaced by the whole workspace, never by a path, when Docker cannot mount them safely', async () => {
+      deps.docker.create.mockRejectedValueOnce(new Error('failed to mount local volume'));
+
+      await expect(manager.createContainer(session)).resolves.toBe('cid-1');
+      expect(deps.docker.destroy).toHaveBeenLastCalledWith('ns-agent-worker-1');
+      expect(deps.docker.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mounts: [{ source: session.workspaceDir, target: '/workspace', readOnly: false }],
+        }),
+      );
+    });
   });
 
   it('rejects worker writeScope that grants the entire workspace', async () => {

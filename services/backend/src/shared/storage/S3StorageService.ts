@@ -313,10 +313,13 @@ export class S3StorageService {
   }
 
   makeKey(...parts: string[]): string {
-    return parts
+    const key = parts
       .map((p) => p.replace(/^\/+/, '').replace(/\/+$/, ''))
       .filter(Boolean)
       .join('/');
+    // The last parts are file names from a workspace, the first ones keep the owners apart.
+    if (key.split('/').includes('..')) throw new Error(`storage.key_outside_prefix:${key}`);
+    return key;
   }
 
   resolveLocalKey(root: string, absolutePath: string): string {

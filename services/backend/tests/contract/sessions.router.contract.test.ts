@@ -35,10 +35,8 @@ const mockStateMachine = (processing: boolean) => {
 
 
 const fsMocks = vi.hoisted(() => ({
-  existsSync: vi.fn(() => true),
-  promises: {
-    readFile: vi.fn(),
-  },
+  stat: vi.fn(),
+  readFile: vi.fn(),
 }));
 
 const sessionServiceMocks = vi.hoisted(() => ({
@@ -71,11 +69,10 @@ const persistenceMocks = vi.hoisted(() => ({
   clearBlockedReason: vi.fn(),
 }));
 
-vi.mock('fs', () => ({
-  existsSync: fsMocks.existsSync,
-  promises: {
-    readFile: fsMocks.promises.readFile,
-  },
+vi.mock('@/shared/fs/workspaceFs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/fs/workspaceFs')>()),
+  stat: fsMocks.stat,
+  readFile: fsMocks.readFile,
 }));
 
 vi.mock('@/config/bootstrapConfig', () => ({
@@ -286,12 +283,11 @@ describe('sessions.router contract', () => {
       warning: false,
     });
     pdfMocks.generateReport.mockResolvedValue(Buffer.from('pdf'));
-    fsMocks.existsSync.mockReturnValue(true);
-    fsMocks.promises.readFile.mockImplementation(async (filePath: any) => {
-      const value = String(filePath);
-      if (value.includes('summary.md')) return 'summary content';
-      if (value.includes('report.md')) return 'report content';
-      return 'artifact content';
+    fsMocks.stat.mockResolvedValue({ isFile: () => true });
+    fsMocks.readFile.mockImplementation(async (filePath: string) => {
+      if (filePath.includes('summary.md')) return Buffer.from('summary content');
+      if (filePath.includes('report.md')) return Buffer.from('report content');
+      return Buffer.from('artifact content');
     });
   });
 
@@ -701,7 +697,7 @@ describe('sessions.router contract', () => {
     expect(second.status).toBe(200);
     expect(first.body.session.report).toBe('report content');
     expect(second.body.session.report).toBe('report content');
-    expect(fsMocks.promises.readFile).toHaveBeenCalledTimes(1);
+    expect(fsMocks.readFile).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to database session when live session is missing', async () => {
@@ -1408,7 +1404,6 @@ describe('sessions.router contract', () => {
       flags: {},
       artifacts,
     };
-    fsMocks.promises.readFile.mockResolvedValueOnce('artifact data');
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1493,7 +1488,6 @@ describe('sessions.router contract', () => {
         },
       ],
     };
-    fsMocks.existsSync.mockReturnValueOnce(false);
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1620,7 +1614,7 @@ describe('sessions.router contract', () => {
         },
       ],
     };
-    fsMocks.existsSync.mockReturnValueOnce(false);
+    fsMocks.stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1720,7 +1714,7 @@ describe('sessions.router contract', () => {
       title: 'My Report',
       artifacts,
     };
-    fsMocks.promises.readFile.mockResolvedValueOnce('report markdown');
+    fsMocks.readFile.mockResolvedValueOnce(Buffer.from('report markdown'));
     pdfMocks.generateReport.mockResolvedValueOnce(Buffer.from('PDF'));
     persistenceMocks.findById.mockResolvedValue({ id: 's-pdf', createdAt: new Date('2024-01-01T00:00:00Z') });
     const { services } = buildServices(session);
@@ -1791,16 +1785,10 @@ describe('sessions.router contract', () => {
       },
     ];
     persistenceMocks.listBySession.mockResolvedValue(artifacts);
-    fsMocks.promises.readFile.mockImplementation(async (filePath: any) => {
-      const value = String(filePath);
-      if (value.includes('report.md')) {
-        return '![Browser screenshot](.artifacts/browser/screenshots/login.png)';
-      }
-      if (value.includes('login.png')) {
-        return Buffer.from([0x01, 0x02, 0x03]);
-      }
-      return 'artifact content';
-    });
+    fsMocks.readFile.mockImplementation(async (filePath: string) =>
+      filePath.includes('report.md')
+        ? Buffer.from('![Browser screenshot](.artifacts/browser/screenshots/login.png)')
+        : Buffer.from([0x01, 0x02, 0x03]));
     pdfMocks.generateReport.mockResolvedValueOnce(Buffer.from('PDF'));
     persistenceMocks.findById.mockResolvedValue({ id: 's-pdf-image', createdAt: new Date('2024-01-01T00:00:00Z') });
     const { services } = buildServices({

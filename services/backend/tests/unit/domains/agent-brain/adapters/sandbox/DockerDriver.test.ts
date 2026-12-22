@@ -92,6 +92,63 @@ describe('DockerDriver', () => {
     expect(args.slice(-2)).toEqual(['-c', 'sleep infinity']);
   });
 
+  describe('folders below one that a sandbox can change', () => {
+    const run = vi.fn();
+    const driver = new DockerDriver(log);
+    (driver as any).execFileAsync = run;
+
+    it('are found by Docker inside a volume, not by their path', async () => {
+      run.mockReset().mockResolvedValue({ stdout: 'cid-1\n', stderr: '' });
+      await driver.create({
+        image: 'img',
+        name: 'ns-agent-1',
+        network: 'bridge',
+        readonlyRootfs: true,
+        mounts: [
+          { source: '/ws/ns-run-1', target: '/workspace', readOnly: true },
+          { source: '/ws/ns-run-1', folder: 'evidence', target: '/workspace/evidence' },
+          { source: '/ws/ns-run-1', folder: 'a, "b"', target: '/workspace/a, "b"', readOnly: true },
+        ],
+      });
+
+      const [[, volume], [, args]] = run.mock.calls;
+      const name = volume.at(-1);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(name).toMatch(/^ns-agent-1-[0-9a-f]{12}$/);
+      expect(volume).toEqual([
+        'volume', 'create', '--driver', 'local', '--opt', 'type=none', '--opt', 'o=bind',
+        '--opt', 'device=/ws/ns-run-1', '--label', 'nullai.sandbox=true', name,
+      ]);
+      const mounts = args.flatMap((arg: string, at: number) => (arg === '-v' || arg === '--mount' ? [args[at + 1]] : []));
+      expect(mounts).toEqual([
+        '/ws/ns-run-1:/workspace:ro',
+        `type=volume,src=${name},volume-subpath=evidence,dst=/workspace/evidence,volume-nocopy`,
+        `type=volume,src=${name},"volume-subpath=a, ""b""","dst=/workspace/a, ""b""",volume-nocopy,readonly`,
+      ]);
+    });
+
+    it('lose their volume once the container is gone, but not while one may be about to get it', async () => {
+      const now = Date.now();
+      run.mockReset().mockImplementation(async (_file: string, args: string[]) => ({
+        stderr: '',
+        stdout: {
+          ls: 'old\nyoung\n',
+          inspect: JSON.stringify([
+            { Name: 'old', CreatedAt: new Date(now - 60_000).toISOString() },
+            { Name: 'young', CreatedAt: new Date(now - 1_000).toISOString() },
+          ]),
+        }[args[1]] ?? '',
+      }));
+
+      await expect(driver.removeUnusedFolderVolumes(30_000)).resolves.toBe(1);
+      expect(run.mock.calls.map(([, args]) => args)).toEqual([
+        ['volume', 'ls', '--quiet', '--filter', 'dangling=true', '--filter', 'label=nullai.sandbox=true'],
+        ['volume', 'inspect', 'old', 'young'],
+        ['volume', 'rm', 'old'],
+      ]);
+    });
+  });
+
   it('opens a raw byte stream to a container process, without a TTY', () => {
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);

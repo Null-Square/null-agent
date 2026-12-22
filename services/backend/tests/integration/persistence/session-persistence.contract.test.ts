@@ -1,15 +1,9 @@
-import { vi, describe, it, expect, beforeEach, afterEach, Mock } from 'vitest';
-vi.mock('fs', () => {
-  const actual = vi.importActual('fs');
-  return {
-    ...actual,
-    existsSync: vi.fn(() => false),
-    mkdirSync: vi.fn(),
-  };
-});
-
-import * as fs from 'fs';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { SessionPersistenceService } from '@/domains/agent-brain/infrastructure/persistence/SessionPersistenceService';
+
+const fsMocks = vi.hoisted(() => ({ mkdir: vi.fn() }));
+
+vi.mock('@/shared/fs/workspaceFs', () => fsMocks);
 
 describe('SessionPersistenceService hydration contracts', () => {
   const now = Date.now();
@@ -36,8 +30,6 @@ describe('SessionPersistenceService hydration contracts', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
-    (fs.existsSync as Mock).mockReturnValue(false);
-    (fs.mkdirSync as Mock).mockImplementation(() => undefined as any);
   });
 
   afterEach(() => {
@@ -107,13 +99,7 @@ describe('SessionPersistenceService hydration contracts', () => {
       model: 'gpt-test',
     });
 
-    expect(fs.existsSync).toHaveBeenCalledWith('/tmp/ws/recent');
-    expect(fs.mkdirSync).toHaveBeenCalledTimes(2); // recent + mid
+    // Each restored session has its workspace again: recent + mid.
+    expect(fsMocks.mkdir.mock.calls.map(([folder]) => folder)).toEqual(['/tmp/ws/recent', '/tmp/ws/mid']);
   });
 });
-
-
-
-
-
-

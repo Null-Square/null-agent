@@ -4,15 +4,16 @@ import type { ToolImpl } from '@/domains/agent-brain/application/tools/runtime/T
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import type { ToolModuleDefinition } from '@/domains/agent-brain/application/tools/types';
 import type { SessionState } from '@/domains/agent-brain/domain/types';
-import * as fs from 'fs/promises';
 import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import { createHash } from 'crypto';
-import type { Locator, Page } from 'playwright-core';
+import type { BrowserContext, Locator, Page } from 'playwright-core';
 import {
   BrowserUnavailableError,
   browserSessionManager,
   redactHeaders,
   type BrowserConsoleEntry,
+  type BrowserLaunchOptions,
   type BrowserNetworkEntry,
   type BrowserSession,
 } from '../runtime/browserSessionManager';
@@ -372,6 +373,27 @@ const buildBrowserArtifactPath = (input: {
   };
 };
 
+/**
+ * Every browser artifact is written here. Playwright's own `path` options are not used: they follow a
+ * link that the sandbox left in the workspace.
+ */
+const writeArtifactFile = async (absolutePath: string, content: string | Buffer): Promise<void> => {
+  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+  await fs.writeFile(absolutePath, content);
+};
+
+/** Playwright only hands a trace over as a file, so it goes through a folder of this process. */
+const stopTracing = async (context: BrowserContext): Promise<Buffer> => {
+  const folder = await fs.privateFolder('null-ai-trace');
+  try {
+    const file = path.join(folder, 'trace.zip');
+    await context.tracing.stop({ path: file });
+    return await fs.readFile(file);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+};
+
 const writeJsonArtifact = async (input: {
   workspaceDir: string;
   category: string;
@@ -393,8 +415,7 @@ const writeJsonArtifact = async (input: {
     extension: 'json',
   });
   const content = `${JSON.stringify(input.value, null, 2)}\n`;
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  await fs.writeFile(artifact.absolutePath, content, 'utf8');
+  await writeArtifactFile(artifact.absolutePath, content);
   return {
     artifact_path: artifact.workspacePath,
     relative_path: artifact.relativePath,
@@ -657,13 +678,12 @@ const captureScreenshotArtifact = async (input: {
     fallbackLabel: 'screenshot',
     extension: 'png',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
   const maskedSensitive = input.maskSensitive !== false;
   const buffer = await input.page.screenshot({
-    path: artifact.absolutePath,
     fullPage: input.fullPage === true,
     ...(maskedSensitive ? { mask: [input.page.locator(SENSITIVE_FIELD_SELECTOR)] } : {}),
   });
+  await writeArtifactFile(artifact.absolutePath, buffer);
   const dimensions = parsePngDimensions(buffer);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
@@ -774,9 +794,9 @@ const saveStorageStateArtifact = async (input: {
     fallbackLabel: 'storage-state',
     extension: 'json',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  const state = await input.session.context.storageState({ path: artifact.absolutePath });
-  const raw = await fs.readFile(artifact.absolutePath);
+  const state = await input.session.context.storageState();
+  const raw = Buffer.from(JSON.stringify(state, null, 2), 'utf8');
+  await writeArtifactFile(artifact.absolutePath, raw);
   const summary = summarizeStorageState(state);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
@@ -881,10 +901,9 @@ const stopTraceArtifact = async (input: {
     fallbackLabel: 'trace',
     extension: 'zip',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  await input.session.context.tracing.stop({ path: artifact.absolutePath });
+  const raw = await stopTracing(input.session.context);
   input.session.traceActive = false;
-  const raw = await fs.readFile(artifact.absolutePath);
+  await writeArtifactFile(artifact.absolutePath, raw);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
     relative_path: artifact.relativePath,
@@ -1148,8 +1167,7 @@ const captureExchangeArtifact = async (input: {
   const relativePath = `${BROWSER_EXCHANGE_DIR}/${id}.json`;
   const absolutePath = normalizeWorkspaceFilePath(input.workspaceDir, relativePath);
   const content = `${JSON.stringify(record, null, 2)}\n`;
-  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-  await fs.writeFile(absolutePath, content, 'utf8');
+  await writeArtifactFile(absolutePath, content);
 
   return buildSuccess(input.action, {
     evidence_ref: `${BROWSER_EXCHANGE_REFERENCE_PREFIX}${id}`,
@@ -1299,7 +1317,7 @@ export const BrowserAction: ToolImpl = {
             case 'load_state': {
               const statePath = await resolveStorageStateForLoad(ctx.workspaceDir, args.statePath);
               const rawState = await fs.readFile(statePath, 'utf8');
-              const parsedState = JSON.parse(rawState) as unknown;
+              const parsedState = JSON.parse(rawState) as BrowserLaunchOptions['storageState'];
               const summary = summarizeStorageState(parsedState);
               if (summary.cookie_count + summary.origin_count === 0) {
                 return {
@@ -1330,7 +1348,7 @@ export const BrowserAction: ToolImpl = {
               const session = await browserSessionManager.relaunch(ctx.sessionId, url, {
                 containerId: sandbox.containerId,
                 ...(proxyUrl ? { proxyUrl } : {}),
-                storageStatePath: statePath,
+                storageState: parsedState,
                 ...(authorizeRequest ? { authorizeRequest } : {}),
               });
               return {

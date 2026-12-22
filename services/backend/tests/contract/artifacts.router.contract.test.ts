@@ -138,6 +138,56 @@ describe('artifacts routes contracts', () => {
 
     fs.rmSync(storageRoot, { recursive: true, force: true });
   });
+
+  it('serves a page from a target as a download, under any name', async () => {
+    const storageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-'));
+    fs.writeFileSync(path.join(storageRoot, 'page.html'), '<script>alert(1)</script>');
+    const session = {
+      id: 's1',
+      userId: 'user-1',
+      artifacts: [{ id: 'a1', filePath: 'page.html', originalName: '.artifacts/pages/größe "1"\r\nX: y.html' }],
+    };
+    const app = buildApp(buildServices(session, { artifactStorageRoot: storageRoot }));
+
+    const res = await request(app).get('/sessions/s1/artifacts/a1/download');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename=/);
+    expect(res.headers.x).toBeUndefined();
+
+    fs.rmSync(storageRoot, { recursive: true, force: true });
+  });
+
+  it('serves a file of the workspace, but not what a link in it leads to', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-'));
+    const workspaceDir = path.join(root, 'ns-agent-s1');
+    fs.mkdirSync(workspaceDir);
+    fs.mkdirSync(path.join(root, 'storage'));
+    fs.writeFileSync(path.join(root, 'key'), 'a key of this computer');
+    fs.writeFileSync(path.join(workspaceDir, 'notes.txt'), 'notes');
+    fs.symlinkSync(path.join(root, 'key'), path.join(workspaceDir, 'report.md'));
+    fs.symlinkSync(root, path.join(workspaceDir, 'folder'));
+    const session = {
+      id: 's1',
+      userId: 'user-1',
+      workspaceDir,
+      artifacts: [
+        { id: 'notes', filePath: 'notes.txt', originalName: 'notes.txt' },
+        { id: 'link', filePath: 'report.md', originalName: 'report.md' },
+        { id: 'through', filePath: 'folder/key', originalName: 'key' },
+        { id: 'absolute', filePath: path.join(root, 'key'), originalName: 'absolute' },
+      ],
+    };
+    const app = buildApp(buildServices(session, { artifactStorageRoot: path.join(root, 'storage') }));
+    const download = (id: string) => request(app).get(`/sessions/s1/artifacts/${id}/download`);
+
+    expect((await download('notes')).text).toBe('notes');
+    expect((await download('link')).status).toBe(404);
+    expect((await download('through')).status).toBe(404);
+    expect((await download('absolute')).status).toBe(403);
+
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 });
 
 

@@ -10,8 +10,7 @@
  * - Download URL generation
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import { parseS3Uri } from '@/shared/storage/s3Utils';
 import { ErrorFactory, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -356,37 +355,53 @@ export class SessionResponseBuilder {
   // Artifact Content Reading
   // ============================================================================
 
-  async readArtifactContent(
+  /**
+   * The bytes of a stored artifact: from the object storage, else from the artifact folder, else from the
+   * session's workspace. Its path was written down while the sandbox was running, so it may only name a
+   * file in one of those places.
+   */
+  async readArtifact(
     sessionId: string,
-    artifact: SessionArtifact,
-  ): Promise<{ content: string; kind: string }> {
+    artifact: Pick<SessionArtifact, 'id' | 'filePath'>,
+    workspaceDir?: string,
+  ): Promise<Buffer> {
     const { s3Artifacts, artifactStorageRoot } = this.deps;
-    const parsed = parseS3Uri(artifact.filePath);
-    
-    if (parsed && s3Artifacts && parsed.bucket === s3Artifacts.getBucket()) {
+    const stored = parseS3Uri(artifact.filePath);
+    if (stored && s3Artifacts && stored.bucket === s3Artifacts.getBucket()) {
       try {
-        const buffer = await s3Artifacts.getObjectBuffer(parsed.key);
-        return { content: buffer.toString('utf-8'), kind: artifact.fileType || 'file' };
+        return await s3Artifacts.getObjectBuffer(stored.key);
       } catch (error) {
-        const appErr = toAppError(error);
-        this.log.warn({ err: appErr, sessionId, artifactId: artifact.id }, 'failed to read artifact content from s3');
+        this.log.warn(
+          { err: toAppError(error), sessionId, artifactId: artifact.id },
+          'failed to read artifact from s3; falling back to local storage',
+        );
       }
     }
 
-    const absolutePath = path.resolve(artifactStorageRoot, artifact.filePath);
-    const relative = path.relative(artifactStorageRoot, absolutePath);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-      throw ErrorFactory.auth.insufficientPermissions('artifact', {
-        context: { sessionId, artifactId: artifact.id, path: artifact.filePath },
-      });
+    const context = { sessionId, artifactId: artifact.id, path: artifact.filePath };
+    const places = [artifactStorageRoot, ...(workspaceDir ? [workspaceDir] : [])].flatMap((root) => {
+      try {
+        return [fs.pathInside(root, artifact.filePath)];
+      } catch {
+        return [];
+      }
+    });
+    if (places.length === 0) {
+      throw ErrorFactory.auth.insufficientPermissions('artifact', { context });
     }
-    if (!fs.existsSync(absolutePath)) {
-      throw ErrorFactory.resource.notFound('artifact', artifact.filePath, {
-        context: { sessionId, artifactId: artifact.id },
-      });
+    for (const place of places) {
+      const found = await fs.stat(place).catch(() => null);
+      if (found?.isFile()) return fs.readFile(place);
     }
-    const raw = await fs.promises.readFile(absolutePath, 'utf-8');
-    return { content: raw, kind: artifact.fileType || 'file' };
+    throw ErrorFactory.resource.notFound('artifact', artifact.id, { context });
+  }
+
+  async readArtifactContent(
+    sessionId: string,
+    artifact: Pick<SessionArtifact, 'id' | 'filePath' | 'fileType'>,
+  ): Promise<{ content: string; kind: string }> {
+    const buffer = await this.readArtifact(sessionId, artifact);
+    return { content: buffer.toString('utf-8'), kind: artifact.fileType || 'file' };
   }
 
   // ============================================================================

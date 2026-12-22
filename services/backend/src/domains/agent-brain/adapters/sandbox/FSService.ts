@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import type { SessionState } from '../../domain/types';
@@ -125,28 +125,6 @@ export class FSService {
       isDirectory: stats.isDirectory(),
       isSymbolicLink: stats.isSymbolicLink(),
     };
-  }
-
-  async copyIn(
-    session: SessionState,
-    srcHostPath: string,
-    destPath: string,
-  ): Promise<void> {
-    const { guard } = this.createContext(session);
-    const absoluteDest = guard.workspacePath(destPath);
-    await fs.mkdir(path.dirname(absoluteDest), { recursive: true });
-    await fs.copyFile(srcHostPath, absoluteDest);
-  }
-
-  async copyOut(
-    session: SessionState,
-    srcPath: string,
-    destHostPath: string,
-  ): Promise<void> {
-    const { guard } = this.createContext(session);
-    const absoluteSrc = guard.workspacePath(srcPath);
-    await fs.mkdir(path.dirname(destHostPath), { recursive: true });
-    await fs.copyFile(absoluteSrc, destHostPath);
   }
 
   async writeArtifact(

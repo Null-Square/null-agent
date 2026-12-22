@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'node:path';
 
 import type { SandboxAdapter } from '@/domains/agent-brain/adapters/sandbox';

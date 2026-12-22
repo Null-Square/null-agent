@@ -1,3 +1,6 @@
+import { existsSync } from 'fs';
+import { symlink, writeFile } from 'fs/promises';
+import path from 'path';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 // Use vi.hoisted() to declare mocks that will be available in vi.mock() factories
@@ -23,25 +26,7 @@ const childProcessMocks = vi.hoisted(() => ({
   spawn: vi.fn(),
 }));
 
-const fsPromisesMocks = vi.hoisted(() => ({
-  readFile: vi.fn().mockResolvedValue(Buffer.from('data')),
-  writeFile: vi.fn().mockResolvedValue(undefined),
-  unlink: vi.fn().mockResolvedValue(undefined),
-}));
-
-const osMocks = vi.hoisted(() => ({
-  tmpdir: vi.fn(() => '/tmp'),
-}));
-
 vi.mock('child_process', () => childProcessMocks);
-vi.mock('fs/promises', () => ({
-  readFile: fsPromisesMocks.readFile,
-  writeFile: fsPromisesMocks.writeFile,
-  unlink: fsPromisesMocks.unlink,
-}));
-vi.mock('os', () => ({
-  tmpdir: osMocks.tmpdir,
-}));
 
 // Mock the kubernetes client to avoid ESM import issues during tests
 vi.mock('@kubernetes/client-node', () => ({
@@ -115,8 +100,6 @@ vi.mock('@/domains/agent-brain/adapters/sandbox/FSService', () => ({
     writeFile = vi.fn();
     readFile = vi.fn().mockResolvedValue(Buffer.from('data'));
     stat = vi.fn().mockResolvedValue({});
-    copyIn = vi.fn();
-    copyOut = vi.fn();
   },
 }));
 
@@ -146,9 +129,6 @@ describe('SandboxManager', () => {
     vi.clearAllMocks();
     sessionStore.get.mockReturnValue(session);
     childProcessMocks.execFile.mockReset();
-    fsPromisesMocks.readFile.mockResolvedValue(Buffer.from('data'));
-    fsPromisesMocks.writeFile.mockResolvedValue(undefined);
-    fsPromisesMocks.unlink.mockResolvedValue(undefined);
     process.env.SANDBOX_SKIP_PREFLIGHT = originalSkipPreflight;
   });
 
@@ -323,14 +303,12 @@ describe('SandboxManager', () => {
     const fsService = (manager as any).fsService;
     const docker = (manager as any).docker;
     vi.spyOn(docker, 'exec').mockResolvedValue({} as any);
-    vi.spyOn(docker, 'copyToContainer').mockResolvedValue(undefined);
 
     const noContainer = { ...session, containerId: undefined };
     await manager.writeFile(noContainer, 'notes.txt', 'hello');
 
     expect(fsService.writeFile).toHaveBeenCalledWith(noContainer, 'notes.txt', 'hello');
     expect(docker.exec).not.toHaveBeenCalled();
-    expect(docker.copyToContainer).not.toHaveBeenCalled();
   });
 
   it('writes files into the container when a containerId exists', async () => {
@@ -338,7 +316,6 @@ describe('SandboxManager', () => {
     const fsService = (manager as any).fsService;
     const docker = (manager as any).docker;
     const execSpy = vi.spyOn(docker, 'exec').mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 } as any);
-    const copySpy = vi.spyOn(docker, 'copyToContainer').mockResolvedValue(undefined);
 
     await manager.writeFile(session, 'dir/file.txt', 'hello');
 
@@ -355,7 +332,6 @@ describe('SandboxManager', () => {
         stdin: Buffer.from('hello'),
       }),
     );
-    expect(copySpy).not.toHaveBeenCalled();
   });
 
   it('throws when container sync fails so callers do not assume the workspace is usable', async () => {
@@ -364,7 +340,6 @@ describe('SandboxManager', () => {
     vi.spyOn(docker, 'exec')
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 } as any)
       .mockResolvedValueOnce({ stdout: '', stderr: 'write failed', exitCode: 1 } as any);
-    vi.spyOn(docker, 'copyToContainer').mockResolvedValue(undefined);
 
     await expect(manager.writeFile(session, 'dir/file.txt', 'hello')).rejects.toThrow('write failed');
   });
@@ -399,14 +374,10 @@ describe('SandboxManager', () => {
 
     const buf = await manager.readFile(session, 'notes.txt');
     await manager.stat(session, 'notes.txt');
-    await manager.cpIn(session, '/host/input.txt', 'input.txt');
-    await manager.cpOut(session, 'output.txt', '/host/output.txt');
 
     expect(Buffer.isBuffer(buf)).toBe(true);
     expect(fsService.readFile).toHaveBeenCalledWith(session, 'notes.txt', undefined);
     expect(fsService.stat).toHaveBeenCalledWith(session, 'notes.txt');
-    expect(fsService.copyIn).toHaveBeenCalledWith(session, '/host/input.txt', 'input.txt');
-    expect(fsService.copyOut).toHaveBeenCalledWith(session, 'output.txt', '/host/output.txt');
   });
 
   it('mirrors a workspace file from the container when it is missing on the host', async () => {
@@ -414,14 +385,17 @@ describe('SandboxManager', () => {
     const fsService = (manager as any).fsService;
     const docker = (manager as any).docker;
     fsService.readFile.mockRejectedValueOnce(new Error('ENOENT host'));
-    fsPromisesMocks.readFile.mockResolvedValueOnce(Buffer.from('remote-data'));
-    vi.spyOn(docker, 'copyFromContainer').mockResolvedValue(undefined);
+    let copiedTo = '';
+    vi.spyOn(docker, 'copyFromContainer').mockImplementation(async (...args: unknown[]) => {
+      copiedTo = (args[1] as { hostPath: string }).hostPath;
+      await writeFile(copiedTo, 'remote-data');
+    });
 
     const content = await manager.readFile(session, '/workspace/.artifacts/httpx.jsonl');
 
     expect(content.toString('utf8')).toBe('remote-data');
     expect(docker.copyFromContainer).toHaveBeenCalledWith('c-1', {
-      hostPath: expect.stringContaining('download-s1-'),
+      hostPath: copiedTo,
       containerPath: '/workspace/.artifacts/httpx.jsonl',
     });
     expect(fsService.writeFile).toHaveBeenCalledWith(
@@ -429,7 +403,30 @@ describe('SandboxManager', () => {
       '.artifacts/httpx.jsonl',
       expect.any(Buffer),
     );
-    expect(fsPromisesMocks.unlink).toHaveBeenCalled();
+    expect(existsSync(path.dirname(copiedTo))).toBe(false);
+  });
+
+  it('does not follow a link that a copy out of the container brought along', async () => {
+    const manager = makeManager();
+    const fsService = (manager as any).fsService;
+    const docker = (manager as any).docker;
+    fsService.readFile.mockRejectedValue(new Error('policy.path_outside_workspace'));
+    // `docker cp` hands a link over as a link: here it would lead to a file of this computer.
+    vi.spyOn(docker, 'copyFromContainer').mockImplementation(async (...args: unknown[]) => {
+      await symlink('/etc/passwd', (args[1] as { hostPath: string }).hostPath);
+    });
+
+    await expect(manager.readFile(session, 'innocent.txt')).rejects.toThrow('policy.path_outside_workspace');
+    expect(fsService.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('says why the file could not be read here when the container does not have it either', async () => {
+    const manager = makeManager();
+    const docker = (manager as any).docker;
+    (manager as any).fsService.readFile.mockRejectedValue(new Error('ENOENT host'));
+    vi.spyOn(docker, 'copyFromContainer').mockRejectedValue(new Error('Could not find the file'));
+
+    await expect(manager.readFile(session, 'none.txt')).rejects.toThrow('ENOENT host');
   });
 
   it('re-stats a mirrored workspace file after pulling it from the container', async () => {
@@ -439,8 +436,9 @@ describe('SandboxManager', () => {
     fsService.stat
       .mockRejectedValueOnce(new Error('ENOENT host'))
       .mockResolvedValueOnce({ size: 11, mode: 0o644, mtimeMs: 123, isDirectory: false });
-    fsPromisesMocks.readFile.mockResolvedValueOnce(Buffer.from('remote-stat'));
-    vi.spyOn(docker, 'copyFromContainer').mockResolvedValue(undefined);
+    vi.spyOn(docker, 'copyFromContainer').mockImplementation(async (...args: unknown[]) => {
+      await writeFile((args[1] as { hostPath: string }).hostPath, 'remote-stat');
+    });
 
     const stat = await manager.stat(session, '/workspace/.artifacts/httpx.jsonl');
 

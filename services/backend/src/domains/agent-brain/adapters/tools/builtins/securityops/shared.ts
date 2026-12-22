@@ -11,7 +11,7 @@ import {
   type MermaidValidationResult,
 } from '@/shared/markdown/validateMermaid';
 import type { TimelineEntry } from '@null-ai/contracts';
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { resolveSecurityOpsToolContext } from '../securityopsContext';
 
@@ -456,7 +456,7 @@ export const writeWorkspaceMirrorFile = async (
   const uniqueRoots = uniqueStrings(roots);
   await Promise.all(
     uniqueRoots.map(async (root) => {
-      const destination = path.resolve(root, relativePath);
+      const destination = fs.pathInside(root, relativePath);
       await fs.mkdir(path.dirname(destination), { recursive: true });
       await fs.writeFile(destination, content);
     }),
@@ -504,9 +504,14 @@ export const hydrateRemoteWorkspaceFile = async (
     : { relativePath: '', remotePaths: [] };
   const session = getSessionFromContext(ctx);
   const workspaceRoots = uniqueStrings([resolveToolWorkspaceDir(ctx, session), ctx.workspaceDir]);
-  const localPath = relativePath
-    ? path.resolve(workspaceRoots[0] ?? ctx.workspaceDir, relativePath)
-    : undefined;
+  const localPaths = workspaceRoots.flatMap((root) => {
+    try {
+      return relativePath ? [fs.pathInside(root, relativePath)] : [];
+    } catch {
+      return [];
+    }
+  });
+  const localPath = localPaths[0];
 
   const fail = (reason: string, lastError?: unknown): RemoteWorkspaceHydrationResult => {
     const errorMessage = [
@@ -542,8 +547,11 @@ export const hydrateRemoteWorkspaceFile = async (
     return fail(`Could not normalize a workspace-relative path from "${trimmedPath}".`);
   }
 
-  for (const root of workspaceRoots) {
-    const candidateLocalPath = path.resolve(root, relativePath);
+  if (!localPath) {
+    return fail('The path leads out of the workspace.');
+  }
+
+  for (const candidateLocalPath of localPaths) {
     const localExists = await fs
       .stat(candidateLocalPath)
       .then((stat) => stat.isFile())
