@@ -12,7 +12,7 @@ import type { UsageSummaryRow } from '@/domains/platform/usage/infrastructure/Us
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import type { RunWorkflowDiscipline } from '@/db/schema';
 import type { ModelCategory } from '@null-ai/contracts';
-import { SYSTEM_PAUSED_BLOCKED_REASON } from '@null-ai/contracts';
+import { SYSTEM_PAUSED_BLOCKED_REASON, touchesNonPublicIpv4 } from '@null-ai/contracts';
 import { createHash } from 'crypto';
 import {
   DEFAULT_EXECUTION_TARGET,
@@ -96,7 +96,7 @@ export interface SessionRuntimeStatusPort {
 }
 
 export type FindingLifecycleMode = 'validate' | 'retest';
-export type RunPrerequisiteWarningCode = 'scope_assets_missing';
+export type RunPrerequisiteWarningCode = 'scope_assets_missing' | 'targets_left_out';
 
 export interface RunPrerequisiteWarning {
   code: RunPrerequisiteWarningCode;
@@ -106,13 +106,10 @@ export interface RunPrerequisiteWarning {
 export interface EvaluateRunPrerequisitesInput {
   goal: string;
   scopeArchived?: boolean;
-  totalTargetsCount: number;
-  verifiedTargetsCount: number;
+  targets: ReadonlyArray<ScopeTargetBoundaryInput & { verified: boolean; verificationMethod?: string | null }>;
   assetsCount: number;
   executionTarget?: ExecutionTarget;
-  cloudBlockedTargetValues?: string[];
   networkActivityRequired?: boolean;
-  scopeTargets?: ScopeTargetBoundaryInput[];
 }
 
 export interface EvaluateRunPrerequisitesResult {
@@ -292,49 +289,49 @@ export const collectTerminalPhaseSessionIds = (
   return ids;
 };
 
+/** `a, b, c and 2 more` */
+const listNames = (names: string[]): string =>
+  names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+
 export function evaluateRunPrerequisites(
   input: EvaluateRunPrerequisitesInput,
 ): EvaluateRunPrerequisitesResult {
   const normalizedGoal = normalizeGoal(input.goal);
   const warnings: RunPrerequisiteWarning[] = [];
   const executionTarget = input.executionTarget ?? DEFAULT_EXECUTION_TARGET;
-  const cloudBlockedTargetValues = input.cloudBlockedTargetValues ?? [];
   const networkActivityRequired = input.networkActivityRequired ?? true;
+  const block = (blockMessage: string): EvaluateRunPrerequisitesResult => ({ blockMessage, warnings });
 
-  if (input.scopeArchived || input.totalTargetsCount === 0) {
-    return {
-      blockMessage: scopeVerificationMessage(input.scopeArchived ? 'archived' : 'no_target', 'run'),
-      warnings,
-    };
+  if (input.scopeArchived || input.targets.length === 0) {
+    return block(scopeVerificationMessage(input.scopeArchived ? 'archived' : 'no_target', 'run'));
   }
 
-  const boundaryConflict = findScopeDomainBoundaryConflict(input.scopeTargets ?? []);
+  const boundaryConflict = findScopeDomainBoundaryConflict(input.targets);
   if (boundaryConflict) {
-    return {
-      blockMessage: buildScopeDomainBoundaryConflictMessage(boundaryConflict),
-      warnings,
-    };
+    return block(buildScopeDomainBoundaryConflictMessage(boundaryConflict));
   }
 
   // Same ownership rule the assistant chat and PreTurnChecks enforce.
-  const ownership = evaluateScopeVerification({
-    totalTargetsCount: input.totalTargetsCount,
-    verifiedTargetsCount: input.verifiedTargetsCount,
-  });
+  const ownership = evaluateScopeVerification({ targets: input.targets });
   if (!ownership.verified) {
-    return {
-      blockMessage: scopeVerificationMessage(ownership.reason ?? 'unverified', 'run'),
-      warnings,
-    };
+    return block(scopeVerificationMessage(ownership.reason ?? 'unverified', 'run'));
   }
 
-  if (networkActivityRequired && executionTarget === 'cloud' && cloudBlockedTargetValues.length > 0) {
-    const listedTargets = cloudBlockedTargetValues.slice(0, 3).join(', ');
-    const suffix = cloudBlockedTargetValues.length > 3 ? ` and ${cloudBlockedTargetValues.length - 3} more` : '';
-    return {
-      blockMessage: `Private or reserved network targets (${listedTargets}${suffix}) require attached private runner execution. Select the private runner before starting network assessment.`,
-      warnings,
-    };
+  const privateTargets = input.targets
+    .filter((target) => target.verified && target.type === 'cidr' && touchesNonPublicIpv4(target.value))
+    .map((target) => target.value);
+  if (networkActivityRequired && executionTarget === 'cloud' && privateTargets.length > 0) {
+    return block(
+      `Private or reserved network targets (${listNames(privateTargets)}) require attached private runner execution. Select the private runner before starting network assessment.`,
+    );
+  }
+
+  const leftOut = input.targets.filter((target) => !target.verified).map((target) => target.value);
+  if (leftOut.length > 0) {
+    warnings.push({
+      code: 'targets_left_out',
+      message: `Left out, because nobody has verified ${leftOut.length === 1 ? 'it' : 'them'}: ${listNames(leftOut)}.`,
+    });
   }
 
   if (goalMatchesAnyHint(normalizedGoal, VULNERABILITY_GOAL_HINTS) && input.assetsCount === 0) {

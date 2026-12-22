@@ -461,6 +461,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
           createdAt: toIso(result.run.createdAt),
         },
         sessionId: result.sessionId,
+        warnings: result.warnings ?? [],
       });
     } catch (error) {
       sendRouteError(res, error, 'Failed to run automation now');

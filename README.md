@@ -98,12 +98,12 @@ First-time setup asks for four things: **your model**, **your organization**, **
 
 Try a full end-to-end assessment against the bundled OWASP Juice Shop lab:
 
-1. **Verify the practice target** — In setup, enter `juice-shop.lab` and click **Verify & start discovery**. Lab targets verify immediately.
+1. **Add the practice target** — In setup, enter `juice-shop.lab` as the website. Practice targets need no proof.
 2. **Enable whitebox mode (optional)** — Open the scope's **Code** section and attach `https://github.com/juice-shop/juice-shop.git`. Null AI can now correlate live behavior with source code and run standalone **Code Review** assessments.
-3. **Run the pentest** — Go to **Home**, choose **Pentest**, and click **Start**. Follow live planning and tool execution under **Assessments**, then inspect validated findings and evidence under **Risks**.
+3. **Run the pentest** — Go to **Home**, choose **Pentest**, and click **Start the assessment**. Follow live planning and tool execution under **Assessments**, then inspect validated findings and evidence under **Risks**.
 
 > [!IMPORTANT]
-> **Authorized testing only.** For real domains, Null AI requires ownership verification via a DNS TXT record or a verification file hosted on the target before testing begins. Test only systems you own or have explicit written authorization to assess.
+> **Authorized testing only.** Null AI tests a public website or address only after you have shown that you control it, with a DNS TXT record or a small file on it. Test only systems you own or have explicit written authorization to assess.
 
 ---
 
@@ -224,7 +224,7 @@ Null AI is designed so you can safely run active security tooling on your own wo
 | :--- | :--- |
 | **Host Access** | The app and API bind exclusively to `127.0.0.1`. Every API request requires your browser's owner key (stored in `~/.null-ai/owner-key` or the backend-only Docker volume). |
 | **Sealed Sandbox Network** | Sandboxes attach to a dedicated bridge with `inhibit_ipv4: true`. Their only route out is `sandbox-gateway`, an `iptables` firewall that allows public internet traffic while rejecting RFC1918 private ranges, loopback, link-local, and `host.docker.internal` — so sandboxes cannot reach your database, the Null AI backend, your host services, or your LAN. |
-| **Target Authorization** | Real targets must pass ownership verification (DNS TXT record or HTTP file) before testing. Only hosts explicitly listed in `NULL_AI_LAB_TARGETS` skip verification. |
+| **Target Authorization** | A public target is tested only after you have shown that you control it. A DNS TXT record covers a domain and its subdomains; a file covers the one host it is on. Null AI looks for the proof again every day, and stops testing the target when it has been gone for 14 days. Private networks, which only your own runner can reach, and the practice targets in `NULL_AI_LAB_TARGETS` need no proof. |
 | **Secrets at Rest** | Model API keys and scope credentials are encrypted in PostgreSQL using 256-bit keys auto-generated into a backend-only secrets volume on first boot. |
 
 Read [SECURITY.md](SECURITY.md) for the full threat model and how to report security vulnerabilities privately.

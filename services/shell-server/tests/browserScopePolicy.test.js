@@ -25,6 +25,16 @@ test('remote browser policy includes the verified apex and descendants downward 
   assert.equal(isNetworkRequestInScope('https://attacker.test/', policy), false);
 });
 
+test('remote browser policy keeps to the one host when only that host was proven', () => {
+  const oneHost = normalizeScopePolicy({
+    rulesDigest: 'b'.repeat(64),
+    roots: [{ type: 'domain', value: 'example.com', exact: true }],
+  });
+  assert.equal(isNetworkRequestInScope('https://example.com/', oneHost), true);
+  assert.equal(isNetworkRequestInScope('https://www.example.com/', oneHost), true);
+  assert.equal(isNetworkRequestInScope('https://api.example.com/v1', oneHost), false);
+});
+
 test('remote browser policy makes domain and CIDR exclusions win', () => {
   assert.equal(isNetworkRequestInScope('https://billing.example.com/', policy), false);
   assert.equal(isNetworkRequestInScope('https://child.billing.example.com/', policy), false);

@@ -1,48 +1,13 @@
-const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+import {
+  NON_PUBLIC_IPV4_CIDRS,
+  parseIpv4Address,
+  parseIpv4CidrRange,
+  touchesNonPublicIpv4,
+} from '@null-ai/contracts';
+
 const IPV4_CIDR_TOKEN_REGEX = /\b(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}\b/g;
 const IPV4_TOKEN_REGEX = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const URL_TOKEN_REGEX = /\bhttps?:\/\/[^\s"'<>)]*/gi;
-
-export interface Ipv4CidrRange {
-  baseIp: string;
-  prefixLen: number;
-  start: number;
-  end: number;
-}
-
-const PRIVATE_IPV4_CIDRS = [
-  '10.0.0.0/8',
-  '172.16.0.0/12',
-  '192.168.0.0/16',
-] as const;
-
-const CLOUD_BLOCKED_IPV4_CIDRS = [
-  '0.0.0.0/8',
-  '10.0.0.0/8',
-  '100.64.0.0/10',
-  '127.0.0.0/8',
-  '169.254.0.0/16',
-  '172.16.0.0/12',
-  '192.168.0.0/16',
-  '198.18.0.0/15',
-  '224.0.0.0/4',
-  '240.0.0.0/4',
-] as const;
-
-export const parseIpv4Address = (value: string): number | null => {
-  const trimmed = value.trim();
-  if (!IPV4_REGEX.test(trimmed)) return null;
-  const octets = trimmed.split('.').map((part) => Number(part));
-  if (octets.some((octet) => Number.isNaN(octet) || octet < 0 || octet > 255)) {
-    return null;
-  }
-  return (
-    ((octets[0] << 24) >>> 0) |
-    ((octets[1] << 16) >>> 0) |
-    ((octets[2] << 8) >>> 0) |
-    (octets[3] >>> 0)
-  ) >>> 0;
-};
 
 const parseIpv4Part = (value: string): number | null => {
   const trimmed = value.trim().toLowerCase();
@@ -98,69 +63,16 @@ export const parseIpv4AddressLike = (value: string, options?: { allowSingleNumbe
     : null;
 };
 
-export const parseIpv4CidrRange = (value: string): Ipv4CidrRange | null => {
-  const [baseIpRaw, prefixRaw] = value.trim().split('/');
-  if (!baseIpRaw || prefixRaw === undefined) {
-    return null;
-  }
+const isNonPublicIpv4 = (address: number): boolean =>
+  NON_PUBLIC_IPV4_CIDRS.some((container) => {
+    const range = parseIpv4CidrRange(container);
+    return range !== null && address >= range.start && address <= range.end;
+  });
 
-  const prefixLen = Number.parseInt(prefixRaw, 10);
-  if (!Number.isInteger(prefixLen) || prefixLen < 0 || prefixLen > 32) {
-    return null;
-  }
-
-  const baseInt = parseIpv4Address(baseIpRaw);
-  if (baseInt === null) {
-    return null;
-  }
-
-  const mask = prefixLen === 0 ? 0 : prefixLen === 32 ? 0xffffffff : (0xffffffff << (32 - prefixLen)) >>> 0;
-  const start = prefixLen === 0 ? 0 : (baseInt & mask) >>> 0;
-  const hostBits = prefixLen === 32 ? 0 : (0xffffffff >>> prefixLen) >>> 0;
-  const end = (start | hostBits) >>> 0;
-
-  return {
-    baseIp: baseIpRaw,
-    prefixLen,
-    start,
-    end,
-  };
+export const isCloudBlockedIpv4Address = (ip: string): boolean => {
+  const address = parseIpv4Address(ip);
+  return address !== null && isNonPublicIpv4(address);
 };
-
-export const isValidIpv4Cidr = (value: string): boolean => parseIpv4CidrRange(value) !== null;
-
-export const isIpv4InCidr = (ip: string, cidr: string): boolean => {
-  const ipInt = parseIpv4Address(ip);
-  const range = parseIpv4CidrRange(cidr);
-  return ipInt !== null && range !== null && ipInt >= range.start && ipInt <= range.end;
-};
-
-export const isIpv4CidrContainedIn = (cidr: string, containerCidr: string): boolean => {
-  const range = parseIpv4CidrRange(cidr);
-  const container = parseIpv4CidrRange(containerCidr);
-  if (!range || !container) {
-    return false;
-  }
-  return range.start >= container.start && range.end <= container.end;
-};
-
-export const doesIpv4CidrOverlap = (cidr: string, containerCidr: string): boolean => {
-  const range = parseIpv4CidrRange(cidr);
-  const container = parseIpv4CidrRange(containerCidr);
-  if (!range || !container) {
-    return false;
-  }
-  return range.start <= container.end && container.start <= range.end;
-};
-
-export const isPrivateIpv4CidrTarget = (cidr: string): boolean =>
-  PRIVATE_IPV4_CIDRS.some((container) => isIpv4CidrContainedIn(cidr, container));
-
-export const isCloudBlockedIpv4CidrTarget = (cidr: string): boolean =>
-  CLOUD_BLOCKED_IPV4_CIDRS.some((container) => doesIpv4CidrOverlap(cidr, container));
-
-export const isCloudBlockedIpv4Address = (ip: string): boolean =>
-  CLOUD_BLOCKED_IPV4_CIDRS.some((container) => isIpv4InCidr(ip, container));
 
 export const isCloudBlockedIpv4AddressLike = (
   value: string,
@@ -170,10 +82,7 @@ export const isCloudBlockedIpv4AddressLike = (
   if (ipInt === null) {
     return false;
   }
-  return CLOUD_BLOCKED_IPV4_CIDRS.some((container) => {
-    const range = parseIpv4CidrRange(container);
-    return range !== null && ipInt >= range.start && ipInt <= range.end;
-  });
+  return isNonPublicIpv4(ipInt);
 };
 
 const normalizeHostCandidate = (value: string): string =>
@@ -200,10 +109,7 @@ export const isCloudBlockedHost = (value: string): boolean => {
   const ipv4MappedHex = host.match(/(?:::ffff:|:ffff:)(?<high>[0-9a-f]{1,4}):(?<low>[0-9a-f]{1,4})$/i);
   if (ipv4MappedHex?.groups?.high && ipv4MappedHex.groups.low) {
     const ipInt = ((Number.parseInt(ipv4MappedHex.groups.high, 16) << 16) | Number.parseInt(ipv4MappedHex.groups.low, 16)) >>> 0;
-    return CLOUD_BLOCKED_IPV4_CIDRS.some((container) => {
-      const range = parseIpv4CidrRange(container);
-      return range !== null && ipInt >= range.start && ipInt <= range.end;
-    });
+    return isNonPublicIpv4(ipInt);
   }
   return false;
 };
@@ -394,7 +300,7 @@ export const findCloudBlockedNetworkTargetsInCommand = (command: string): string
     }
   }
   for (const match of command.match(IPV4_CIDR_TOKEN_REGEX) ?? []) {
-    if (isCloudBlockedIpv4CidrTarget(match)) {
+    if (touchesNonPublicIpv4(match)) {
       blocked.add(match);
     }
   }

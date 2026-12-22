@@ -13,7 +13,6 @@ import {
   type RunTrigger,
 } from '@/db/schema';
 import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
-import { isCloudBlockedIpv4CidrTarget } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
@@ -376,11 +375,7 @@ export class RunCreationService {
     executionTarget?: ExecutionTarget;
     networkActivityRequired?: boolean;
   }): Promise<RunPrerequisiteWarning[]> {
-    const totalTargetsCount = params.scopeContext.targets.length;
-    const verifiedTargetsCount = params.scopeContext.targets.filter((target) => target.verified).length;
-    const cloudBlockedTargetValues = params.scopeContext.targets
-      .filter((target) => target.verified && target.type === 'cidr' && isCloudBlockedIpv4CidrTarget(target.value))
-      .map((target) => target.value);
+    const { targets } = params.scopeContext;
     const normalizedGoal = normalizeGoal(params.goal);
 
     let assetsCount = 0;
@@ -395,13 +390,10 @@ export class RunCreationService {
     const evaluation = evaluateRunPrerequisites({
       goal: normalizedGoal,
       scopeArchived: params.scopeContext.archived,
-      totalTargetsCount,
-      verifiedTargetsCount,
+      targets,
       assetsCount,
       executionTarget: params.executionTarget,
-      cloudBlockedTargetValues,
       networkActivityRequired: params.networkActivityRequired,
-      scopeTargets: params.scopeContext.targets,
     });
 
     if (evaluation.blockMessage) {
@@ -412,11 +404,10 @@ export class RunCreationService {
           context: {
             scopeId: params.scopeId,
             goal: normalizedGoal,
-            totalTargetsCount,
-            verifiedTargetsCount,
+            totalTargetsCount: targets.length,
+            verifiedTargetsCount: targets.filter((target) => target.verified).length,
             assetsCount,
             executionTarget: params.executionTarget ?? DEFAULT_EXECUTION_TARGET,
-            cloudBlockedTargetValues,
             networkActivityRequired: params.networkActivityRequired ?? true,
           },
         },

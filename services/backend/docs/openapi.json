@@ -2633,6 +2633,9 @@
                             "onboardingCompletedAt": {
                               "type": "string"
                             },
+                            "onboardingPostponedAt": {
+                              "type": "string"
+                            },
                             "onboardingProgress": {
                               "type": "object",
                               "properties": {
@@ -2661,9 +2664,6 @@
                                   "type": "string",
                                   "nullable": true
                                 },
-                                "targetSnapshot": {
-                                  "type": "string"
-                                },
                                 "updatedAt": {
                                   "type": "string"
                                 }
@@ -2674,7 +2674,6 @@
                                 "formData",
                                 "scopeId",
                                 "targetId",
-                                "targetSnapshot",
                                 "updatedAt"
                               ]
                             }
@@ -2772,6 +2771,9 @@
                       "onboardingCompletedAt": {
                         "type": "string"
                       },
+                      "onboardingPostponedAt": {
+                        "type": "string"
+                      },
                       "onboardingProgress": {
                         "type": "object",
                         "properties": {
@@ -2800,9 +2802,6 @@
                             "type": "string",
                             "nullable": true
                           },
-                          "targetSnapshot": {
-                            "type": "string"
-                          },
                           "updatedAt": {
                             "type": "string"
                           }
@@ -2813,7 +2812,6 @@
                           "formData",
                           "scopeId",
                           "targetId",
-                          "targetSnapshot",
                           "updatedAt"
                         ]
                       }
@@ -2878,6 +2876,9 @@
                             "onboardingCompletedAt": {
                               "type": "string"
                             },
+                            "onboardingPostponedAt": {
+                              "type": "string"
+                            },
                             "onboardingProgress": {
                               "type": "object",
                               "properties": {
@@ -2906,9 +2907,6 @@
                                   "type": "string",
                                   "nullable": true
                                 },
-                                "targetSnapshot": {
-                                  "type": "string"
-                                },
                                 "updatedAt": {
                                   "type": "string"
                                 }
@@ -2919,7 +2917,6 @@
                                 "formData",
                                 "scopeId",
                                 "targetId",
-                                "targetSnapshot",
                                 "updatedAt"
                               ]
                             }
@@ -2994,6 +2991,9 @@
                       "onboardingCompletedAt": {
                         "type": "string"
                       },
+                      "onboardingPostponedAt": {
+                        "type": "string"
+                      },
                       "onboardingProgress": {
                         "type": "object",
                         "properties": {
@@ -3022,9 +3022,6 @@
                             "type": "string",
                             "nullable": true
                           },
-                          "targetSnapshot": {
-                            "type": "string"
-                          },
                           "updatedAt": {
                             "type": "string"
                           }
@@ -3035,7 +3032,6 @@
                           "formData",
                           "scopeId",
                           "targetId",
-                          "targetSnapshot",
                           "updatedAt"
                         ]
                       }
@@ -3100,6 +3096,9 @@
                             "onboardingCompletedAt": {
                               "type": "string"
                             },
+                            "onboardingPostponedAt": {
+                              "type": "string"
+                            },
                             "onboardingProgress": {
                               "type": "object",
                               "properties": {
@@ -3128,9 +3127,6 @@
                                   "type": "string",
                                   "nullable": true
                                 },
-                                "targetSnapshot": {
-                                  "type": "string"
-                                },
                                 "updatedAt": {
                                   "type": "string"
                                 }
@@ -3141,7 +3137,6 @@
                                 "formData",
                                 "scopeId",
                                 "targetId",
-                                "targetSnapshot",
                                 "updatedAt"
                               ]
                             }
@@ -3232,6 +3227,9 @@
                                 "onboardingCompletedAt": {
                                   "type": "string"
                                 },
+                                "onboardingPostponedAt": {
+                                  "type": "string"
+                                },
                                 "onboardingProgress": {
                                   "type": "object",
                                   "properties": {
@@ -3260,9 +3258,6 @@
                                       "type": "string",
                                       "nullable": true
                                     },
-                                    "targetSnapshot": {
-                                      "type": "string"
-                                    },
                                     "updatedAt": {
                                       "type": "string"
                                     }
@@ -3273,7 +3268,6 @@
                                     "formData",
                                     "scopeId",
                                     "targetId",
-                                    "targetSnapshot",
                                     "updatedAt"
                                   ]
                                 }

@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertPublicHost,
+  isPrivateHostname,
   isPublicAddress,
   normalizeHostname,
 } from '@/shared/net/publicHostGuard';
@@ -18,6 +19,20 @@ const reasonOf = async (raw: string, resolve?: (h: string) => Promise<string[]>)
   const result = await assertPublicHost(raw, { resolve: resolve ?? (async () => ['93.184.216.34']) });
   return result.status === 'rejected' ? result.reason : null;
 };
+
+describe('isPrivateHostname', () => {
+  it('knows the names that nobody can own on the internet', () => {
+    for (const name of ['juice-shop', 'juice-shop.lab', 'Printer.LOCAL', 'nas.home.arpa', 'app.corp', 'a.b.internal']) {
+      expect(isPrivateHostname(name), name).toBe(true);
+    }
+  });
+
+  it('does not take a real site, or an address, for one of them', () => {
+    for (const name of ['example.com', 'lab.example.com', 'juice-shop.lab.example.com', 'home.arpa.example.org', '10.0.0.1', '8.8.8.8', '::1', '']) {
+      expect(isPrivateHostname(name), name).toBe(false);
+    }
+  });
+});
 
 describe('isPublicAddress', () => {
   it('accepts globally routable IPv4', () => {

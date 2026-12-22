@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { TARGET_VERIFICATION_STATEMENT } from '@null-ai/contracts';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { createAgentRepositories } from '@/app/services/agent/agentRepositories';
 import type { AgentApiServices } from '@/app/services/agent/types';
@@ -11,10 +12,6 @@ import { cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { RunService } from '@/domains/security-ops/runs/RunService';
 import { ScopeArchiveService } from '@/domains/security-ops/scopes/ScopeArchiveService';
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
-import type {
-  ScopeTargetType,
-  ScopeTargetVerificationMethod,
-} from '@/domains/security-ops/scopes/ScopeService';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 import { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeAccessMaterialService';
 import { ScopeAuthorizationRecorder } from '@/domains/security-ops/scopes/ScopeAuthorizationRecorder';
@@ -22,7 +19,14 @@ import {
   CodeSourceService,
   toPublicCodeSource,
 } from '@/domains/security-ops/code-sources/CodeSourceService';
-import { CodeSourceBodySchema } from './scopes.schemas';
+import {
+  AddTargetBodySchema,
+  CodeSourceBodySchema,
+  CreateScopeBodySchema,
+  UpdateScopeBodySchema,
+  VerifyTargetBodySchema,
+} from './scopes.schemas';
+import { auditRequest } from './auditRequest';
 import { organizationOfRequest } from './organizationOfRequest';
 import {
   SCOPE_AUTHORIZATION_STATEMENT,
@@ -32,17 +36,19 @@ import {
   ScopeDocumentService,
   SCOPE_DOCUMENT_UPLOAD_MAX_BYTES,
 } from '@/domains/security-ops/setup/ScopeDocumentService';
-import { parseComplianceFrameworkKeysInput } from '@/domains/security-ops/compliance/profile';
-import type { ComplianceFrameworkKey } from '@/domains/security-ops/compliance/frameworks';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import {
   requireScopeOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { sendApiError, ERROR_CODES, sendRouteError, uploadRefusal, sendInvalidRequest } from '@/shared/errors';
-import { toAppError } from '@/shared/errors';
-import type { ErrorCodeValue } from '@/shared/errors';
-import { logger } from '@/shared/logger';
-import { isDevOnlyFeatureEnabled } from '@/shared/devOnly';
+import {
+  ERROR_CODES,
+  notFound,
+  parseInput,
+  sendApiError,
+  sendInvalidRequest,
+  sendRouteError,
+  uploadRefusal,
+} from '@/shared/errors';
 import { rateLimit } from '@/shared/ratelimit';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
@@ -59,7 +65,6 @@ const scopeDocumentUpload = multer({
     files: 1,
   },
 });
-const MAX_MISSION_LENGTH = 2_000;
 const targetVerificationLimit = rateLimit({
   name: 'scopes:target-verification',
   max: 30,
@@ -72,12 +77,6 @@ const targetVerificationLimit = rateLimit({
     return `${authenticated.organizationId ?? 'no-org'}:${authenticated.user?.id ?? req.ip ?? 'anonymous'}`;
   },
 });
-const VALID_IMPACT_TOLERANCES = new Set<'non_destructive' | 'poc' | 'full'>([
-  'non_destructive',
-  'poc',
-  'full',
-]);
-
 const firstString = (value: unknown): string | undefined => {
   if (Array.isArray(value)) return firstString(value[0]);
   return typeof value === 'string' ? value : undefined;
@@ -90,104 +89,6 @@ const runScopeDocumentUpload = (req: Request, res: Response): Promise<void> =>
       else resolve();
     });
   });
-
-const isScopeAutoVerifyEnabled = (): boolean =>
-  isDevOnlyFeatureEnabled();
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
-
-const normalizeOptionalDocument = (
-  raw: unknown,
-  fieldName: string,
-  maxLength: number,
-): { valid: true; value: string | null | undefined } | { valid: false; code: ErrorCodeValue; message: string } => {
-  if (raw === undefined) {
-    return { valid: true, value: undefined };
-  }
-  if (raw === null) {
-    return { valid: true, value: null };
-  }
-  if (typeof raw !== 'string') {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      message: `${fieldName} must be a string or null`,
-    };
-  }
-
-  const normalized = raw.trim();
-  if (normalized.length > maxLength) {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-      message: `${fieldName} must be ${maxLength} characters or fewer`,
-    };
-  }
-
-  return { valid: true, value: normalized.length > 0 ? normalized : null };
-};
-
-const normalizeOptionalEnum = <T extends string>(
-  raw: unknown,
-  fieldName: string,
-  allowed: ReadonlySet<T>,
-): { valid: true; value: T | undefined } | { valid: false; code: ErrorCodeValue; message: string } => {
-  if (raw === undefined) {
-    return { valid: true, value: undefined };
-  }
-  if (typeof raw !== 'string' || !allowed.has(raw as T)) {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      message: `${fieldName} must be one of: ${[...allowed].join(', ')}`,
-    };
-  }
-  return { valid: true, value: raw as T };
-};
-
-type EngagementBriefFields = {
-  mission?: string | null;
-  impactTolerance?: 'non_destructive' | 'poc' | 'full';
-  complianceFrameworks?: ComplianceFrameworkKey[] | null;
-};
-
-const parseEngagementBrief = (
-  body: Record<string, unknown>,
-):
-  | { valid: true; fields: EngagementBriefFields }
-  | { valid: false; code: ErrorCodeValue; message: string } => {
-  const out: EngagementBriefFields = {};
-
-  const mission = normalizeOptionalDocument(body.mission, 'mission', MAX_MISSION_LENGTH);
-  if (!mission.valid) return mission;
-  if (mission.value !== undefined) out.mission = mission.value;
-
-  const impact = normalizeOptionalEnum(body.impactTolerance, 'impactTolerance', VALID_IMPACT_TOLERANCES);
-  if (!impact.valid) return impact;
-  if (impact.value !== undefined) out.impactTolerance = impact.value;
-
-  const complianceFrameworks = parseComplianceFrameworkKeysInput(
-    body.complianceFrameworks,
-    'complianceFrameworks',
-    { allowNull: true },
-  );
-  if (!complianceFrameworks.valid) {
-    return {
-      valid: false,
-      code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      message: complianceFrameworks.message,
-    };
-  }
-  if (complianceFrameworks.value !== undefined) {
-    out.complianceFrameworks = complianceFrameworks.value;
-  }
-
-  return { valid: true, fields: out };
-};
 
 const buildAccessMaterialAuditSnapshot = (material: {
   id: string;
@@ -255,77 +156,6 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
   const getOrgId = organizationOfRequest(orgService);
 
-  /* The customer accepted the statement. Read once, here, so no route re-derives it. */
-  const statementAccepted = (body: unknown): boolean =>
-    Boolean((body as { authorization?: { accepted?: unknown } } | null)?.authorization?.accepted === true);
-
-  /**
-   * The boundary edits a single Save carries.
-   *
-   * The scope page stages every change locally and commits them together, so
-   * one revision of the contract is written and one statement covers it. Sent
-   * as separate requests these were separate revisions, each racing the others
-   * for what the widening check compared against.
-   */
-  type BoundaryEdit = {
-    targets: { add: Array<{ type: string; value: string; verificationMethod?: string }>; remove: string[] };
-    exclusions: { add: Array<{ type: 'domain' | 'cidr'; value: string }>; remove: string[] };
-  };
-
-  const parseBoundaryEdit = (
-    body: unknown,
-  ): { valid: true; edit: BoundaryEdit } | { valid: false; message: string } => {
-    const source = (body ?? {}) as {
-      targets?: { add?: unknown; remove?: unknown };
-      exclusions?: { add?: unknown; remove?: unknown };
-    };
-    const edit: BoundaryEdit = { targets: { add: [], remove: [] }, exclusions: { add: [], remove: [] } };
-
-    /* `targets` is a batch only when it is an object carrying add/remove. The
-       array form belongs to POST /scopes and is not this route's business. */
-    if (source.targets && !Array.isArray(source.targets)) {
-      for (const raw of Array.isArray(source.targets.add) ? source.targets.add : []) {
-        const candidate = raw as { type?: unknown; value?: unknown; verificationMethod?: unknown };
-        if (typeof candidate.type !== 'string' || typeof candidate.value !== 'string' || !candidate.value.trim()) {
-          return { valid: false, message: 'Each added target needs a type and a value.' };
-        }
-        edit.targets.add.push({
-          type: candidate.type,
-          value: candidate.value,
-          ...(typeof candidate.verificationMethod === 'string'
-            ? { verificationMethod: candidate.verificationMethod }
-            : {}),
-        });
-      }
-      for (const raw of Array.isArray(source.targets.remove) ? source.targets.remove : []) {
-        if (typeof raw !== 'string') return { valid: false, message: 'Removed target ids must be strings.' };
-        edit.targets.remove.push(raw);
-      }
-    }
-
-    if (source.exclusions && !Array.isArray(source.exclusions)) {
-      for (const raw of Array.isArray(source.exclusions.add) ? source.exclusions.add : []) {
-        const candidate = raw as { type?: unknown; value?: unknown };
-        if ((candidate.type !== 'domain' && candidate.type !== 'cidr') || typeof candidate.value !== 'string') {
-          return { valid: false, message: 'Each added exclusion needs type domain or cidr and a value.' };
-        }
-        edit.exclusions.add.push({ type: candidate.type, value: candidate.value });
-      }
-      for (const raw of Array.isArray(source.exclusions.remove) ? source.exclusions.remove : []) {
-        if (typeof raw !== 'string') return { valid: false, message: 'Removed exclusion ids must be strings.' };
-        edit.exclusions.remove.push(raw);
-      }
-    }
-
-    return { valid: true, edit };
-  };
-
-  const isEmptyBoundaryEdit = (edit: BoundaryEdit): boolean =>
-    edit.targets.add.length === 0 &&
-    edit.targets.remove.length === 0 &&
-    edit.exclusions.add.length === 0 &&
-    edit.exclusions.remove.length === 0;
-
   async function ensureScopeOwned(req: { user?: { id: string }; organizationId?: string }, scopeId: string): Promise<string> {
     const orgId = await getOrgId(req);
     await scopeService.getById(orgId, scopeId);
@@ -348,42 +178,23 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      const { name } = req.body;
-
-      if (!name) {
-        return sendApiError(res, { code: ERROR_CODES.VALIDATION_MISSING_REQUIRED, message: 'name is required' });
-      }
-
-      const brief = parseEngagementBrief(req.body);
-      if (!brief.valid) {
-        return sendApiError(res, { code: brief.code, message: brief.message });
-      }
+      const { targets, authorization, ...details } = parseInput(CreateScopeBodySchema, req.body);
 
       /* Create the scope, its targets and the customer's statement in one
          transaction. Onboarding previously issued create-then-addTarget as two
          requests, which is why the wizard carries `resumableEmptyScope`: a
          failure between them left a scope with no target. */
-      const requestedTargets = Array.isArray(req.body?.targets) ? req.body.targets : [];
-      const accepted = statementAccepted(req.body);
-
       const scope = await db.transaction(async (rawTx) => {
         const tx = rawTx as unknown as typeof db;
         const txScopeService = new ScopeService(tx);
-        const created = await txScopeService.create(orgId, {
-          name,
-          ...brief.fields,
-        });
+        const created = await txScopeService.create(orgId, details);
 
         const createdTargets = [];
-        for (const target of requestedTargets) {
-          createdTargets.push(await txScopeService.addTarget(created.id, {
-            type: target.type,
-            value: target.value,
-            ...(target.verificationMethod ? { verificationMethod: target.verificationMethod } : {}),
-          }));
+        for (const target of targets) {
+          createdTargets.push(await txScopeService.addTarget(created.id, target));
         }
 
-        if (accepted && actorId) {
+        if (authorization?.accepted && actorId) {
           const recorder = new ScopeAuthorizationRecorder(tx);
           await recorder.record({
             organizationId: orgId,
@@ -398,33 +209,22 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         return { ...created, targets: createdTargets };
       });
 
-
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.created',
-            resourceType: 'scope',
-            resourceId: scope.id,
-            changes: {
-              after: {
-                name: scope.name,
-                executionNetwork: scope.executionNetwork,
-                mission: scope.mission,
-                impactTolerance: scope.impactTolerance,
-                complianceFrameworks: scope.complianceFrameworks,
-                status: scope.status,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, scopeId: scope.id }, '[scopes] Failed to write audit log for scope create');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.created',
+        resourceType: 'scope',
+        resourceId: scope.id,
+        changes: {
+          after: {
+            name: scope.name,
+            executionNetwork: scope.executionNetwork,
+            mission: scope.mission,
+            impactTolerance: scope.impactTolerance,
+            complianceFrameworks: scope.complianceFrameworks,
+            status: scope.status,
+            targets: scope.targets.map(({ type, value, verified }) => ({ type, value, verified })),
+          },
+        },
+      });
 
       res.status(201).json(scope);
     } catch (error) {
@@ -451,29 +251,18 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
   /* The scope's code source: one folder or one git URL. CodeSourceService
      owns the row and the clone; these routes only translate HTTP. */
-  const auditCodeSource = async (
+  const auditCodeSource = (
     req: Request,
     orgId: string,
     action: string,
     changes: { before?: unknown; after?: unknown },
-  ) => {
-    const actorId = req.user?.id ?? null;
-    if (!actorId) return;
-    try {
-      await auditService.log({
-        organizationId: orgId,
-        actorId,
-        actorType: 'user',
-        action,
-        resourceType: 'scope',
-        resourceId: req.params.id,
-        changes,
-        metadata: buildAuditMetadata(req),
-      });
-    } catch (auditError) {
-      logger.error({ err: toAppError(auditError), scopeId: req.params.id }, `[scopes] Failed to write audit log for ${action}`);
-    }
-  };
+  ) =>
+    auditRequest(auditService, req, orgId, {
+      action,
+      resourceType: 'scope',
+      resourceId: req.params.id,
+      changes,
+    });
 
   router.get('/:id/code-source', requireScopeOrgContext(), requireCapability('scopes.read'), async (req, res) => {
     try {
@@ -562,25 +351,14 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         file: uploadRequest.file,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.document.created',
-            resourceType: 'scope_document',
-            resourceId: document.id,
-            changes: {
-              after: buildScopeDocumentAuditSnapshot(document),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, scopeId: req.params.id, documentId: document.id }, '[scopes] Failed to write audit log for scope document create');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.document.created',
+        resourceType: 'scope_document',
+        resourceId: document.id,
+        changes: {
+          after: buildScopeDocumentAuditSnapshot(document),
+        },
+      });
 
       res.status(201).json({ document });
     } catch (error) {
@@ -593,32 +371,20 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   router.delete('/:id/documents/:documentId', requireScopeOrgContext(), requireCapability('context.manage'), async (req, res) => {
     try {
       const orgId = await ensureScopeOwned(req, req.params.id);
-      const actorId = req.user?.id ?? null;
       const document = await scopeDocumentService.deleteForScope({
         organizationId: orgId,
         scopeId: req.params.id,
         documentId: req.params.documentId,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.document.deleted',
-            resourceType: 'scope_document',
-            resourceId: document.id,
-            changes: {
-              before: buildScopeDocumentAuditSnapshot(document),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, scopeId: req.params.id, documentId: req.params.documentId }, '[scopes] Failed to write audit log for scope document delete');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.document.deleted',
+        resourceType: 'scope_document',
+        resourceId: document.id,
+        changes: {
+          before: buildScopeDocumentAuditSnapshot(document),
+        },
+      });
 
       res.status(204).send();
     } catch (error) {
@@ -676,28 +442,14 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         input: req.body,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.access_material.created',
-            resourceType: 'scope_access_material',
-            resourceId: material.id,
-            changes: {
-              after: buildAccessMaterialAuditSnapshot(material),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, scopeId: req.params.id, materialId: material.id },
-            '[scopes] Failed to write audit log for access material create',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.access_material.created',
+        resourceType: 'scope_access_material',
+        resourceId: material.id,
+        changes: {
+          after: buildAccessMaterialAuditSnapshot(material),
+        },
+      });
 
       res.status(201).json(material);
     } catch (error) {
@@ -720,29 +472,15 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         input: req.body,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.access_material.updated',
-            resourceType: 'scope_access_material',
-            resourceId: material.id,
-            changes: {
-              before: before ? buildAccessMaterialAuditSnapshot(before) : null,
-              after: buildAccessMaterialAuditSnapshot(material),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, scopeId: req.params.id, materialId: material.id },
-            '[scopes] Failed to write audit log for access material update',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.access_material.updated',
+        resourceType: 'scope_access_material',
+        resourceId: material.id,
+        changes: {
+          before: before ? buildAccessMaterialAuditSnapshot(before) : null,
+          after: buildAccessMaterialAuditSnapshot(material),
+        },
+      });
 
       res.json(material);
     } catch (error) {
@@ -753,7 +491,6 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   router.delete('/:id/access-materials/:materialId', requireScopeOrgContext(), requireCapability('credentials.manage'), async (req, res) => {
     try {
       const orgId = await ensureScopeOwned(req, req.params.id);
-      const actorId = req.user?.id ?? null;
       const before = await scopeAccessMaterialService
         .listForScope(orgId, req.params.id)
         .then((rows) => rows.find((row) => row.id === req.params.materialId) ?? null);
@@ -763,27 +500,15 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         materialId: req.params.materialId,
       });
 
-      if (actorId && before) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.access_material.deleted',
-            resourceType: 'scope_access_material',
-            resourceId: before.id,
-            changes: {
-              before: buildAccessMaterialAuditSnapshot(before),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, scopeId: req.params.id, materialId: req.params.materialId },
-            '[scopes] Failed to write audit log for access material delete',
-          );
-        }
+      if (before) {
+        await auditRequest(auditService, req, orgId, {
+          action: 'scope.access_material.deleted',
+          resourceType: 'scope_access_material',
+          resourceId: before.id,
+          changes: {
+            before: buildAccessMaterialAuditSnapshot(before),
+          },
+        });
       }
 
       res.status(204).send();
@@ -822,29 +547,15 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
-      const { name, status } = req.body;
-      if (status !== undefined) {
-        const message = 'Archive a scope with DELETE /api/app/scopes/:id and bring it back with POST /api/app/scopes/:id/restore.';
-        return sendApiError(res, { code: ERROR_CODES.VALIDATION_INVALID_FORMAT, message, userMessage: message });
-      }
+      const { targets, exclusions, authorization, ...details } = parseInput(UpdateScopeBodySchema, req.body);
       const before = await scopeService.getById(orgId, req.params.id);
-
-      const brief = parseEngagementBrief(req.body);
-      if (!brief.valid) {
-        return sendApiError(res, { code: brief.code, message: brief.message });
-      }
-      const boundary = parseBoundaryEdit(req.body);
-      if (!boundary.valid) {
-        return sendApiError(res, { code: ERROR_CODES.VALIDATION_INVALID_FORMAT, message: boundary.message });
-      }
-      if (boundary.edit.exclusions.add.length > 0 && !actorId) {
+      if (exclusions.add.length > 0 && !actorId) {
         return sendApiError(res, {
           code: ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS,
           message: 'Authentication is required',
           status: 401,
         });
       }
-      const beforeTargets = before.targets ?? [];
 
       /* Apply the revision, its boundary edits and its statement together. The
          widening check runs against the post-write contract inside the
@@ -853,30 +564,23 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         const tx = rawTx as unknown as typeof db;
         const recorder = new ScopeAuthorizationRecorder(tx);
         const txScopeService = new ScopeService(tx);
-        const applied = await txScopeService.update(orgId, req.params.id, {
-          ...(name !== undefined && { name }),
-          ...brief.fields,
-        });
+        const applied = await txScopeService.update(orgId, req.params.id, details);
 
         /* Removals first: dropping a root and adding a narrower one in the same
            Save should not collide on the way through. */
-        for (const targetId of boundary.edit.targets.remove) {
-          await txScopeService.removeTarget(req.params.id, targetId);
+        const removedTargets = [];
+        for (const targetId of targets.remove) {
+          const removed = await txScopeService.removeTarget(req.params.id, targetId);
+          if (removed) removedTargets.push(removed);
         }
         const addedTargets = [];
-        for (const target of boundary.edit.targets.add) {
-          addedTargets.push(await txScopeService.addTarget(req.params.id, {
-            type: target.type as ScopeTargetType,
-            value: target.value,
-            ...(target.verificationMethod
-              ? { verificationMethod: target.verificationMethod as ScopeTargetVerificationMethod }
-              : {}),
-          }));
+        for (const target of targets.add) {
+          addedTargets.push(await txScopeService.addTarget(req.params.id, target));
         }
 
         const txBoundaryService = new ScopeBoundaryService(tx);
         const removedExclusions = [];
-        for (const exclusionId of boundary.edit.exclusions.remove) {
+        for (const exclusionId of exclusions.remove) {
           removedExclusions.push(await txBoundaryService.removeExclusion({
             organizationId: orgId,
             scopeId: req.params.id,
@@ -884,7 +588,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
           }));
         }
         const addedExclusions = [];
-        for (const exclusion of boundary.edit.exclusions.add) {
+        for (const exclusion of exclusions.add) {
           addedExclusions.push(await txBoundaryService.addExclusion({
             organizationId: orgId,
             scopeId: req.params.id,
@@ -895,7 +599,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         }
 
         const nextContract = await recorder.readContract(req.params.id);
-        const accepted = statementAccepted(req.body);
+        const accepted = authorization?.accepted === true;
         await recorder.assertStatementCoversChange({
           organizationId: orgId,
           scopeId: req.params.id,
@@ -913,99 +617,69 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
           });
         }
 
-        return { applied, addedTargets, removedExclusions, addedExclusions };
+        return { applied, addedTargets, removedTargets, removedExclusions, addedExclusions };
       });
       const updated = saved.applied;
 
       /* One audit row per thing that moved, using the same actions the granular
          routes write, so the trail does not depend on which screen was used. */
-      if (actorId && !isEmptyBoundaryEdit(boundary.edit)) {
-        const boundaryAudits = [
-          ...saved.addedTargets.map((target) => ({
-            action: 'scope.target_added',
-            resourceType: 'scope_target',
-            resourceId: target.id,
-            changes: {
-              after: { scopeId: req.params.id, type: target.type, value: target.value, verified: target.verified },
-            },
-          })),
-          ...boundary.edit.targets.remove.map((targetId) => {
-            const removed = beforeTargets.find((target) => target.id === targetId) ?? null;
-            return {
-              action: 'scope.target_removed',
-              resourceType: 'scope_target',
-              resourceId: targetId,
-              changes: {
-                before: removed
-                  ? { scopeId: req.params.id, type: removed.type, value: removed.value, verified: removed.verified }
-                  : { scopeId: req.params.id },
-              },
-            };
-          }),
-          ...saved.addedExclusions.map((exclusion) => ({
-            action: 'scope.exclusion.created',
-            resourceType: 'scope_exclusion',
-            resourceId: exclusion.id,
-            changes: { after: { type: exclusion.type, value: exclusion.value } },
-          })),
-          ...saved.removedExclusions.map((exclusion) => ({
-            action: 'scope.exclusion.deleted',
-            resourceType: 'scope_exclusion',
-            resourceId: exclusion.id,
-            changes: { before: { type: exclusion.type, value: exclusion.value } },
-          })),
-        ];
-        for (const entry of boundaryAudits) {
-          try {
-            await auditService.log({
-              organizationId: orgId,
-              actorId,
-              actorType: 'user',
-              ...entry,
-              metadata: buildAuditMetadata(req),
-            });
-          } catch (auditError) {
-            const auditErr = toAppError(auditError);
-            logger.error(
-              { err: auditErr, scopeId: req.params.id, action: entry.action },
-              '[scopes] Failed to write audit log for boundary edit',
-            );
-          }
-        }
+      const targetEntry = (target: { type: string; value: string; verified: boolean }) => ({
+        scopeId: req.params.id,
+        type: target.type,
+        value: target.value,
+        verified: target.verified,
+      });
+      const boundaryAudits = [
+        ...saved.addedTargets.map((target) => ({
+          action: 'scope.target_added',
+          resourceType: 'scope_target',
+          resourceId: target.id,
+          changes: { after: targetEntry(target) },
+        })),
+        ...saved.removedTargets.map((target) => ({
+          action: 'scope.target_removed',
+          resourceType: 'scope_target',
+          resourceId: target.id,
+          changes: { before: targetEntry(target) },
+        })),
+        ...saved.addedExclusions.map((exclusion) => ({
+          action: 'scope.exclusion.created',
+          resourceType: 'scope_exclusion',
+          resourceId: exclusion.id,
+          changes: { after: { type: exclusion.type, value: exclusion.value } },
+        })),
+        ...saved.removedExclusions.map((exclusion) => ({
+          action: 'scope.exclusion.deleted',
+          resourceType: 'scope_exclusion',
+          resourceId: exclusion.id,
+          changes: { before: { type: exclusion.type, value: exclusion.value } },
+        })),
+      ];
+      for (const entry of boundaryAudits) {
+        await auditRequest(auditService, req, orgId, entry);
       }
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.updated',
-            resourceType: 'scope',
-            resourceId: req.params.id,
-            changes: {
-              before: {
-                name: before.scope.name,
-                executionNetwork: before.scope.executionNetwork,
-                mission: before.scope.mission,
-                impactTolerance: before.scope.impactTolerance,
-                complianceFrameworks: before.scope.complianceFrameworks,
-              },
-              after: {
-                name: updated.name,
-                executionNetwork: updated.executionNetwork,
-                mission: updated.mission,
-                impactTolerance: updated.impactTolerance,
-                complianceFrameworks: updated.complianceFrameworks,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, scopeId: req.params.id }, '[scopes] Failed to write audit log for scope update');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.updated',
+        resourceType: 'scope',
+        resourceId: req.params.id,
+        changes: {
+          before: {
+            name: before.scope.name,
+            executionNetwork: before.scope.executionNetwork,
+            mission: before.scope.mission,
+            impactTolerance: before.scope.impactTolerance,
+            complianceFrameworks: before.scope.complianceFrameworks,
+          },
+          after: {
+            name: updated.name,
+            executionNetwork: updated.executionNetwork,
+            mission: updated.mission,
+            impactTolerance: updated.impactTolerance,
+            complianceFrameworks: updated.complianceFrameworks,
+          },
+        },
+      });
 
       res.json(updated);
     } catch (error) {
@@ -1017,36 +691,24 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   router.delete('/:id', requireScopeOrgContext(), requireCapability('scopes.manage'), async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const before = await scopeService.getById(orgId, req.params.id);
       const result = await scopeArchiveService.archive(orgId, req.params.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.archived',
-            resourceType: 'scope',
-            resourceId: req.params.id,
-            changes: {
-              before: {
-                name: before.scope.name,
-                status: before.scope.status,
-              },
-              after: {
-                status: 'archived',
-                ...result,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, scopeId: req.params.id }, '[scopes] Failed to write audit log for scope archive');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.archived',
+        resourceType: 'scope',
+        resourceId: req.params.id,
+        changes: {
+          before: {
+            name: before.scope.name,
+            status: before.scope.status,
+          },
+          after: {
+            status: 'archived',
+            ...result,
+          },
+        },
+      });
 
       res.json(result);
     } catch (error) {
@@ -1058,24 +720,15 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   router.post('/:id/restore', requireScopeOrgContext(), requireCapability('scopes.manage'), async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const before = await scopeService.getById(orgId, req.params.id);
       await scopeArchiveService.restore(orgId, req.params.id);
 
-      if (actorId) {
-        await auditService.log({
-          organizationId: orgId,
-          actorId,
-          actorType: 'user',
-          action: 'scope.restored',
-          resourceType: 'scope',
-          resourceId: req.params.id,
-          changes: { before: { status: before.scope.status }, after: { status: 'active' } },
-          metadata: buildAuditMetadata(req),
-        }).catch((error) => {
-          logger.error({ err: toAppError(error), scopeId: req.params.id }, '[scopes] Failed to write audit log for scope restore');
-        });
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.restored',
+        resourceType: 'scope',
+        resourceId: req.params.id,
+        changes: { before: { status: before.scope.status }, after: { status: 'active' } },
+      });
 
       res.status(204).end();
     } catch (error) {
@@ -1099,22 +752,15 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
     try {
       const orgId = await ensureScopeOwned(req, req.params.id);
       const actorId = req.user?.id ?? null;
-      const { type, value, verificationMethod } = req.body;
-      if (!type || !value) {
-        return sendApiError(res, { code: ERROR_CODES.VALIDATION_MISSING_REQUIRED, message: 'type and value are required' });
-      }
+      const { authorization, ...input } = parseInput(AddTargetBodySchema, req.body);
       /* Adding a root widens the boundary, so it carries its own statement. */
       const target = await db.transaction(async (rawTx) => {
         const tx = rawTx as unknown as typeof db;
         const recorder = new ScopeAuthorizationRecorder(tx);
-        const added = await new ScopeService(tx).addTarget(req.params.id, {
-          type,
-          value,
-          verificationMethod,
-        });
+        const added = await new ScopeService(tx).addTarget(req.params.id, input);
 
         const nextContract = await recorder.readContract(req.params.id);
-        const accepted = statementAccepted(req.body);
+        const accepted = authorization?.accepted === true;
         await recorder.assertStatementCoversChange({
           organizationId: orgId,
           scopeId: req.params.id,
@@ -1135,34 +781,19 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         return added;
       });
 
-
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.target_added',
-            resourceType: 'scope_target',
-            resourceId: target.id,
-            changes: {
-              after: {
-                scopeId: req.params.id,
-                type: target.type,
-                value: target.value,
-                verified: target.verified,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, scopeId: req.params.id, targetId: target.id },
-            '[scopes] Failed to write audit log for target add',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.target_added',
+        resourceType: 'scope_target',
+        resourceId: target.id,
+        changes: {
+          after: {
+            scopeId: req.params.id,
+            type: target.type,
+            value: target.value,
+            verified: target.verified,
+          },
+        },
+      });
 
       res.status(201).json(target);
     } catch (error) {
@@ -1174,40 +805,22 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   router.delete('/:id/targets/:targetId', requireScopeOrgContext(), requireCapability('scopes.manage'), async (req, res) => {
     try {
       const orgId = await ensureScopeOwned(req, req.params.id);
-      const actorId = req.user?.id ?? null;
-      const detail = await scopeService.getById(orgId, req.params.id);
-      const targetBefore = detail.targets.find((target) => target.id === req.params.targetId) ?? null;
-      await scopeService.removeTarget(req.params.id, req.params.targetId);
+      const removed = await scopeService.removeTarget(req.params.id, req.params.targetId);
+      if (!removed) throw notFound('Target');
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'scope.target_removed',
-            resourceType: 'scope_target',
-            resourceId: req.params.targetId,
-            changes: {
-              before: targetBefore
-                ? {
-                    scopeId: req.params.id,
-                    type: targetBefore.type,
-                    value: targetBefore.value,
-                    verified: targetBefore.verified,
-                  }
-                : { scopeId: req.params.id },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, scopeId: req.params.id, targetId: req.params.targetId },
-            '[scopes] Failed to write audit log for target remove',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'scope.target_removed',
+        resourceType: 'scope_target',
+        resourceId: req.params.targetId,
+        changes: {
+          before: {
+            scopeId: req.params.id,
+            type: removed.type,
+            value: removed.value,
+            verified: removed.verified,
+          },
+        },
+      });
 
       res.status(204).end();
     } catch (error) {
@@ -1215,47 +828,45 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
     }
   });
 
-  // POST /api/app/scopes/:id/verify — trigger target verification
-  router.post('/:id/verify', targetVerificationLimit, async (req, res) => {
-    try {
-      await ensureScopeOwned(req, req.params.id);
-      const { targetId, method } = req.body;
-      if (!targetId) {
-        return sendApiError(res, { code: ERROR_CODES.VALIDATION_MISSING_REQUIRED, message: 'targetId is required' });
-      }
-      // `method` is optional ('dns_txt' | 'http_well_known'); verifyTarget ignores anything else.
-      const result = await scopeService.verifyTarget(req.params.id, targetId, method);
-      res.json(result);
-    } catch (error) {
-      sendRouteError(res, error, 'Failed to verify target');
-    }
-  });
+  // POST /api/app/scopes/:id/verify — look for a target's published proof
+  router.post(
+    '/:id/verify',
+    requireScopeOrgContext(),
+    requireCapability('scopes.manage'),
+    targetVerificationLimit,
+    async (req, res) => {
+      try {
+        const orgId = await ensureScopeOwned(req, req.params.id);
+        const { targetId, method } = parseInput(VerifyTargetBodySchema, req.body);
+        const before = await scopeService.checkVerificationStatus(req.params.id, targetId);
+        const result = await scopeService.verifyTarget(req.params.id, targetId, method);
 
-  // POST /api/app/scopes/:id/verify-auto — testing-only verification override
-  router.post('/:id/verify-auto', targetVerificationLimit, async (req, res) => {
-    try {
-      if (!isScopeAutoVerifyEnabled()) {
-        return sendApiError(res, {
-          code: ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS,
-          message: 'Auto verification is disabled in this environment',
-        });
+        const after = await scopeService.checkVerificationStatus(req.params.id, targetId);
+        if (after.verified && after.verifiedAt?.getTime() !== before.verifiedAt?.getTime()) {
+          await auditRequest(auditService, req, orgId, {
+            action: 'scope.target_verified',
+            resourceType: 'scope_target',
+            resourceId: targetId,
+            changes: {
+              before: { verified: before.verified, verificationMethod: before.verificationMethod },
+              after: {
+                scopeId: req.params.id,
+                type: after.type,
+                value: after.value,
+                verified: true,
+                verificationMethod: after.verificationMethod,
+              },
+            },
+            // The words under the button that was pressed, kept as they were read.
+            metadata: { statement: TARGET_VERIFICATION_STATEMENT },
+          });
+        }
+        res.json(result);
+      } catch (error) {
+        sendRouteError(res, error, 'Failed to verify target');
       }
-
-      await ensureScopeOwned(req, req.params.id);
-      const { targetId } = req.body;
-      if (!targetId) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_MISSING_REQUIRED,
-          message: 'targetId is required',
-        });
-      }
-
-      const result = await scopeService.autoVerifyTarget(req.params.id, targetId);
-      res.json(result);
-    } catch (error) {
-      sendRouteError(res, error, 'Failed to auto-verify target');
-    }
-  });
+    },
+  );
 
   // GET /api/app/scopes/:id/verify-status — check target verification status
   router.get('/:id/verify-status', async (req, res) => {

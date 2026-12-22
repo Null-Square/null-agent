@@ -717,7 +717,7 @@ export const focusScopeContextOnAsset = (
   return {
     ...scope,
     targets: value
-      ? [{ type: asset?.type?.trim() || inferFocusedAssetType(value), value, verified: true }]
+      ? [{ type: asset?.type?.trim() || inferFocusedAssetType(value), value, verified: true, verificationMethod: null }]
       : [],
     mission: null,
   };

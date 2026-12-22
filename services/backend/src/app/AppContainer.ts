@@ -7,7 +7,7 @@ import {
 import { createAppContext, type AppContext } from './createAppContext';
 import { localSettings } from '@/config/configSchema';
 import { codeSourcesRoot, configuredCodeRoot } from '@/domains/security-ops/code-sources/codeSourceLocation';
-import { labTargetHosts } from '@/domains/security-ops/scopes/verificationChecks';
+import { ignoredLabTargets, labTargetHosts } from '@/domains/security-ops/scopes/verificationChecks';
 import { allowedHosts } from '@/interfaces/http/middleware/localHostOnly';
 import { logger } from '@/shared/logger';
 import { appUrl, ownerKeyFile, ownerLink } from '@/shared/auth/ownerKey';
@@ -53,6 +53,13 @@ export class AppContainer {
         },
         'Local settings',
       );
+      const ignored = ignoredLabTargets();
+      if (ignored.length > 0) {
+        logger.warn(
+          { event: 'config.lab_targets_ignored', ignored },
+          'NULL_AI_LAB_TARGETS is for private names such as juice-shop.lab. A public site is verified by its owner.',
+        );
+      }
       // Printed, never logged: the link holds the owner key (shared/auth/ownerKey.ts).
       process.stdout.write(`
 Null AI is ready. Open this link once in your browser:

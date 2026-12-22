@@ -10,8 +10,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Archive a scope, and restore it later. Archiving stops its running assessments, switches its automations off and keeps everything it found.
 - Automations can also start when something happens: a new asset or risk, a risk that changes its status, or an assessment that finishes.
 - Schedules run on the clock of the time zone you choose.
+- Setup can be put off ("Set up later"). It goes on where it stopped, also after a reload or in another tab.
+- One public address can be a target: a small file on its web server shows that you control it.
+- Verified targets are checked again every day. When the proof is gone the app says so at once, and testing of that target stops after 14 days.
+- When an assessment starts, the app names the targets it leaves out because nobody has verified them.
+- The audit log also records every use of your sign-in link, approvals, exported reports, connected and removed models, started and stopped sessions, and what automations start.
 
 ### Changed
+- **A proof covers only what it proves.** A DNS record covers the domain and all its subdomains. A file covers the one host it is on, and its `www.` form. A scope you verified with a file is tested on that host only from now on; add the DNS record if its subdomains belong to you too.
+- A private network range in a scope no longer lets unverified public targets of that scope be tested.
+- A range of public addresses can no longer be added, because nobody can show that they control all of it. Add its addresses one by one, or the domains on them.
+- Practice targets (`NULL_AI_LAB_TARGETS`) must have private names such as `juice-shop.lab`. They are verified as soon as they are added.
+- **Update your private runners together with the server.** An older runner does not know targets that cover one host only.
 - Assessments, recordings and conversations are kept until you delete them. The old limits (30 days for recordings, 14 for conversations) are off unless you set them.
 - An automation that could not start says why, on its page and once in the inbox, and when it tries again.
 - An automation waits for the assessment it started before. It answers only to events in its own scope, and never to an assessment that an event started.
@@ -29,6 +39,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Changing a saved bearer token or session cookie kept the old value, and the note of a saved sign-in could not be cleared.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
+- Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
+- Companies with a one- or two-letter name could not finish setup.
+
+### Removed
+- `POST /api/app/scopes/{id}/verify-auto`, a developer shortcut that verified a target without any proof.
 
 ## [3.2.2] - 2026-12-02
 

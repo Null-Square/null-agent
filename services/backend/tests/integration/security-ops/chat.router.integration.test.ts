@@ -206,7 +206,7 @@ describe('chat.router integration', () => {
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({
       code: 'scope.target_unverified',
-      message: 'Verify target ownership for this scope before using the assistant.',
+      message: 'Verify a target of this scope before using the assistant.',
     });
     expect(scopeVerificationGateMocks.check).toHaveBeenCalledWith('123e4567-e89b-42d3-a456-426614174000');
     // Nothing was created and no model turn started, so no credits were spent.
@@ -224,7 +224,7 @@ describe('chat.router integration', () => {
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({
       code: 'scope.target_unverified',
-      message: 'Add a target to this scope and verify ownership before using the assistant.',
+      message: 'Add a target to this scope and verify it before using the assistant.',
     });
     expect(sessionServiceMocks.createSession).not.toHaveBeenCalled();
   });

@@ -103,7 +103,7 @@ const buildService = (
     name: 'Internal Scope',
     executionNetwork: 'external',
     attachedRunner: { id: 'runner-1', name: 'Private Runner', status: 'online', type: 'private' },
-    targets: [{ type: 'cidr', value: '10.0.0.0/24', verified: true }],
+    targets: [{ type: 'cidr', value: '10.0.0.0/24', verified: true, verificationMethod: 'none' }],
     mission: null,
     impactTolerance: 'non_destructive',
     testingPosture: 'black-box',
@@ -1145,8 +1145,8 @@ describe('StartRunService executor prior run context', () => {
     const { service, mocks } = buildService({}, {
       scopeContextOverrides: {
         targets: [
-          { type: 'domain', value: 'other.example.com', verified: true },
-          { type: 'domain', value: 'unverified.example.com', verified: false },
+          { type: 'domain', value: 'other.example.com', verified: true, verificationMethod: 'dns_txt' },
+          { type: 'domain', value: 'unverified.example.com', verified: false, verificationMethod: 'dns_txt' },
         ],
         mission: 'Assess every host and service in the scope.',
       },
@@ -1178,7 +1178,7 @@ describe('StartRunService executor prior run context', () => {
     }));
     expect(createSessionArgs?.extraContext).toContain('=== ASSIGNED METHODOLOGIES ===');
     expect(createSessionArgs?.extraContext).toContain('=== OPERATOR VARS ===');
-    expect(createSessionArgs?.extraContext).toContain('widget.example.com (domain)');
+    expect(createSessionArgs?.extraContext).toContain('widget.example.com (domain, this host only: its subdomains are not authorized)');
     expect(createSessionArgs?.extraContext).not.toContain('other.example.com');
     expect(createSessionArgs?.extraContext).not.toContain('unverified.example.com');
     expect(createSessionArgs?.extraContext).not.toContain('Assess every host and service');

@@ -18,6 +18,7 @@ import type { ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
 import type { MissionEnvelopeNode } from '@/domains/agent-brain/domain/workers/missionEnvelope';
 import type { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { createRunnerSecurityOpsFlags } from '@/domains/security-ops/runners/runnerSession';
+import { scopeRootOf } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import type { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -981,7 +982,7 @@ export class StartRunService {
       enumerationImpactTolerance: scopeContext.impactTolerance,
       enumerationSourceMode:
         scopeContext.testingPosture === 'gray-box' ? 'greybox' : scopeContext.testingPosture.replace('-', ''),
-      enumerationTargetRefs: scopeContext.targets.filter((target) => target.verified).map((target) => target.value),
+      enumerationRoots: scopeContext.targets.filter((target) => target.verified).map(scopeRootOf),
       enumerationExclusions: scopeContext.exclusions,
       exploitationExclusions: scopeContext.exclusions,
     };
@@ -2565,9 +2566,9 @@ export class StartRunService {
                       scopeContext.testingPosture === 'gray-box'
                         ? 'greybox'
                         : scopeContext.testingPosture.replace('-', ''),
-                    enumerationTargetRefs: scopeContext.targets
+                    enumerationRoots: scopeContext.targets
                       .filter((target) => target.verified)
-                      .map((target) => target.value),
+                      .map(scopeRootOf),
                     enumerationExclusions: scopeContext.exclusions,
                     controlledExploitationV1,
                     exploitationRunTrigger: detail.trigger,

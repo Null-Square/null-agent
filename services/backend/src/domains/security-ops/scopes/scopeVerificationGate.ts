@@ -6,8 +6,11 @@
  * with no verified target may not start runs, and may not run assistant chat
  * turns that inject that scope's targets, findings, assets, and RoE into a
  * model prompt. Nor may a scope someone archived: that is how they say "stop
- * testing this". Every path that costs or touches something resolves the
- * answer here so a new path cannot silently skip the check.
+ * testing this". Nor may one whose only verified target is a private range
+ * while public targets beside it are unverified: a private range verifies
+ * itself, so it must not open the way to anything else. Every path that costs
+ * or touches something resolves the answer here so a new path cannot silently
+ * skip the check.
  *
  * Enforcement layers:
  *   1. `PreTurnChecks` (authoritative) — halts any turn on a scope-bound
@@ -17,20 +20,25 @@
  *   3. Frontend — renders a verify CTA instead of a composer.
  */
 
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { isTargetProofMethod } from '@null-ai/contracts';
 import type { DatabaseClient } from '@/db/client';
 import { scopes, scopeTargets } from '@/db/schema';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 
-export type ScopeVerificationBlockReason = 'archived' | 'no_target' | 'unverified' | 'lookup_failed';
+export type ScopeVerificationBlockReason =
+  | 'archived'
+  | 'no_target'
+  | 'unverified'
+  | 'public_unverified'
+  | 'lookup_failed';
 
 /** Surface deciding the wording; the rule itself is identical everywhere. */
 export type ScopeVerificationSurface = 'run' | 'assistant';
 
-export interface ScopeTargetCounts {
+export interface ScopeOwnership {
   archived?: boolean;
-  totalTargetsCount: number;
-  verifiedTargetsCount: number;
+  targets: ReadonlyArray<{ verified: boolean; verificationMethod?: string | null }>;
 }
 
 export interface ScopeVerificationStatus {
@@ -44,15 +52,19 @@ export const SCOPE_VERIFICATION_MESSAGES: Record<
 > = {
   run: {
     archived: 'This scope is archived. Restore it to test its targets again.',
-    no_target: 'Set the scope target and verify ownership before starting a run.',
-    unverified: 'Target ownership must be verified before starting a run.',
-    lookup_failed: 'Target ownership could not be confirmed for this scope. Try again shortly.',
+    no_target: 'Add a target to this scope and verify it before starting an assessment.',
+    unverified: 'Verify a target of this scope before starting an assessment.',
+    public_unverified:
+      'This scope also names public targets nobody has verified. Verify at least one of them, or remove them, before starting an assessment.',
+    lookup_failed: 'Could not check who controls the targets of this scope. Try again shortly.',
   },
   assistant: {
     archived: 'This scope is archived. Restore it to ask about it again.',
-    no_target: 'Add a target to this scope and verify ownership before using the assistant.',
-    unverified: 'Verify target ownership for this scope before using the assistant.',
-    lookup_failed: 'Target ownership could not be confirmed for this scope. Try again shortly.',
+    no_target: 'Add a target to this scope and verify it before using the assistant.',
+    unverified: 'Verify a target of this scope before using the assistant.',
+    public_unverified:
+      'This scope also names public targets nobody has verified. Verify at least one of them, or remove them, before using the assistant.',
+    lookup_failed: 'Could not check who controls the targets of this scope. Try again shortly.',
   },
 };
 
@@ -61,19 +73,21 @@ export const scopeVerificationMessage = (
   surface: ScopeVerificationSurface,
 ): string => SCOPE_VERIFICATION_MESSAGES[surface][reason];
 
-/**
- * Pure rule. Callers that already hold target counts (run creation) use this
- * directly instead of re-querying.
- */
-export const evaluateScopeVerification = (counts: ScopeTargetCounts): ScopeVerificationStatus => {
-  if (counts.archived) {
+/** Pure rule. Callers that already hold the targets (run creation) use it directly. */
+export const evaluateScopeVerification = (scope: ScopeOwnership): ScopeVerificationStatus => {
+  if (scope.archived) {
     return { verified: false, reason: 'archived' };
   }
-  if (counts.totalTargetsCount <= 0) {
+  if (scope.targets.length === 0) {
     return { verified: false, reason: 'no_target' };
   }
-  if (counts.verifiedTargetsCount <= 0) {
+  const verified = scope.targets.filter((target) => target.verified);
+  if (verified.length === 0) {
     return { verified: false, reason: 'unverified' };
+  }
+  const somethingLeftOut = verified.length < scope.targets.length;
+  if (somethingLeftOut && !verified.some((target) => isTargetProofMethod(target.verificationMethod))) {
+    return { verified: false, reason: 'public_unverified' };
   }
   return { verified: true };
 };
@@ -90,22 +104,22 @@ export class ScopeVerificationGate {
     private readonly allowCacheTtlMs: number = DEFAULT_ALLOW_CACHE_TTL_MS,
   ) {}
 
-  async getCounts(scopeId: string): Promise<ScopeTargetCounts> {
-    const [row] = await this.db
+  private async load(scopeId: string): Promise<ScopeOwnership> {
+    const rows = await this.db
       .select({
         status: scopes.status,
-        total: sql<number>`count(${scopeTargets.id})::int`,
-        verified: sql<number>`count(*) filter (where ${scopeTargets.verified})::int`,
+        verified: scopeTargets.verified,
+        verificationMethod: scopeTargets.verificationMethod,
       })
       .from(scopes)
       .leftJoin(scopeTargets, eq(scopeTargets.scopeId, scopes.id))
-      .where(eq(scopes.id, scopeId))
-      .groupBy(scopes.status);
+      .where(eq(scopes.id, scopeId));
 
     return {
-      archived: row?.status === 'archived',
-      totalTargetsCount: Number(row?.total ?? 0),
-      verifiedTargetsCount: Number(row?.verified ?? 0),
+      archived: rows[0]?.status === 'archived',
+      // A scope without targets still gives one row, with nothing in it.
+      targets: rows.flatMap(({ verified, verificationMethod }) =>
+        verified === null ? [] : [{ verified, verificationMethod }]),
     };
   }
 
@@ -126,7 +140,7 @@ export class ScopeVerificationGate {
     }
 
     try {
-      const status = evaluateScopeVerification(await this.getCounts(trimmed));
+      const status = evaluateScopeVerification(await this.load(trimmed));
       if (status.verified) {
         this.rememberAllowed(trimmed);
       }

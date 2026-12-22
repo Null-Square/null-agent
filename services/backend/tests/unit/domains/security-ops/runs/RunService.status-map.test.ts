@@ -10,6 +10,7 @@ import {
   evaluateRunPrerequisites,
   mapSessionSnapshotToRunStatus,
   resolveRunUsageSessionRefs,
+  type EvaluateRunPrerequisitesInput,
 } from '@/domains/security-ops/runs/RunService';
 
 describe('collectTerminalPhaseSessionIds (single source of truth: active phase owns run status)', () => {
@@ -438,136 +439,63 @@ describe('finding lifecycle note codec', () => {
 });
 
 describe('evaluateRunPrerequisites', () => {
-  it('hard-blocks discovery when scope has no verified targets', () => {
-    const result = evaluateRunPrerequisites({
+  const example = { type: 'domain', value: 'example.com', verified: true, verificationMethod: 'dns_txt' };
+  const unproven = { ...example, verified: false };
+  const privateRange = { type: 'cidr', value: '192.168.1.0/24', verified: true, verificationMethod: 'none' };
+  const evaluate = (input: Partial<EvaluateRunPrerequisitesInput>) =>
+    evaluateRunPrerequisites({
       goal: 'Run external attack surface discovery',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 0,
+      targets: [example],
       assetsCount: 0,
+      ...input,
     });
 
-    expect(result.blockMessage).toContain('verified');
-    expect(result.warnings).toHaveLength(0);
+  it('starts when a target is verified', () => {
+    expect(evaluate({})).toEqual({ warnings: [] });
   });
 
-  it('hard-blocks an archived scope even when its targets are verified', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Run external attack surface discovery',
-      scopeArchived: true,
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 3,
+  it.each([
+    ['no target', { targets: [] }, /Add a target to this scope and verify it/],
+    ['no verified target', { targets: [unproven] }, /Verify a target of this scope/],
+    ['an archived scope, whatever is verified', { scopeArchived: true }, /archived/],
+    ['a private range beside public targets nobody has verified', { targets: [privateRange, unproven] }, /nobody has verified/],
+    [
+      'the domains of two companies in an old scope',
+      { targets: [example, { ...example, value: 'other-company.com' }] },
+      /holds one domain and the names under it.*other-company\.com/,
+    ],
+  ])('refuses %s', (_case, input, reason) => {
+    const result = evaluate(input);
+    expect(result.blockMessage).toMatch(reason);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('names the targets it leaves out', () => {
+    const names = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ ...unproven, value: `${name}.example.com` }));
+    expect(evaluate({ targets: [example, names[0]!] })).toEqual({
+      warnings: [{ code: 'targets_left_out', message: 'Left out, because nobody has verified it: a.example.com.' }],
     });
-
-    expect(result.blockMessage).toContain('archived');
+    expect(evaluate({ targets: [example, ...names] }).warnings[0]?.message).toBe(
+      'Left out, because nobody has verified them: a.example.com, b.example.com, c.example.com and 2 more.',
+    );
   });
 
-  it('hard-blocks all runs when the scope has no target configured', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Assess discovered assets for vulnerabilities',
-      totalTargetsCount: 0,
-      verifiedTargetsCount: 0,
-      assetsCount: 0,
-    });
-
-    expect(result.blockMessage).toContain('Set the scope target');
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  it('allows discovery when at least one target is verified', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Run external attack surface discovery',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 0,
-    });
-
-    expect(result.blockMessage).toBeUndefined();
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  it('hard-blocks runs when a legacy scope contains unrelated domain boundaries', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Run external attack surface discovery',
-      totalTargetsCount: 2,
-      verifiedTargetsCount: 2,
-      assetsCount: 0,
-      scopeTargets: [
-        { type: 'domain', value: 'example.com' },
-        { type: 'domain', value: 'other-company.com' },
-      ],
-    });
-
-    expect(result.blockMessage).toContain('one domain boundary');
-    expect(result.blockMessage).toContain('other-company.com');
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  it('blocks cloud runs against private or reserved targets', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Run internal network discovery',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 0,
+  it('tests a private range from a private runner only, unless nothing touches the network', () => {
+    const targets = [privateRange];
+    expect(evaluate({ targets, executionTarget: 'cloud' }).blockMessage).toMatch(/192\.168\.1\.0\/24.*private runner/);
+    expect(evaluate({ targets, executionTarget: 'scope_runner' }).blockMessage).toBeUndefined();
+    expect(evaluate({
+      targets,
       executionTarget: 'cloud',
-      cloudBlockedTargetValues: ['192.168.1.0/24'],
-    });
-
-    expect(result.blockMessage).toContain('private runner');
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  it('allows private-runner runs against private targets', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Run internal network discovery',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 0,
-      executionTarget: 'scope_runner',
-      cloudBlockedTargetValues: ['192.168.1.0/24'],
-    });
-
-    expect(result.blockMessage).toBeUndefined();
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  it('does not block report-only cloud runs for private targets', () => {
-    const result = evaluateRunPrerequisites({
       goal: 'Generate report',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 0,
-      executionTarget: 'cloud',
-      cloudBlockedTargetValues: ['192.168.1.0/24'],
       networkActivityRequired: false,
-    });
-
-    expect(result.blockMessage).toBeUndefined();
+    }).blockMessage).toBeUndefined();
   });
 
-  it('returns soft warning for vulnerability scan with zero assets', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Assess discovered assets for vulnerabilities',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 0,
-    });
-
-    expect(result.blockMessage).toBeUndefined();
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]?.code).toBe('scope_assets_missing');
-  });
-
-  it('does not warn vulnerability scan when assets exist', () => {
-    const result = evaluateRunPrerequisites({
-      goal: 'Assess discovered assets for vulnerabilities',
-      totalTargetsCount: 1,
-      verifiedTargetsCount: 1,
-      assetsCount: 2,
-    });
-
-    expect(result.blockMessage).toBeUndefined();
-    expect(result.warnings).toHaveLength(0);
+  it('warns when a vulnerability scan has nothing discovered to work on', () => {
+    const goal = 'Assess discovered assets for vulnerabilities';
+    expect(evaluate({ goal }).warnings.map(({ code }) => code)).toEqual(['scope_assets_missing']);
+    expect(evaluate({ goal, assetsCount: 2 }).warnings).toEqual([]);
   });
 });
 
@@ -626,13 +554,13 @@ describe('buildScopeRunContext private-runner preflight', () => {
     const context = buildScopeRunContext({
       ...baseScope,
       targets: [
-        { type: 'domain', value: 'app.example.com', verified: true },
+        { type: 'domain', value: 'app.example.com', verified: true, verificationMethod: 'http_well_known' },
         { type: 'domain', value: 'observed.example.net', verified: false },
       ],
     } as never);
 
     expect(context).toContain('=== AUTHORITY BOUNDARY ===');
-    expect(context).toContain('=== AUTHORIZED TARGETS ===\n  - app.example.com (domain)');
+    expect(context).toContain('=== AUTHORIZED TARGETS ===\n  - app.example.com (domain, this host only: its subdomains are not authorized)');
     expect(context).toContain('=== UNVERIFIED OBSERVATIONS (NOT AUTHORIZED) ===\n  - 1 target observation(s) omitted because they are not authorized.');
     expect(context).not.toContain('observed.example.net');
   });

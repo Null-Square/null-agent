@@ -2,33 +2,10 @@ import fs from 'fs/promises';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionStore } from '@/domains/agent-brain/application/core/SessionStore';
-import {
-  isEnumerationTargetAuthorized,
-  WorkerDelegationService,
-} from '@/domains/agent-brain/application/services/WorkerDelegationService';
+import { WorkerDelegationService } from '@/domains/agent-brain/application/services/WorkerDelegationService';
 import { buildPhaseWorkerContext } from '@/domains/agent-brain/application/services/worker/WorkerDelegationShared';
 import { ToolPolicyChecker } from '@/domains/agent-brain/application/tools/ToolPolicyChecker';
 import { createTestWorkspaceManager } from '@/shared/testing/workspaceManager';
-
-describe('isEnumerationTargetAuthorized', () => {
-  it('inherits domain authorization downward without authorizing parents or siblings', () => {
-    expect(isEnumerationTargetAuthorized('https://api.example.com/v1', 'example.com')).toBe(true);
-    expect(isEnumerationTargetAuthorized('a.b.example.com', 'https://example.com')).toBe(true);
-    expect(isEnumerationTargetAuthorized('example.com', 'app.example.com')).toBe(false);
-    expect(isEnumerationTargetAuthorized('admin.example.com', 'app.example.com')).toBe(false);
-    expect(isEnumerationTargetAuthorized('notexample.com', 'example.com')).toBe(false);
-    expect(isEnumerationTargetAuthorized(
-      'api.payments.example.com',
-      'example.com',
-      [{ type: 'domain', value: 'payments.example.com' }],
-    )).toBe(false);
-  });
-
-  it('admits contained CIDR targets but not unrelated addresses', () => {
-    expect(isEnumerationTargetAuthorized('https://192.0.2.25', '192.0.2.0/24')).toBe(true);
-    expect(isEnumerationTargetAuthorized('198.51.100.25', '192.0.2.0/24')).toBe(false);
-  });
-});
 
 describe('WorkerDelegationService', () => {
   let store: SessionStore;

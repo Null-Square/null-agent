@@ -1,11 +1,21 @@
 import { eq, and, inArray, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
+import {
+  isDomainName,
+  isPrivateIpv4Cidr,
+  isValidIpv4Cidr,
+  networkTargetKind,
+  normalizeVerificationDomain,
+  proofCoversSubdomains,
+  singleAddressOf,
+  type TargetProofMethod,
+} from '@null-ai/contracts';
 import type { DatabaseClient } from '@/db/client';
 import {
-  checkDnsTxt,
-  checkHttpWellKnown,
   isLabTarget,
-  type VerificationReason,
+  lookForProof,
+  type StandingProofMethod,
+  type VerificationCheck,
 } from './verificationChecks';
 import {
   scopes,
@@ -26,11 +36,6 @@ import {
   type TestingPosture,
 } from './testingPosture';
 import {
-  isPrivateIpv4CidrTarget,
-  isValidIpv4Cidr,
-  parseIpv4Address,
-} from './networkTargetPolicy';
-import {
   buildScopeDomainBoundaryConflictMessage,
   findScopeDomainBoundaryConflict,
   isStrictSubdomainOfTarget,
@@ -45,14 +50,7 @@ import {
 } from '@/domains/security-ops/code-sources/CodeSourceService';
 import { scopeVerificationGate } from './securityOpsScopeVerificationGate';
 import { AppError, ERROR_CODES, notFound } from '@/shared/errors';
-import { decideScopeNamespace } from './scopeBoundaryPolicy';
-
-export {
-  isCloudBlockedIpv4CidrTarget,
-  isIpv4InCidr,
-  isPrivateIpv4CidrTarget,
-  isValidIpv4Cidr,
-} from './networkTargetPolicy';
+import { decideScopeNamespace, scopeRootOf } from './scopeBoundaryPolicy';
 
 // ============================================================================
 // Types
@@ -76,15 +74,8 @@ export interface UpdateScopeInput extends ScopeEngagementBriefInput {
 }
 
 export type ScopeTargetType = 'domain' | 'cidr';
-export type ScopeTargetVerificationMethod =
-  | 'dns_txt'
-  | 'http_well_known'
-  | 'manual_review'
-  | 'none'
-  | 'legacy_auto'
-  | 'connected_site'
-  | 'wordpress_plugin'
-  | 'lab';
+/** `none` is a private range: nothing on the internet could prove it, and only a private runner reaches it. */
+export type ScopeTargetVerificationMethod = TargetProofMethod | 'none' | 'lab';
 
 export interface AddTargetInput {
   type: ScopeTargetType;
@@ -134,7 +125,7 @@ export interface ScopeContext {
   archived?: boolean;
   executionNetwork: 'external' | 'internal';
   attachedRunner: ScopeAttachedRunnerSummary | null;
-  targets: Array<{ type: string; value: string; verified: boolean }>;
+  targets: Array<{ type: string; value: string; verified: boolean; verificationMethod: string | null }>;
   exclusions: Array<{ type: 'domain' | 'cidr'; value: string }>;
   mission: string | null;
   impactTolerance: ImpactTolerance;
@@ -148,13 +139,6 @@ export interface ScopeContext {
   accessMaterials: ScopeAccessMaterialContextEntry[];
 }
 
-export interface VerificationResult {
-  verified: boolean;
-  message: string;
-  /** Categorized outcome so the UI can guide the user (e.g. keep polling vs fix value). */
-  reason?: VerificationReason;
-}
-
 export interface VerificationStatus {
   targetId: string;
   type: string;
@@ -163,100 +147,96 @@ export interface VerificationStatus {
   verificationMethod: string | null;
   verificationToken: string | null;
   verifiedAt: Date | null;
+  /** The domain whose DNS record proves this target, when it is not the target itself. */
+  proofDomain: string | null;
+  proofCheckedAt: Date | null;
+  /** Since when the published proof has been missing; the target stays verified for a while. */
+  proofMissingSince: Date | null;
 }
 
-type TargetAuthorizationResolution = {
-  autoVerified: boolean;
-  verifiedByTargetValue?: string;
+/**
+ * The one form a target is stored and compared in: a pasted address loses its protocol, path and
+ * `www.` ("https://www.example.com/shop" becomes "example.com"), one IP address becomes a range of one.
+ */
+export const normalizeScopeTargetValue = (type: ScopeTargetType, value: string): string => {
+  if (type === 'domain') return normalizeVerificationDomain(value);
+  const address = singleAddressOf(value);
+  return address ? `${address}/32` : value.trim();
 };
 
-const DOMAIN_LABEL_REGEX = /^[a-z0-9-]{1,63}$/;
+const invalidTarget = (message: string): AppError =>
+  new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, message);
 
-export const isValidDomainTarget = (value: string): boolean => {
-  if (!value || value.length > 253 || !value.includes('.')) {
-    return false;
-  }
-
-  const labels = value.split('.');
-  if (labels.some((label) => !label || label.startsWith('-') || label.endsWith('-'))) {
-    return false;
-  }
-
-  return labels.every((label) => DOMAIN_LABEL_REGEX.test(label));
-};
-
-// Strip protocol, www prefix, and trailing slashes/paths so users can paste
-// a URL or www-prefixed domain and still get a correct apex domain stored.
-// Examples:
-//   "https://www.example.com" → "example.com"
-//   "www.example.com"         → "example.com"
-//   "http://example.com/"     → "example.com"
-//   "192.168.1.0/24"          → "192.168.1.0/24"  (CIDRs pass through unchanged)
-export const normalizeScopeTargetValue = (type: 'domain' | 'cidr', value: string): string => {
-  const trimmed = value.toLowerCase().trim();
-  if (type !== 'domain') {
-    const normalizedIp = parseIpv4Address(trimmed);
-    if (normalizedIp !== null && !trimmed.includes('/')) {
-      return `${trimmed}/32`;
+const assertTargetFormat = (type: ScopeTargetType, value: string): void => {
+  if (type === 'domain') {
+    if (!isDomainName(value)) {
+      throw invalidTarget('Domain targets must be a valid hostname like example.com or api.example.com.');
     }
-    return trimmed;
+    return;
   }
-  // Strip protocol
-  let domain = trimmed.replace(/^https?:\/\//, '');
-  // Strip path, query, fragment (keep only the hostname portion)
-  domain = domain.split('/')[0].split('?')[0].split('#')[0];
-  // Strip port
-  domain = domain.split(':')[0];
-  // Strip www. prefix
-  if (domain.startsWith('www.')) {
-    domain = domain.slice(4);
-  }
-  return domain;
-};
-
-const resolveVerificationMethod = (
-  type: ScopeTargetType,
-  normalizedValue: string,
-  requested?: ScopeTargetVerificationMethod,
-): ScopeTargetVerificationMethod => {
-  if (type === 'cidr') {
-    if (isPrivateIpv4CidrTarget(normalizedValue)) {
-      if (!requested || requested === 'manual_review' || requested === 'none') {
-        return 'none';
-      }
-
-      throw new AppError(
-        ERROR_CODES.VALIDATION_INVALID_FORMAT,
-        'Private CIDR targets do not use DNS or HTTP ownership verification.',
-      );
-    }
-
-    if (!requested || requested === 'manual_review') {
-      return 'manual_review';
-    }
-
-    throw new AppError(
-      ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      'Public CIDR targets only support manual review verification.',
+  if (!isValidIpv4Cidr(value)) {
+    throw invalidTarget(
+      'CIDR targets must be valid IPv4 CIDR ranges like 192.168.1.0/24 or single IPs like 192.168.1.10.',
     );
   }
-
-  if (!requested) {
-    return 'dns_txt';
-  }
-
-  if (
-    requested === 'dns_txt' ||
-    requested === 'http_well_known'
-  ) {
-    return requested;
-  }
-
-  throw new AppError(
-    ERROR_CODES.VALIDATION_INVALID_FORMAT,
-    'Domain targets support dns_txt or http_well_known verification.',
-  );
 };
+
+/** How a new target is going to be shown to be under the person's control. */
+const proofMethodFor = (
+  type: ScopeTargetType,
+  value: string,
+  requested?: string,
+): TargetProofMethod | 'none' => {
+  if (type === 'domain') {
+    if (!requested) return 'dns_txt';
+    if (requested === 'dns_txt' || requested === 'http_well_known') return requested;
+    throw invalidTarget('Domain targets support dns_txt or http_well_known verification.');
+  }
+
+  switch (networkTargetKind(value)) {
+    case 'private':
+      if (!requested || requested === 'none') return 'none';
+      throw invalidTarget('Private ranges do not use DNS or HTTP ownership verification. Leave the method out.');
+    case 'address':
+      if (!requested || requested === 'http_well_known') return 'http_well_known';
+      throw invalidTarget('A public address is verified with a file: use http_well_known.');
+    case 'public_range':
+      throw invalidTarget(
+        `Null AI cannot check who controls a whole public range. Instead of ${value}, add each address on its own, or the domains that point to them.`,
+      );
+    default:
+      throw invalidTarget(`${value} contains addresses reserved for special use, which cannot be tested.`);
+  }
+};
+
+type ProvenTarget = Pick<
+  ScopeTargetRow,
+  'type' | 'value' | 'verified' | 'verificationMethod' | 'verificationToken' | 'proofDomain'
+>;
+
+/**
+ * Whoever proved a domain in its DNS proved every name under it, so a name added below rests on the
+ * same record: it stays verified for as long as that record is there, whether or not the domain
+ * itself stays in the scope. A file or a practice target proves one host, and passes nothing on.
+ */
+const proofFromParentDomain = (value: string, targets: readonly ProvenTarget[]) => {
+  const parent = targets
+    .filter((target) =>
+      target.type === 'domain'
+      && target.verified
+      && proofCoversSubdomains(target.verificationMethod)
+      && isStrictSubdomainOfTarget(value, target.value))
+    .sort((left, right) => right.value.length - left.value.length)[0];
+  return parent
+    ? {
+        verificationMethod: 'dns_txt' as const,
+        verificationToken: parent.verificationToken,
+        proofDomain: parent.proofDomain ?? parent.value,
+      }
+    : null;
+};
+
+const newVerificationToken = (): string => randomBytes(16).toString('hex');
 
 // ============================================================================
 // Service
@@ -362,391 +342,207 @@ export class ScopeService {
   // ---- Targets ----
 
   async addTarget(scopeId: string, input: AddTargetInput): Promise<ScopeTargetRow> {
-    const normalizedValue = normalizeScopeTargetValue(input.type, input.value);
+    const value = normalizeScopeTargetValue(input.type, input.value);
+    assertTargetFormat(input.type, value);
+    const verificationMethod = proofMethodFor(input.type, value, input.verificationMethod);
 
-    if (input.type === 'domain') {
-      if (!isValidDomainTarget(normalizedValue)) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          'Domain targets must be a valid hostname like example.com or api.example.com.',
-        );
-      }
-    } else if (!isValidIpv4Cidr(normalizedValue)) {
-      throw new AppError(
-        ERROR_CODES.VALIDATION_INVALID_FORMAT,
-        'CIDR targets must be valid IPv4 CIDR ranges like 192.168.1.0/24 or single IPs like 192.168.1.10.',
-      );
-    }
-
-    const authorization = await this.resolveTargetAuthorization(scopeId, {
-      type: input.type,
-      value: normalizedValue,
-    });
-
-    const verificationMethod = authorization.autoVerified
-      ? 'none'
-      : resolveVerificationMethod(input.type, normalizedValue, input.verificationMethod);
-    const token = input.type === 'domain' && !authorization.autoVerified
-      ? randomBytes(16).toString('hex')
-      : undefined;
-    const privateCidrAutoVerified = input.type === 'cidr' && isPrivateIpv4CidrTarget(normalizedValue);
-    const autoVerified = authorization.autoVerified || privateCidrAutoVerified;
-
-    const [target] = await this.db
-      .insert(scopeTargets)
-      .values({
-        scopeId,
-        type: input.type,
-        value: normalizedValue,
-        verified: autoVerified,
-        verificationMethod,
-        verificationToken: token,
-        verifiedAt: autoVerified ? new Date() : null,
-      })
-      .returning();
-
-    return target;
-  }
-
-  private async resolveTargetAuthorization(
-    scopeId: string,
-    candidate: { type: ScopeTargetType; value: string },
-  ): Promise<TargetAuthorizationResolution> {
     const existingTargets = await this.db
       .select({
         type: scopeTargets.type,
         value: scopeTargets.value,
         verified: scopeTargets.verified,
         verificationMethod: scopeTargets.verificationMethod,
+        verificationToken: scopeTargets.verificationToken,
+        proofDomain: scopeTargets.proofDomain,
       })
       .from(scopeTargets)
       .where(eq(scopeTargets.scopeId, scopeId));
 
-    const conflict = findScopeDomainBoundaryConflict([
-      ...existingTargets,
-      candidate,
-    ]);
-
-    if (!conflict) {
-      if (candidate.type !== 'domain') {
-        return { autoVerified: false };
-      }
-
-      const domainTargets = existingTargets
-        .filter((target) => target.type === 'domain')
-        .sort((left, right) => right.value.length - left.value.length);
-      const parentTarget = domainTargets.find((target) =>
-        isStrictSubdomainOfTarget(candidate.value, target.value),
+    if (existingTargets.some((target) => target.type === input.type && target.value === value)) {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
+        `${value} is already a target of this scope.`,
+        { httpStatus: 409 },
       );
-
-      if (parentTarget) {
-        if (!parentTarget.verified) {
-          throw new AppError(
-            ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-            `Verify ${parentTarget.value} before adding subdomains under it.`,
-            {
-              context: {
-                parentTarget: parentTarget.value,
-                receivedTarget: candidate.value,
-              },
-            },
-          );
-        }
-
-        // A practice target proves only its own host, so a subdomain under it proves itself.
-        if (parentTarget.verificationMethod === 'lab') {
-          return { autoVerified: false };
-        }
-
-        return {
-          autoVerified: true,
-          verifiedByTargetValue: parentTarget.value,
-        };
-      }
-
-      const hasSiblingDomainInBoundary = domainTargets.some((target) =>
-        findScopeDomainBoundaryConflict([
-          target,
-          candidate,
-        ]) === null &&
-        !isStrictSubdomainOfTarget(target.value, candidate.value) &&
-        target.value !== candidate.value,
-      );
-
-      if (hasSiblingDomainInBoundary) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-          `Add and verify the root domain before adding sibling subdomains like ${candidate.value}.`,
-          {
-            context: {
-              receivedTarget: candidate.value,
-            },
-          },
-        );
-      }
-
-      return { autoVerified: false };
     }
 
-    throw new AppError(
-      ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-      buildScopeDomainBoundaryConflictMessage(conflict),
-      {
-        context: {
-          expectedBoundary: conflict.expected.boundary,
-          existingTarget: conflict.expected.value,
-          receivedBoundary: conflict.received.boundary,
-          receivedTarget: conflict.received.value,
+    const conflict = findScopeDomainBoundaryConflict([...existingTargets, { type: input.type, value }]);
+    if (conflict) {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
+        buildScopeDomainBoundaryConflictMessage(conflict),
+        {
+          context: {
+            expectedBoundary: conflict.expected.boundary,
+            existingTarget: conflict.expected.value,
+            receivedBoundary: conflict.received.boundary,
+            receivedTarget: conflict.received.value,
+          },
         },
-      },
-    );
+      );
+    }
+
+    // A practice target named exactly in NULL_AI_LAB_TARGETS has no zone or web root to put a proof
+    // on; the person's naming it is the proof. Only that exact host, not its subdomains.
+    const known = verificationMethod === 'none' ? { verificationMethod: 'none' }
+      : input.type !== 'domain' ? null
+        : isLabTarget(value) ? { verificationMethod: 'lab' }
+          : proofFromParentDomain(value, existingTargets);
+
+    const [target] = await this.db
+      .insert(scopeTargets)
+      .values({
+        scopeId,
+        type: input.type,
+        value,
+        ...(known
+          ? { verified: true, verifiedAt: new Date(), ...known }
+          : { verified: false, verificationMethod, verificationToken: newVerificationToken() }),
+      })
+      .returning();
+    if (known) scopeVerificationGate.invalidate(scopeId);
+
+    return target;
   }
 
-  async removeTarget(scopeId: string, targetId: string): Promise<void> {
-    await this.db
+  /** The target that was removed, or null when this scope has no such target. */
+  async removeTarget(scopeId: string, targetId: string): Promise<ScopeTargetRow | null> {
+    const [removed] = await this.db
       .delete(scopeTargets)
-      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)));
+      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
+      .returning();
     // Removing the last verified target revokes the scope's authorization to do
     // metered work; drop the cached allow so the next turn re-checks the DB.
     scopeVerificationGate.invalidate(scopeId);
-  }
-
-  async verifyTarget(
-    scopeId: string,
-    targetId: string,
-    requestedMethod?: ScopeTargetVerificationMethod,
-  ): Promise<VerificationResult> {
-    const [target] = await this.db
-      .select()
-      .from(scopeTargets)
-      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
-      .limit(1);
-
-    if (!target) {
-      throw notFound('Target');
-    }
-
-    if (target.verified) {
-      return { verified: true, message: 'Already verified' };
-    }
-
-    if (target.type === 'cidr' && isPrivateIpv4CidrTarget(target.value)) {
-      await this.db
-        .update(scopeTargets)
-        .set({ verified: true, verificationMethod: 'none', verifiedAt: new Date() })
-        .where(eq(scopeTargets.id, targetId));
-
-      return {
-        verified: true,
-        message: 'Private CIDR targets do not require ownership verification. Use an attached private runner for assessment.',
-      };
-    }
-
-    if (target.type === 'cidr' || target.verificationMethod === 'manual_review') {
-      return {
-        verified: false,
-        message: 'Public CIDR targets require admin review approval before runs can start.',
-      };
-    }
-
-    // A practice target named exactly in NULL_AI_LAB_TARGETS has no zone or web root to prove
-    // ownership on; the person's naming it is the proof. Only that exact host, not its subdomains.
-    if (target.type === 'domain' && isLabTarget(target.value)) {
-      await this.markTargetVerified(targetId, 'lab');
-      return {
-        verified: true,
-        message: `${target.value} is a practice target named in NULL_AI_LAB_TARGETS.`,
-        reason: 'verified',
-      };
-    }
-
-    // Domain targets accept DNS TXT or HTTP well-known. The same token verifies
-    // via either path, so honor the method the user picked in the UI and fall
-    // back to the target's stored method.
-    const method: ScopeTargetVerificationMethod =
-      requestedMethod === 'http_well_known' || requestedMethod === 'dns_txt'
-        ? requestedMethod
-        : target.verificationMethod === 'http_well_known'
-          ? 'http_well_known'
-          : 'dns_txt';
-
-    return method === 'http_well_known'
-      ? this.verifyHttpWellKnownTarget(scopeId, target.id, target.value, target.verificationToken)
-      : this.verifyDnsTxtTarget(scopeId, target.id, target.value, target.verificationToken);
+    return removed ?? null;
   }
 
   /**
-   * Testing-only override: mark a target as verified without DNS validation.
-   * Intended for local/dev workflows to unblock end-to-end testing.
+   * Look for the published proof now.
+   *
+   * A target verified by a file can be checked again by DNS: the record then covers the subdomains
+   * the file could not. When the record is not there yet, the target stays as verified as it was.
    */
-  async autoVerifyTarget(scopeId: string, targetId: string): Promise<VerificationResult> {
-    const [target] = await this.db
-      .select()
-      .from(scopeTargets)
-      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
-      .limit(1);
-
-    if (!target) {
-      throw notFound('Target');
-    }
-
-    if (target.verified) {
-      return { verified: true, message: 'Already verified' };
-    }
-
-    await this.db
-      .update(scopeTargets)
-      .set({ verified: true, verifiedAt: new Date() })
-      .where(eq(scopeTargets.id, targetId));
-
-    return { verified: true, message: 'Target auto-verified (testing override)' };
-  }
-
-  async approveTargetVerification(
+  async verifyTarget(
     scopeId: string,
     targetId: string,
-    options: { force?: boolean } = {},
-  ): Promise<VerificationResult> {
-    const [target] = await this.db
-      .select()
-      .from(scopeTargets)
-      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
-      .limit(1);
+    requestedMethod?: TargetProofMethod,
+  ): Promise<VerificationCheck> {
+    const target = await this.requireTarget(scopeId, targetId);
 
-    if (!target) {
-      throw notFound('Target');
+    if (target.type === 'cidr' && isPrivateIpv4Cidr(target.value)) {
+      if (!target.verified) await this.recordProof(target, 'none');
+      return {
+        verified: true,
+        message: 'Private ranges need no proof of ownership. They are tested from an attached private runner only.',
+        reason: 'verified',
+      };
+    }
+    if (target.type === 'cidr' && !singleAddressOf(target.value)) {
+      return {
+        verified: target.verified,
+        message:
+          'Null AI cannot check who controls a whole public range. Remove it and add each address on its own, or the domains that point to them.',
+        reason: 'invalid',
+      };
     }
 
-    if (target.verified) {
-      return { verified: true, message: 'Already verified' };
+    if (target.verified && target.proofMissingSince) {
+      return this.lookAgain(target, target.verificationMethod as StandingProofMethod);
     }
 
-    if (target.verificationMethod !== 'manual_review' && !options.force) {
-      throw new AppError(
-        ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-        'Only manual review targets can be approved from the admin review surface.',
-      );
+    const method: TargetProofMethod =
+      target.type === 'cidr' ? 'http_well_known'
+        : requestedMethod ? requestedMethod
+          : target.verificationMethod === 'http_well_known' ? 'http_well_known' : 'dns_txt';
+
+    const wouldCoverMore =
+      proofCoversSubdomains(method) && !proofCoversSubdomains(target.verificationMethod);
+    if (target.verified && (target.type === 'cidr' || !wouldCoverMore)) {
+      return { verified: true, message: `${target.value} is already verified.`, reason: 'verified' };
     }
 
-    await this.db
-      .update(scopeTargets)
-      .set({ verified: true, verifiedAt: new Date() })
-      .where(eq(scopeTargets.id, targetId));
+    // The name may have been added to NULL_AI_LAB_TARGETS after the target was made.
+    const proof = target.type === 'domain' && isLabTarget(target.value) ? 'lab' : method;
+    const check = await lookForProof({ method: proof, host: target.value, token: target.verificationToken });
+    if (check.verified) await this.recordProof(target, proof);
+    return check;
+  }
 
-    if (target.type === 'domain') {
-      await this.markDescendantDomainTargetsVerified(scopeId, target.value);
+  /** The proof was found missing and may be back. The answer counts for every target that rests on it. */
+  private async lookAgain(target: ScopeTargetRow, method: StandingProofMethod): Promise<VerificationCheck> {
+    const token = target.verificationToken;
+    const check = await lookForProof({ method, host: target.proofDomain ?? target.value, token });
+    if (check.verified && token) {
+      await this.db
+        .update(scopeTargets)
+        .set({ proofCheckedAt: new Date(), proofMissingSince: null })
+        .where(and(eq(scopeTargets.scopeId, target.scopeId), eq(scopeTargets.verificationToken, token)));
     }
-
-    return {
-      verified: true,
-      message: options.force
-        ? 'Target force-approved through admin review.'
-        : 'Target approved through manual review.',
-    };
+    return check;
   }
 
   async checkVerificationStatus(scopeId: string, targetId: string): Promise<VerificationStatus> {
-    const [target] = await this.db
-      .select()
-      .from(scopeTargets)
-      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
-      .limit(1);
-
-    if (!target) {
-      throw notFound('Target');
-    }
-
+    const target = await this.requireTarget(scopeId, targetId);
     return {
       targetId: target.id,
       type: target.type,
       value: target.value,
       verified: target.verified,
-      verificationMethod: target.verificationMethod ?? null,
-      verificationToken: target.verificationToken ?? null,
-      verifiedAt: target.verifiedAt ?? null,
+      verificationMethod: target.verificationMethod,
+      verificationToken: target.verificationToken,
+      verifiedAt: target.verifiedAt,
+      proofDomain: target.proofDomain,
+      proofCheckedAt: target.proofCheckedAt,
+      proofMissingSince: target.proofMissingSince,
     };
   }
 
-  private async verifyDnsTxtTarget(
-    scopeId: string,
-    targetId: string,
-    value: string,
-    verificationToken: string | null,
-  ): Promise<VerificationResult> {
-    const check = await checkDnsTxt(value, verificationToken);
-    if (check.verified) {
-      await this.markTargetVerified(targetId, 'dns_txt', {
-        scopeId,
-        domainValue: value,
-      });
+  private async requireTarget(scopeId: string, targetId: string): Promise<ScopeTargetRow> {
+    const [target] = await this.db
+      .select()
+      .from(scopeTargets)
+      .where(and(eq(scopeTargets.id, targetId), eq(scopeTargets.scopeId, scopeId)))
+      .limit(1);
+    if (!target) {
+      throw notFound('Target');
     }
-    return { verified: check.verified, message: check.message, reason: check.reason };
+    return target;
   }
 
-  private async verifyHttpWellKnownTarget(
-    scopeId: string,
-    targetId: string,
-    value: string,
-    verificationToken: string | null,
-  ): Promise<VerificationResult> {
-    const check = await checkHttpWellKnown(value, verificationToken);
-    if (check.verified) {
-      await this.markTargetVerified(targetId, 'http_well_known', {
-        scopeId,
-        domainValue: value,
-      });
-    }
-    return { verified: check.verified, message: check.message, reason: check.reason };
-  }
-
-  // Persist the method that actually succeeded so the stored record reflects
-  // how the target was verified (the user may have switched DNS↔HTTP in the UI).
-  private async markTargetVerified(
-    targetId: string,
+  /** Keep the method that succeeded: it decides how far the proof reaches and how it is checked again. */
+  private async recordProof(
+    target: ScopeTargetRow,
     method: ScopeTargetVerificationMethod,
-    options?: { scopeId?: string; domainValue?: string },
   ): Promise<void> {
+    const now = new Date();
+    const proven = { verified: true, verifiedAt: now, proofCheckedAt: now, proofMissingSince: null };
     await this.db
       .update(scopeTargets)
-      .set({ verified: true, verifiedAt: new Date(), verificationMethod: method })
-      .where(eq(scopeTargets.id, targetId));
+      .set({ ...proven, verificationMethod: method, proofDomain: null })
+      .where(eq(scopeTargets.id, target.id));
 
-    if (options?.scopeId && options.domainValue) {
-      await this.markDescendantDomainTargetsVerified(options.scopeId, options.domainValue);
-    }
-  }
-
-  private async markDescendantDomainTargetsVerified(
-    scopeId: string,
-    parentDomain: string,
-  ): Promise<void> {
-    const pendingTargets = await this.db
-      .select({
-        id: scopeTargets.id,
-        value: scopeTargets.value,
-      })
-      .from(scopeTargets)
-      .where(and(
-        eq(scopeTargets.scopeId, scopeId),
-        eq(scopeTargets.type, 'domain'),
-        eq(scopeTargets.verified, false),
-      ));
-
-    const descendants = pendingTargets.filter((target) =>
-      isStrictSubdomainOfTarget(target.value, parentDomain),
-    );
-
-    const verifiedAt = new Date();
-    for (const descendant of descendants) {
-      await this.db
-        .update(scopeTargets)
-        .set({
-          verified: true,
-          verifiedAt,
-          verificationMethod: 'none',
-          verificationToken: null,
-        })
-        .where(eq(scopeTargets.id, descendant.id));
+    if (proofCoversSubdomains(method)) {
+      const waiting = await this.db
+        .select({ id: scopeTargets.id, value: scopeTargets.value })
+        .from(scopeTargets)
+        .where(and(
+          eq(scopeTargets.scopeId, target.scopeId),
+          eq(scopeTargets.type, 'domain'),
+          eq(scopeTargets.verified, false),
+        ));
+      const below = waiting.filter((other) => isStrictSubdomainOfTarget(other.value, target.value));
+      if (below.length > 0) {
+        await this.db
+          .update(scopeTargets)
+          .set({
+            ...proven,
+            verificationMethod: method,
+            verificationToken: target.verificationToken,
+            proofDomain: target.value,
+          })
+          .where(inArray(scopeTargets.id, below.map((other) => other.id)));
+      }
     }
   }
 
@@ -794,6 +590,7 @@ export class ScopeService {
         type: t.type,
         value: t.value,
         verified: t.verified,
+        verificationMethod: t.verificationMethod,
       })),
       exclusions: exclusions.map((exclusion) => ({
         type: exclusion.type as 'domain' | 'cidr',
@@ -816,7 +613,7 @@ export class ScopeService {
 
   /**
    * Check if an asset (by kind+value) falls within the scope's verified targets.
-   * - Domains: exact match or descendant match against verified domain roots
+   * - Domains: the verified host, and the names under it when its proof covers them
    * - IPs: CIDR containment against verified CIDR roots only
    * - Explicit exclusions always win
    */
@@ -827,7 +624,11 @@ export class ScopeService {
   ): Promise<boolean> {
     const [targets, exclusions] = await Promise.all([
       this.db
-        .select({ type: scopeTargets.type, value: scopeTargets.value })
+        .select({
+          type: scopeTargets.type,
+          value: scopeTargets.value,
+          verificationMethod: scopeTargets.verificationMethod,
+        })
         .from(scopeTargets)
         .where(and(eq(scopeTargets.scopeId, scopeId), eq(scopeTargets.verified, true))),
       this.db
@@ -847,7 +648,7 @@ export class ScopeService {
     return decideScopeNamespace({
       kind,
       value,
-      roots: targets as Array<{ type: 'domain' | 'cidr'; value: string }>,
+      roots: targets.map(scopeRootOf),
       exclusions: exclusions as Array<{ type: 'domain' | 'cidr'; value: string }>,
     }).allowed;
   }

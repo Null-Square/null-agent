@@ -14,9 +14,12 @@ import {
   type TriggerConfig,
   type RunTrigger,
 } from '@/db/schema';
+import { AuditService } from '@/domains/security-ops/audit/AuditService';
+import { recordAudit } from '@/domains/security-ops/audit/recordAudit';
 import { NotificationType, notifyInApp } from '@/domains/platform/notifications/notificationService';
 import { isComplianceFrameworkKey } from '@/domains/security-ops/compliance/profile';
 import { RUN_REPLAN_BLOCKED_STATUSES } from '@/domains/security-ops/runs/lifecyclePredicates';
+import type { RunPrerequisiteWarning } from '@/domains/security-ops/runs/RunLifecycleHelpers';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
 import {
   normalizeExecutionTarget,
@@ -60,6 +63,8 @@ export type AutomationRunExecutor = (params: {
     createdAt: Date;
   };
   sessionId: string | null;
+  /** What the assessment leaves out, or may not find. */
+  warnings?: RunPrerequisiteWarning[];
 }>;
 
 type AutomationServiceDeps = {
@@ -766,6 +771,24 @@ export class AutomationService {
         });
 
         triggered += 1;
+        await recordAudit(new AuditService(this.deps.db), {
+          organizationId: automation.organizationId,
+          actorId: automation.id,
+          actorType: 'system',
+          action: 'run.created',
+          resourceType: 'run',
+          resourceId: result.run.id,
+          changes: {
+            after: {
+              scopeId: automation.scopeId,
+              goal: automation.goal,
+              executionTarget: automation.executionTarget,
+              trigger: runTrigger,
+              status: result.run.status,
+            },
+          },
+          metadata: { automationId: automation.id, automationName: automation.name },
+        });
       } catch (error) {
         const appErr = toAppError(error);
         errors.push(`Automation ${automation.id}: ${appErr.message}`);

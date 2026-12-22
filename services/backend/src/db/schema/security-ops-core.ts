@@ -413,6 +413,11 @@ export const scopeTargets = pgTable(
     verificationMethod: text("verification_method"),
     verificationToken: text("verification_token"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    // The domain whose DNS record proves this one, when it is not this one's own record.
+    proofDomain: text("proof_domain"),
+    proofCheckedAt: timestamp("proof_checked_at", { withTimezone: true }),
+    // Since when the published proof has been missing. The target stays verified for a while.
+    proofMissingSince: timestamp("proof_missing_since", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({

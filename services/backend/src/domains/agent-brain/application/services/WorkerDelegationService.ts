@@ -40,11 +40,11 @@ import {
 } from '@/shared/metrics/prometheusMetrics';
 import { getEnumerationWorkerAdmissionState } from '@/domains/security-ops/runs/enumerationCapability';
 import { getControlledExploitationAdmissionState } from '@/domains/security-ops/runs/exploitationCapability';
-import { isValidIpv4Cidr } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import {
   decideScopeTargetRef,
   type ScopeNamespaceRule,
 } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
+import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
 import {
   evaluateAttackWorkerAdmission,
   type ControlledExploitationValidatedFinding,
@@ -120,27 +120,13 @@ export type WorkerCapacityCoordinator = {
   releaseWorkerCapacity(params: { runId: string; workerTaskId: string; reason: string }): Promise<void>;
 };
 
-/**
- * Resolve a concrete enumeration mission against the verified scope roots.
- *
- * Scope authorization flows downward: an authorized domain covers that name
- * and its descendants, while a subdomain never authorizes a parent or sibling.
- * CIDR roots cover contained IPv4 mission targets.  This deliberately ignores
- * URL paths, schemes, and ports because those are mission-level constraints,
- * not separate customer authorization grants.
- */
-export const isEnumerationTargetAuthorized = (
-  candidateTargetRef: string,
-  authorizedTargetRef: string,
-  exclusions: ScopeNamespaceRule[] = [],
-): boolean => decideScopeTargetRef({
-  targetRef: candidateTargetRef,
-  roots: [{
-    type: isValidIpv4Cidr(authorizedTargetRef.trim()) ? 'cidr' : 'domain',
-    value: authorizedTargetRef,
-  }],
-  exclusions,
-}).allowed;
+const readScopeRules = (value: unknown): ScopeNamespaceRule[] =>
+  Array.isArray(value)
+    ? value.filter((rule): rule is ScopeNamespaceRule =>
+        typeof rule === 'object' && rule !== null &&
+        ['domain', 'cidr'].includes(String((rule as { type?: unknown }).type)) &&
+        typeof (rule as { value?: unknown }).value === 'string')
+    : [];
 
 export class WorkerDelegationService {
   private readonly log = logger.child({ scope: 'WorkerDelegationService' });
@@ -1024,22 +1010,13 @@ export class WorkerDelegationService {
     if (runImpact === 'non_destructive' && enumeration.impactCeiling !== 'non_destructive') {
       throw new Error('enumeration_worker impact_denied');
     }
-    const allowedTargetRefs = Array.isArray(securityops.enumerationTargetRefs)
-      ? securityops.enumerationTargetRefs.filter((value): value is string => typeof value === 'string')
-      : [];
-    const exclusions = Array.isArray(securityops.enumerationExclusions)
-      ? securityops.enumerationExclusions.filter((value): value is ScopeNamespaceRule =>
-          typeof value === 'object' && value !== null &&
-          ['domain', 'cidr'].includes(String((value as { type?: unknown }).type)) &&
-          typeof (value as { value?: unknown }).value === 'string',
-        )
-      : [];
-    if (
-      allowedTargetRefs.length === 0 ||
-      !allowedTargetRefs.some(
-        (targetRef) => isEnumerationTargetAuthorized(enumeration.targetRef, targetRef, exclusions),
-      )
-    ) {
+    // Paths, schemes and ports are the mission's own limits; the scope only says which hosts.
+    const target = decideScopeTargetRef({
+      targetRef: enumeration.targetRef,
+      roots: readScopeRules(securityops.enumerationRoots),
+      exclusions: readScopeRules(securityops.enumerationExclusions),
+    });
+    if (!target.allowed) {
       throw new Error(`enumeration_worker target_not_allowlisted: ${enumeration.targetRef}`);
     }
     if (
@@ -1126,21 +1103,14 @@ export class WorkerDelegationService {
       : [];
     const verifiedTargets = Array.isArray(securityops.exploitationVerifiedTargets)
       ? securityops.exploitationVerifiedTargets.filter(
-          (value): value is { type: string; value: string; verified: boolean } =>
+          (value): value is ScopeContext['targets'][number] =>
             Boolean(value) &&
             typeof value === 'object' &&
             typeof (value as { value?: unknown }).value === 'string' &&
             (value as { verified?: unknown }).verified === true,
         )
       : [];
-    const exclusions = Array.isArray(securityops.exploitationExclusions)
-      ? securityops.exploitationExclusions.filter((value): value is ScopeNamespaceRule =>
-          Boolean(value) &&
-          typeof value === 'object' &&
-          ['domain', 'cidr'].includes(String((value as ScopeNamespaceRule).type)) &&
-          typeof (value as ScopeNamespaceRule).value === 'string',
-        )
-      : [];
+    const exclusions = readScopeRules(securityops.exploitationExclusions);
     const existingAttackWorkers = (parentSession.workerTasks ?? []).filter(
       (task) => task.workerType === 'attack_worker',
     ).length;

@@ -1028,7 +1028,7 @@ export class ProcessMessageCommand {
         const message =
           typeof data.message === 'string' && data.message.trim().length > 0
             ? data.message
-            : 'Verify target ownership for this scope before continuing.';
+            : 'Verify a target of this scope before continuing.';
         await this.deferPreTurnPrerequisite(
           sessionId,
           'scope_unverified',

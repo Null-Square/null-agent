@@ -67,6 +67,8 @@ import { createAgentRepositories } from '@/app/services/agent/agentRepositories'
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import { db } from '@/db/client';
 import { withPostgresAdvisoryLock } from '@/db/postgresAdvisoryLock';
+import { RecheckTargetProofs } from '@/domains/security-ops/scopes/RecheckTargetProofs';
+import { repeat } from './repeat';
 import { runs } from '@/db/schema';
 import { inArray } from 'drizzle-orm';
 import { mapStreamEventToTimelineEntries } from '@/domains/agent-brain/application/orchestration/utils/timelineEntries';
@@ -706,26 +708,17 @@ export const createAppContext = async (
         }),
       });
 
-      // Phase 6: evaluate due automations every 60 seconds.
-      let automationTickInFlight = false;
-      const automationEvaluationInterval = setInterval(() => {
-        if (automationTickInFlight) {
-          return;
+      repeat(lifecycle, { label: 'Automations', everyMs: 60_000 }, async () => {
+        const { errors } = await automationService.evaluateDueAutomations();
+        if (errors.length > 0) {
+          logger.error({ errors }, '[Automations] Evaluation completed with errors');
         }
-        automationTickInFlight = true;
-        void automationService
-          .evaluateDueAutomations()
-          .then((result) => {
-            if (result.errors.length > 0) {
-              logger.error({ errors: result.errors }, '[Automations] Evaluation completed with errors');
-            }
-          })
-          .catch((err) => logger.error({ err }, '[Automations] Evaluation tick failed'))
-          .finally(() => {
-            automationTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(automationEvaluationInterval);
+      });
+
+      // Owning a domain is not for ever: every published proof is looked at again once a day.
+      const targetProofs = new RecheckTargetProofs(db);
+      repeat(lifecycle, { label: 'TargetProofs', everyMs: 60 * 60_000, firstAfterMs: 2 * 60_000 }, () =>
+        withPostgresAdvisoryLock(db.$client, 'scopes:target-proofs', () => targetProofs.run()));
 
       // Threat Watch: sync advisories, match them against customer inventory,
       // and age out stale matches.
@@ -911,57 +904,22 @@ export const createAppContext = async (
       }, 60_000);
       lifecycle.trackInterval(runnerQuarantineInterval);
 
-      // Phase 2.3: retry failed automation/notification events (DLQ) every 60 seconds.
-      let failedEventsTickInFlight = false;
-      const failedEventsRetryInterval = setInterval(() => {
-        if (failedEventsTickInFlight) {
-          return;
+      // Automation and notification events that failed are tried again.
+      repeat(lifecycle, { label: 'FailedEvents', everyMs: 60_000 }, async () => {
+        const summary = await failedEventService.retryDueFailures({ automationService });
+        if (summary.failed > 0 || summary.exhausted > 0) {
+          logger.error({ summary }, '[FailedEvents] Retry cycle completed with failures');
+        } else if (summary.attempted > 0) {
+          logger.info({ summary }, '[FailedEvents] Retry cycle completed');
         }
-        failedEventsTickInFlight = true;
+      });
 
-        void failedEventService
-          .retryDueFailures({
-            automationService,
-          })
-          .then((summary) => {
-            if (summary.failed > 0 || summary.exhausted > 0) {
-              logger.error({ summary }, '[FailedEvents] Retry cycle completed with failures');
-              return;
-            }
-            if (summary.attempted > 0) {
-              logger.info({ summary }, '[FailedEvents] Retry cycle completed');
-            }
-          })
-          .catch((error) => {
-            logger.error({ err: error }, '[FailedEvents] Retry cycle failed');
-          })
-          .finally(() => {
-            failedEventsTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(failedEventsRetryInterval);
-
-      // Phase 2.3.5: reconcile stale active runs every 60 seconds.
       // RunService marks runs failed only after sustained inactivity (60 minutes by default)
       // and only when runtime checks indicate no active processing.
-      let runReconcileTickInFlight = false;
-      const runReconcileInterval = setInterval(() => {
-        if (runReconcileTickInFlight) {
-          return;
-        }
-        runReconcileTickInFlight = true;
-
-        void securityOpsRunService
-          .reconcileAllActiveRuns()
-          .then(() => startRunService.startReadyPhaseRuns())
-          .catch((error) => {
-            logger.error({ err: error }, '[Runs] Active-run reconciliation tick failed');
-          })
-          .finally(() => {
-            runReconcileTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(runReconcileInterval);
+      repeat(lifecycle, { label: 'Runs', everyMs: 60_000 }, async () => {
+        await securityOpsRunService.reconcileAllActiveRuns();
+        await startRunService.startReadyPhaseRuns();
+      });
 
       // Retention is lifecycle cleanup. SystemRecoveryWorker owns continuation.
       const { sessionRetentionAdapter } = await import('@/domains/agent-brain/adapters/SessionRetentionAdapter');

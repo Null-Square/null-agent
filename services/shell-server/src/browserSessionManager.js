@@ -49,14 +49,20 @@ const ipv4InCidr = (address, cidr) => {
   return (addressValue & mask) === (networkValue & mask);
 };
 
-const domainContains = (container, candidate) =>
-  candidate === container || candidate.endsWith(`.${container}`);
+// Same rule as the backend's scopeBoundaryPolicy: an `exact` root is one host and its www. form.
+const domainContains = (rule, candidate) =>
+  candidate === rule.value
+  || (rule.exact ? candidate === `www.${rule.value}` : candidate.endsWith(`.${rule.value}`));
 
 const normalizeScopePolicy = (input) => {
   if (!input || typeof input !== 'object' || typeof input.rulesDigest !== 'string') return null;
   const normalizeRules = (rules) => (Array.isArray(rules) ? rules : [])
     .filter((rule) => rule && (rule.type === 'domain' || rule.type === 'cidr') && typeof rule.value === 'string')
-    .map((rule) => ({ type: rule.type, value: rule.value.trim().toLowerCase() }))
+    .map((rule) => ({
+      type: rule.type,
+      value: rule.value.trim().toLowerCase(),
+      ...(rule.exact === true ? { exact: true } : {}),
+    }))
     .filter((rule) => rule.value);
   const roots = normalizeRules(input.roots);
   if (roots.length === 0) return null;
@@ -79,7 +85,7 @@ const isNetworkRequestInScope = (rawUrl, policy) => {
   const host = parsed.hostname.replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '').toLowerCase();
   const ip = parseIpv4(host);
   const matches = (rule) => ip === null
-    ? rule.type === 'domain' && domainContains(rule.value, host)
+    ? rule.type === 'domain' && domainContains(rule, host)
     : rule.type === 'cidr' && ipv4InCidr(host, rule.value);
   if (policy.exclusions.some(matches)) return false;
   return policy.roots.some(matches);

@@ -23,6 +23,11 @@ const mocks = vi.hoisted(() => ({
   detectPlatform: vi.fn(),
   listDocuments: vi.fn(),
   readDocument: vi.fn(),
+  auditLog: vi.fn(),
+}));
+
+vi.mock('@/domains/security-ops/audit/securityOpsServices', () => ({
+  securityOpsAuditService: { log: mocks.auditLog },
 }));
 
 vi.mock('@/domains/agent-brain/adapters/tools/builtins/securityopsServiceRegistry', () => ({
@@ -110,6 +115,16 @@ const makeCtx = (): ToolContext => ({
   planRuntime: {} as never,
   abortSignal: new AbortController().signal,
 });
+
+/** Each approved change leaves one line that says who approved it and that the assistant made it. */
+const expectAuditLine = (line: Record<string, unknown>) =>
+  expect(mocks.auditLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    organizationId: 'org-1',
+    actorId: 'user-1',
+    actorType: 'user',
+    metadata: { via: 'assistant', sessionId: 'session-1' },
+    ...line,
+  }));
 
 describe('securityops setup tools', () => {
   beforeEach(() => {
@@ -292,6 +307,7 @@ describe('securityops setup tools', () => {
       name: 'Acme Security',
       operationalContext: 'B2B SaaS with strict production change windows.',
     });
+    expectAuditLine({ action: 'organization.profile_updated', resourceId: 'org-1' });
   });
 
   it('updates only the selected scope brief', async () => {
@@ -313,6 +329,14 @@ describe('securityops setup tools', () => {
     expect(mocks.update).toHaveBeenCalledWith('org-1', 'scope-1', {
       mission: 'Assess the production app.',
       impactTolerance: 'non_destructive',
+    });
+    expectAuditLine({
+      action: 'scope.updated',
+      resourceId: 'scope-1',
+      changes: {
+        before: expect.objectContaining({ mission: null }),
+        after: expect.objectContaining({ mission: 'Assess the production app.' }),
+      },
     });
   });
 
@@ -339,6 +363,16 @@ describe('securityops setup tools', () => {
       value: 'https://www.example.com',
       verificationMethod: undefined,
     });
+    expectAuditLine({ action: 'scope.target_added' });
+  });
+
+  it('writes no line for a change that was refused', async () => {
+    mocks.addTarget.mockRejectedValue(new Error('example.com is already a target of this scope.'));
+
+    const result = await AddScopeTarget.run({ type: 'domain', value: 'example.com' }, makeCtx());
+
+    expect(result.ok).toBe(false);
+    expect(mocks.auditLog).not.toHaveBeenCalled();
   });
 
   it('creates automations inactive by default', async () => {
@@ -367,5 +401,6 @@ describe('securityops setup tools', () => {
         isActive: false,
       }),
     );
+    expectAuditLine({ action: 'automation.created' });
   });
 });

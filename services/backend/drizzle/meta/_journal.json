@@ -15,6 +15,13 @@
       "when": 1797954683897,
       "tag": "0001_keep_assessment_history",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797958562610,
+      "tag": "0002_proofs_reach_only_what_they_prove",
+      "breakpoints": true
     }
   ]
 }

@@ -73,5 +73,6 @@ export const createAutomationRunExecutor = (deps: RunExecutorDeps): AutomationRu
         createdAt: startResult.run.createdAt,
       },
       sessionId: startResult.sessionId,
+      warnings: startResult.warnings,
     };
   };

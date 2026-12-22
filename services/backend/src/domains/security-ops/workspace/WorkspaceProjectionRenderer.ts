@@ -7,6 +7,7 @@ import type {
   ReconProjection,
   SkillIndexEntry,
 } from './WorkspaceProjectionTypes';
+import { describeTargetReach } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import {
   compareLeadsByPriority,
   firstString,
@@ -93,7 +94,8 @@ export class WorkspaceProjectionRenderer {
       '',
       '## Targets',
       ...renderList(
-        context.targets.map((target) => `${target.type} ${target.value} (${target.verified ? 'verified' : 'unverified'})`),
+        context.targets.map((target) =>
+          `${target.value} (${describeTargetReach(target)}; ${target.verified ? 'verified' : 'NOT verified, do not test'})`),
         'no targets projected',
       ),
     ].join('\n');

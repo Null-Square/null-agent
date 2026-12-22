@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { ExecResult } from '@/domains/agent-brain/adapters/sandbox';
 import { logger } from '@/shared/logger';
 import { runnerConnectionRegistry, type RunnerConnectionRegistry } from './RunnerConnectionRegistry';
+import type { ScopeBoundarySnapshot } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 
 const DEFAULT_TIMEOUT_MS = 300_000;
 
@@ -314,11 +315,7 @@ export class RemoteExecAdapter {
     workspaceKey?: string;
     action: string;
     payload: Record<string, unknown>;
-    scopeBoundary?: {
-      rulesDigest: string;
-      roots: Array<{ type: 'domain' | 'cidr'; value: string }>;
-      exclusions: Array<{ type: 'domain' | 'cidr'; value: string }>;
-    };
+    scopeBoundary?: ScopeBoundarySnapshot;
     timeoutMs?: number;
   }): Promise<Record<string, unknown>> {
     const message = await this.request(

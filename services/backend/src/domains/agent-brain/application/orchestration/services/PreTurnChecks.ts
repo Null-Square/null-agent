@@ -41,7 +41,7 @@ const readScopeId = (session: SessionState): string | undefined => {
   return candidate?.trim();
 };
 
-const DEFAULT_SCOPE_UNVERIFIED_MESSAGE = 'Verify target ownership for this scope before continuing.';
+const DEFAULT_SCOPE_UNVERIFIED_MESSAGE = 'Verify a target of this scope before continuing.';
 
 /** Warning emitted during pre-turn checks */
 export interface PreTurnWarning {

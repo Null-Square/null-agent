@@ -14,7 +14,6 @@ const onboardingProgressSchema = z.object({
   formData: z.record(z.string(), z.unknown()),
   scopeId: z.string().nullable(),
   targetId: z.string().nullable(),
-  targetSnapshot: z.string(),
   updatedAt: z.string(),
 });
 
@@ -45,6 +44,7 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
         language: z.string().optional(),
         onboardingWelcomeSeenAt: z.string().optional(),
         onboardingCompletedAt: z.string().optional(),
+        onboardingPostponedAt: z.string().optional(),
         onboardingProgress: onboardingProgressSchema.optional(),
         communicationPreferences: z.record(z.object({
           email: z.boolean().optional(),

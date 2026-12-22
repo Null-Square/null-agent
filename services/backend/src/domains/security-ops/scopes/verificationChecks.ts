@@ -13,11 +13,19 @@ import {
   dnsVerificationHost,
   expectedVerificationValue,
   httpVerificationUrls,
+  singleAddressOf,
   txtRecordsMatchToken,
   valueMatchesToken,
+  type TargetProofMethod,
 } from '@null-ai/contracts';
 import { localSettings } from '@/config/configSchema';
-import { assertPublicHost, type HostGuardResult } from '@/shared/net/publicHostGuard';
+import {
+  assertPublicHost,
+  isPrivateHostname,
+  isPublicAddress,
+  type HostGuardResult,
+  type HostRejectionReason,
+} from '@/shared/net/publicHostGuard';
 
 export type VerificationReason =
   | 'verified'
@@ -29,6 +37,7 @@ export type VerificationReason =
 
 export interface VerificationCheck {
   verified: boolean;
+  /** Categorized outcome so the UI can guide the person (keep polling, or fix the value). */
   reason: VerificationReason;
   message: string;
 }
@@ -69,12 +78,12 @@ export async function checkDnsTxt(
   try {
     const records = await resolveTxt(host);
     if (txtRecordsMatchToken(records, token)) {
-      return { verified: true, reason: 'verified', message: 'DNS verification successful.' };
+      return { verified: true, reason: 'verified', message: `The TXT record is at ${host}.` };
     }
     return {
       verified: false,
       reason: 'mismatch',
-      message: `A TXT record exists at ${host} but the value doesn't match. Set it to: ${expected}`,
+      message: `There is a TXT record at ${host}, but with another value. It has to be: ${expected}`,
     };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code ?? '';
@@ -82,24 +91,30 @@ export async function checkDnsTxt(
       return {
         verified: false,
         reason: 'not_found',
-        message: `No TXT record found yet at ${host}. Add: ${host} TXT "${expected}". DNS can take a few minutes to propagate, then check again.`,
+        message: `There is no TXT record at ${host} yet. A new one can take a few minutes to appear.`,
       };
     }
     return {
       verified: false,
       reason: 'transient',
-      message: `DNS lookup for ${host} failed temporarily${code ? ` (${code})` : ''}. This is usually transient — check again shortly.`,
+      message: `The DNS did not answer for ${host}${code ? ` (${code})` : ''}. Try again in a moment.`,
     };
   }
 }
 
+type HostGuard = (host: string) => Promise<HostGuardResult>;
+
+/**
+ * Looks for the file on the site itself: `target` is a host name, or one public address (asked over
+ * plain HTTP, because hardly any address has a certificate of its own).
+ */
 export async function checkHttpWellKnown(
-  domain: string,
+  target: string,
   token: string | null,
   opts: {
     fetchImpl?: typeof fetch;
     urls?: string[];
-    guard?: (host: string) => Promise<HostGuardResult>;
+    guard?: HostGuard;
     /** Dependency-injection escape hatch for local network smoke tests only. */
     allowedHostnames?: readonly string[];
   } = {},
@@ -108,38 +123,29 @@ export async function checkHttpWellKnown(
     return invalid();
   }
   const expected = expectedVerificationValue(token);
-  const urls = opts.urls ?? httpVerificationUrls(domain);
+  const urls = opts.urls ?? httpVerificationUrls(target);
 
-  let reachedAnyHost = false;
   let sawNotFound = false;
-  let sawMismatch = false;
-  let mismatchUrl = '';
+  let mismatchUrl: string | null = null;
+  let refusal: string | null = null;
 
   for (const url of urls) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
     try {
-      const result = await fetchHttpVerificationUrl(url, domain, controller.signal, opts);
-      if (!result) continue;
-      const { response: res, body, finalUrl } = result;
-      reachedAnyHost = true;
-
-      if (!res.ok) {
+      const outcome = await fetchVerificationFile(url, target, controller.signal, opts);
+      if ('refusal' in outcome) {
+        refusal ??= outcome.refusal;
+        continue;
+      }
+      const { response, body, finalUrl } = outcome;
+      if (!response.ok) {
         sawNotFound = true;
         continue;
       }
-
-      const declaredLength = Number(res.headers.get('content-length') ?? '0');
-      if (declaredLength > MAX_BODY_BYTES) {
-        sawMismatch = true;
-        mismatchUrl = finalUrl;
-        continue;
+      if (Number(response.headers.get('content-length') ?? '0') <= MAX_BODY_BYTES && valueMatchesToken(body, token)) {
+        return { verified: true, reason: 'verified', message: `The file is at ${finalUrl}.` };
       }
-
-      if (valueMatchesToken(body, token)) {
-        return { verified: true, reason: 'verified', message: 'File verification successful.' };
-      }
-      sawMismatch = true;
       mismatchUrl = finalUrl;
     } catch {
       // Connection refused / TLS error / timeout for this candidate — try the next.
@@ -148,51 +154,94 @@ export async function checkHttpWellKnown(
     }
   }
 
-  if (sawMismatch) {
+  if (mismatchUrl) {
     return {
       verified: false,
       reason: 'mismatch',
-      message: `The file at ${mismatchUrl} didn't contain the expected value. Publish exactly: ${expected}`,
+      message: `The file at ${mismatchUrl} says something else. It has to contain exactly: ${expected}`,
     };
   }
   if (sawNotFound) {
     return {
       verified: false,
       reason: 'not_found',
-      message: `Verification file not found. Publish ${urls[0]} with the body: ${expected}`,
+      message: `There is no file at ${urls[0]} yet.`,
     };
   }
-  if (reachedAnyHost) {
-    return {
-      verified: false,
-      reason: 'mismatch',
-      message: `Could not read the verification file. Publish ${urls[0]} with the body: ${expected}`,
-    };
-  }
-  const hosts = urls.map((u) => safeHost(u)).filter(Boolean).join(' or ');
-  return {
-    verified: false,
-    reason: 'unreachable',
-    message: `Couldn't reach ${hosts || domain} over HTTPS. Make sure the site serves HTTPS, then publish ${urls[0]} with the body: ${expected}`,
-  };
+  return { verified: false, reason: 'unreachable', message: refusal ?? describeNoAnswer(target, urls) };
 }
+
+const describeNoAnswer = (target: string, urls: string[]): string => {
+  if (singleAddressOf(target)) {
+    return `Nothing answered at ${urls[0]}. The address itself has to serve the file, over plain HTTP (port 80).`;
+  }
+  const hosts = urls.map((url) => safeHost(url)).filter(Boolean).join(' or ');
+  return `${hosts || target} did not answer over HTTPS. The site has to be reachable from the internet, with a valid certificate.`;
+};
+
+const describeRefusedHost = (host: string, reason: HostRejectionReason): string => {
+  if (singleAddressOf(host)) return `${host} is not an address on the internet, so there is no file to fetch from it.`;
+  switch (reason) {
+    case 'private_address':
+    case 'non_public_suffix':
+      return `${host} leads to a private address, so a file there proves nothing about a public site. Use the DNS record instead.`;
+    case 'denylisted':
+      return 'Null AI does not fetch files from .gov, .mil and .int sites. Use the DNS record instead.';
+    case 'unresolvable':
+      return `${host} has no address on the internet. Check the name, or use the DNS record instead.`;
+    default:
+      return `A file cannot be fetched from ${host}. Use the DNS record instead.`;
+  }
+};
 
 /**
  * A practice target the person runs beside Null AI (the compose `lab` profile's Juice Shop) has no
  * DNS zone or web root they could put a proof on. Its proof is that the person named its host, exactly,
- * in NULL_AI_LAB_TARGETS (comma-separated host names). Nothing else verifies this way.
+ * in NULL_AI_LAB_TARGETS (comma-separated host names). Nothing else verifies this way: a name that
+ * exists on the internet is ignored there, because its owner can prove it.
  */
 export const labTargetHosts = (env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> =>
-  new Set(localSettings(env).NULL_AI_LAB_TARGETS);
+  new Set(localSettings(env).NULL_AI_LAB_TARGETS.filter(isPrivateHostname));
+
+/** What NULL_AI_LAB_TARGETS lists but cannot make a practice target. Said once at start. */
+export const ignoredLabTargets = (env: NodeJS.ProcessEnv = process.env): string[] =>
+  localSettings(env).NULL_AI_LAB_TARGETS.filter((host) => !isPrivateHostname(host));
 
 export const isLabTarget = (host: string, hosts: ReadonlySet<string> = labTargetHosts()): boolean =>
   hosts.has(host.trim().toLowerCase());
 
+/** A proof that can be looked at again: something published, or the person's own list. */
+export type StandingProofMethod = TargetProofMethod | 'lab';
+
+export interface StandingProof {
+  method: StandingProofMethod;
+  /** Where the proof is: the target itself, or the domain above it. */
+  host: string;
+  token: string | null;
+}
+
+/** Is the proof there now? */
+export const lookForProof = async ({ method, host, token }: StandingProof): Promise<VerificationCheck> => {
+  if (method === 'dns_txt') return checkDnsTxt(host, token);
+  if (method === 'http_well_known') return checkHttpWellKnown(host, token);
+  return isLabTarget(host)
+    ? { verified: true, reason: 'verified', message: `${host} is a practice target.` }
+    : { verified: false, reason: 'not_found', message: `${host} is not listed in NULL_AI_LAB_TARGETS.` };
+};
+
 const canonicalVerificationHost = (value: string): string =>
   value.trim().toLowerCase().replace(/^www\./u, '');
 
-const isAllowedVerificationHost = (domain: string, hostname: string): boolean =>
-  canonicalVerificationHost(domain) === canonicalVerificationHost(hostname);
+const isAllowedVerificationHost = (target: string, hostname: string): boolean =>
+  canonicalVerificationHost(singleAddressOf(target) ?? target) === canonicalVerificationHost(hostname);
+
+/** The target may be an address; then the address itself is what has to be public. */
+const guardVerificationHost: HostGuard = async (host) => {
+  if (!singleAddressOf(host)) return assertPublicHost(host);
+  return isPublicAddress(host)
+    ? { status: 'allowed', hostname: host, addresses: [host] }
+    : { status: 'rejected', reason: 'private_address', detail: 'not a public address' };
+};
 
 const readCappedBody = async (response: Response): Promise<string> => {
   const reader = response.body?.getReader();
@@ -224,35 +273,43 @@ const readCappedBody = async (response: Response): Promise<string> => {
   return new TextDecoder().decode(merged);
 };
 
+type FileOutcome =
+  | { response: Response; body: string; finalUrl: string }
+  /** Why the site was not asked, or not followed, in words for the person. */
+  | { refusal: string };
+
 /** Fetches ownership evidence with public-IP pinning and per-hop validation. */
-const fetchHttpVerificationUrl = async (
+const fetchVerificationFile = async (
   initialUrl: string,
-  domain: string,
+  target: string,
   signal: AbortSignal,
   opts: {
     fetchImpl?: typeof fetch;
-    guard?: (host: string) => Promise<HostGuardResult>;
+    guard?: HostGuard;
     allowedHostnames?: readonly string[];
   },
-): Promise<{ response: Response; body: string; finalUrl: string } | null> => {
+): Promise<FileOutcome> => {
   let currentUrl = initialUrl;
-  const guard = opts.guard ?? assertPublicHost;
+  const guard = opts.guard ?? guardVerificationHost;
 
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-    let parsed: URL;
-    try {
-      parsed = new URL(currentUrl);
-    } catch {
-      return null;
+    const parsed = new URL(currentUrl);
+    if (!['https:', 'http:'].includes(parsed.protocol)) {
+      return { refusal: `${initialUrl} redirects to ${parsed.protocol}//, which is not a web page.` };
     }
-    if (!['https:', 'http:'].includes(parsed.protocol)) return null;
     if (
-      !isAllowedVerificationHost(domain, parsed.hostname)
+      !isAllowedVerificationHost(target, parsed.hostname)
       && !opts.allowedHostnames?.some((host) => host.toLowerCase() === parsed.hostname.toLowerCase())
-    ) return null;
+    ) {
+      return {
+        refusal: `${initialUrl} redirects to ${parsed.hostname}. The file has to be served by the target itself.`,
+      };
+    }
 
     const verdict = await guard(parsed.hostname);
-    if (verdict.status !== 'allowed' || !verdict.addresses[0]) return null;
+    if (verdict.status !== 'allowed') {
+      return { refusal: describeRefusedHost(parsed.hostname, verdict.reason) };
+    }
 
     let agent: Agent | null = null;
     try {
@@ -269,7 +326,8 @@ const fetchHttpVerificationUrl = async (
               ...options,
               hostname: verdict.addresses[0],
               host: verdict.addresses[0],
-              servername: parsed.hostname,
+              // An address has no name to ask a certificate for.
+              servername: singleAddressOf(parsed.hostname) ? '' : parsed.hostname,
             }, callback),
           });
           return undiciFetch(currentUrl, {
@@ -282,12 +340,8 @@ const fetchHttpVerificationUrl = async (
 
       if (REDIRECT_STATUSES.has(response.status)) {
         const location = response.headers.get('location');
-        if (!location || redirects === MAX_REDIRECTS) return null;
-        try {
-          currentUrl = new URL(location, currentUrl).toString();
-        } catch {
-          return null;
-        }
+        if (!location || redirects === MAX_REDIRECTS) break;
+        currentUrl = new URL(location, currentUrl).toString();
         continue;
       }
 
@@ -300,7 +354,7 @@ const fetchHttpVerificationUrl = async (
       await (agent as Agent | null)?.destroy();
     }
   }
-  return null;
+  return { refusal: `${initialUrl} redirects without ever reaching the file.` };
 };
 
 function safeHost(url: string): string {
