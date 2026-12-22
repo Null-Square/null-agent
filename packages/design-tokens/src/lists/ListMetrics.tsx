@@ -25,6 +25,9 @@ import { cn } from '../cn';
  *   - **Flush, not boxed.** One hairline top and bottom with seams between the
  *     cells — the lattice, not a row of cards floating in space.
  *
+ * On a phone the cells stand two in a row and are smaller: a strip that fills
+ * the screen hides the list it sums up.
+ *
  * ── THE ICON IS OPTIONAL, QUIET, AND NEVER YELLOW ───────────────────────
  * `icon` is additive: sixty-odd callers pass none and are unchanged. Where one
  * is given it sits above the figure in the LABEL's tone, not the number's,
@@ -74,15 +77,19 @@ export const ListMetrics: React.FC<ListMetricsProps> = ({ label, items, classNam
       <div className="mb-3 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">{label}</div>
     ) : null}
 
-    <div className="flex flex-col md:flex-row">
+    <div className="grid grid-cols-2 md:flex">
       {items.map((item, index) => {
         const isZero = item.value === 0 || item.value === '0';
+        const isAlone = index === items.length - 1 && index % 2 === 0;
         return (
           <div
             key={item.label}
             className={cn(
-              'flex min-h-[140px] min-w-0 flex-1 flex-col px-6 py-7',
-              index !== 0 && 'border-t border-border md:border-l md:border-t-0',
+              'flex min-w-0 flex-1 flex-col border-border px-4 py-5 md:min-h-[140px] md:px-6 md:py-7',
+              isAlone && 'col-span-2',
+              index % 2 === 1 && 'border-l',
+              index > 1 && 'border-t md:border-t-0',
+              index > 0 && 'md:border-l',
             )}
           >
             {item.icon ? (
@@ -90,13 +97,13 @@ export const ListMetrics: React.FC<ListMetricsProps> = ({ label, items, classNam
                 name={item.icon}
                 size={22}
                 signalColor="currentColor"
-                className={cn('mb-5', isZero ? 'text-foreground/45' : 'text-muted-foreground')}
+                className={cn('mb-3 md:mb-5', isZero ? 'text-foreground/45' : 'text-muted-foreground')}
               />
             ) : null}
 
             <div
               className={cn(
-                'text-[3rem] font-extrabold leading-none tracking-[-0.05em] tabular-nums',
+                'text-[2rem] font-extrabold leading-none md:text-[3rem] tracking-[-0.05em] tabular-nums',
                 isZero ? 'text-foreground/45' : SEVERITY_CLASS[item.severity ?? 'none'],
               )}
             >
@@ -107,7 +114,7 @@ export const ListMetrics: React.FC<ListMetricsProps> = ({ label, items, classNam
                 </em>
               ) : null}
             </div>
-            <div className="mt-[13px] truncate text-sm text-muted-foreground">{item.label}</div>
+            <div className="mt-2 truncate md:mt-[13px] text-sm text-muted-foreground">{item.label}</div>
           </div>
         );
       })}

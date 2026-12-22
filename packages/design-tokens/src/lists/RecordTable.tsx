@@ -56,12 +56,6 @@ export interface RecordTableProps<T> {
   /** Trailing per-row controls; clicks inside do not open the row. */
   actions?: (row: T) => React.ReactNode;
   /**
-   * Every row is a grid of its own, so when rows do not all carry the same
-   * controls, give this track a fixed width: otherwise the columns before it
-   * stand somewhere else on each row.
-   */
-  actionsWidth?: string;
-  /**
    * On a phone, put the controls under the text instead of beside it. For rows
    * with more than one button, or a long one: beside them the title is left a
    * column one word wide.
@@ -103,7 +97,6 @@ export function RecordTable<T>({
   columns,
   onRowClick,
   actions,
-  actionsWidth = 'max-content',
   stackActions = false,
   rowActionLabel,
   rowAttributes,
@@ -115,7 +108,7 @@ export function RecordTable<T>({
     stripe ? '4px' : null,
     titleWidth,
     ...columns.map((column) => column.width ?? 'minmax(0,0.85fr)'),
-    actions ? actionsWidth : null,
+    actions ? 'max-content' : null,
   ].filter(Boolean) as string[];
 
   const mobileTracks = [
@@ -136,7 +129,7 @@ export function RecordTable<T>({
       }}
     >
       {hideHeader ? null : (
-        <div className="ns-record-table__head border-b border-border/60 px-6 py-4 text-[13px] font-medium text-muted-foreground">
+        <div className="ns-record-table__head border-b border-border/60 py-4 text-[13px] font-medium text-muted-foreground">
           {stripe ? <span /> : null}
           <span>{titleHeader}</span>
           {columns.map((column) => (
@@ -169,7 +162,7 @@ export function RecordTable<T>({
                 }
               : {})}
             className={cn(
-              'ns-record-table__row group border-b border-border/60 px-6 transition-colors',
+              'ns-record-table__row group border-b border-border/60 transition-colors',
               interactive &&
                 'cursor-pointer hover:bg-elevated/40 focus-visible:bg-elevated/40 focus-visible:-outline-offset-2',
               rowClassName?.(row),
@@ -180,7 +173,8 @@ export function RecordTable<T>({
             ) : null}
 
             <div className={cn('min-w-0 py-6', stackActions && 'max-md:pb-3')}>
-              <div className="truncate text-[15px] font-semibold text-foreground">{title(row)}</div>
+              {/* On a phone the title is often all that tells two rows apart, so it is shown whole. */}
+              <div className="break-words text-[15px] font-semibold text-foreground md:truncate">{title(row)}</div>
               {subtitle ? (
                 <div className="mt-1.5 truncate text-[13px] text-muted-foreground">{subtitle(row)}</div>
               ) : null}

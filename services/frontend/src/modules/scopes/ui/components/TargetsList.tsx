@@ -91,7 +91,6 @@ export default function TargetsList({
           getRowKey={rowKey}
           hideHeader
           title={targetName}
-          actionsWidth="208px"
           stackActions
           subtitle={(target) => (
             <span className="whitespace-normal">

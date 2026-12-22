@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 import { cn } from '../cn';
 
@@ -20,7 +20,8 @@ import { cn } from '../cn';
  * the label is what you are aiming at.
  *
  * On the keyboard the strip is one stop: the arrow keys move along it, and Tab
- * goes on into the content. When there are more tabs than fit, it scrolls.
+ * goes on into the content. When there are more tabs than fit, it scrolls, and
+ * keeps the open one in sight.
  */
 
 export interface StatusTabItem {
@@ -33,6 +34,8 @@ export interface StatusTabItem {
    * leave this off: a status is not somewhere you go.
    */
   icon?: React.ReactNode;
+  /** For something that is not there yet, such as a phase that has not begun. */
+  disabled?: boolean;
 }
 
 export interface StatusTabsProps {
@@ -54,61 +57,75 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
   itemAttributes,
   className,
   'aria-label': ariaLabel = 'Filter by status',
-}) => (
-  <div
-    role="tablist"
-    aria-label={ariaLabel}
-    onKeyDown={(event) => {
-      const at = items.findIndex((item) => item.value === value);
-      const next = {
-        ArrowRight: (at + 1) % items.length,
-        ArrowLeft: (at - 1 + items.length) % items.length,
-        Home: 0,
-        End: items.length - 1,
-      }[event.key];
-      if (next === undefined) return;
-      event.preventDefault();
-      onChange(items[next].value);
-      event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-    }}
-    className={cn(
-      'no-scrollbar flex items-center gap-x-1 overflow-x-auto overflow-y-hidden border-b border-border/60',
-      className,
-    )}
-  >
-    {items.map((item) => {
-      const active = item.value === value;
-      return (
-        <button
-          key={item.value}
-          type="button"
-          role="tab"
-          aria-selected={active}
-          tabIndex={active || !items.some((candidate) => candidate.value === value) ? 0 : -1}
-          {...(itemAttributes?.(item) ?? {})}
-          onClick={() => onChange(item.value)}
-          className={cn(
-            'relative flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
-            active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {item.icon ? <span className="flex flex-none">{item.icon}</span> : null}
-          {item.label}
-          {item.count != null ? (
-            <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">{item.count}</span>
-          ) : null}
-          {active ? (
-            <span
-              aria-hidden
-              className={cn(
-                'absolute inset-x-0 bottom-0 h-0.5',
-                tone === 'signal' ? 'bg-primary' : 'bg-foreground',
-              )}
-            />
-          ) : null}
-        </button>
-      );
-    })}
-  </div>
-);
+}) => {
+  const stripRef = useRef<HTMLDivElement>(null);
+  // Only the strip moves. `scrollIntoView` would take the page along.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const open = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (strip && open) strip.scrollLeft = open.offsetLeft - (strip.clientWidth - open.offsetWidth) / 2;
+  }, [value]);
+
+  return (
+    <div
+      ref={stripRef}
+      role="tablist"
+      aria-label={ariaLabel}
+      onKeyDown={(event) => {
+        const open = items.filter((item) => !item.disabled);
+        const at = open.findIndex((item) => item.value === value);
+        const next = {
+          ArrowRight: (at + 1) % open.length,
+          ArrowLeft: (at - 1 + open.length) % open.length,
+          Home: 0,
+          End: open.length - 1,
+        }[event.key];
+        if (next === undefined || !open[next]) return;
+        event.preventDefault();
+        onChange(open[next].value);
+        event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:enabled')[next]?.focus();
+      }}
+      className={cn(
+        'no-scrollbar relative flex items-center gap-x-1 overflow-x-auto overflow-y-hidden border-b border-border/60',
+        className,
+      )}
+    >
+      {items.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            disabled={item.disabled}
+            tabIndex={active || !items.some((candidate) => candidate.value === value) ? 0 : -1}
+            {...(itemAttributes?.(item) ?? {})}
+            onClick={() => onChange(item.value)}
+            className={cn(
+              'relative flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+              'disabled:cursor-default disabled:opacity-60',
+              active ? 'text-foreground' : 'text-muted-foreground enabled:hover:text-foreground',
+            )}
+          >
+            {item.icon ? <span className="flex flex-none">{item.icon}</span> : null}
+            {item.label}
+            {item.count != null ? (
+              <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">{item.count}</span>
+            ) : null}
+            {active ? (
+              <span
+                aria-hidden
+                className={cn(
+                  'absolute inset-x-0 bottom-0 h-0.5',
+                  tone === 'signal' ? 'bg-primary' : 'bg-foreground',
+                )}
+              />
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+};

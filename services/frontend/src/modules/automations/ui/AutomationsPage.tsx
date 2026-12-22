@@ -7,7 +7,6 @@ import {
   FacetSelect,
   IconButton,
   ListEmptyState,
-  ListMeta,
   ListMetrics,
   ListSkeleton,
   QueryBar,
@@ -172,16 +171,14 @@ export default function AutomationsPage() {
             titleHeader="Automation"
             titleWidth="minmax(0,1.6fr)"
             title={(automation) => automation.name}
-            subtitle={(automation) => (
-              <ListMeta
-                items={[
-                  automation.workflowDiscipline === 'compliance'
-                    ? `Compliance ${automation.complianceFrameworkKey ? COMPLIANCE_FRAMEWORK_SHORT_LABELS[automation.complianceFrameworkKey] : ''}`.trim()
-                    : 'Pentest',
-                  describeTrigger(automation.triggerConfig),
-                ]}
-              />
-            )}
+            subtitle={(automation) =>
+              [
+                automation.workflowDiscipline === 'compliance'
+                  ? `Compliance ${automation.complianceFrameworkKey ? COMPLIANCE_FRAMEWORK_SHORT_LABELS[automation.complianceFrameworkKey] : ''}`.trim()
+                  : 'Pentest',
+                describeTrigger(automation.triggerConfig),
+              ].join(' · ')
+            }
             rowActionLabel={(automation) => `Open automation: ${automation.name}`}
             rowAttributes={(automation) => ({ 'data-tour': `automation-row-${automation.id}` })}
             onRowClick={(automation) => navigate(paths.automationDetail(automation.id))}

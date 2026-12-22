@@ -50,6 +50,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PDF reports showed empty boxes in place of emoji and of Chinese, Japanese and Korean text in the Docker install.
 - In the Docker install, reloading the Assets page or opening a link to an asset showed an error page of the web server.
 - A tab that was open during an update could not open further pages. It now loads the new version by itself.
+- In lists with buttons in their rows, the column titles did not stand over their columns.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.

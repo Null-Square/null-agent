@@ -652,6 +652,14 @@
   transition: color .18s ease;
 }
 
+/* On a phone the title is shown whole. */
+@media (max-width: 639px) {
+  .ns-run-finding-list__copy strong {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 .ns-run-finding-list__copy small {
   margin-top: 4px;
   color: var(--ns-fg-muted, rgba(245, 245, 247, 0.62));
@@ -749,20 +757,40 @@
   }
 }
 
+/* The whole list is one grid, so that a column is as wide in every row as in
+   the header, whatever the rows hold. The empty track at either end, together
+   with the gap beside it, sets the text in from the edge of the row. */
+.ns-record-table {
+  display: grid;
+  column-gap: 24px;
+  grid-template-columns: 0 var(--ns-rt-cols) 0;
+}
+
 .ns-record-table__row,
 .ns-record-table__head {
   display: grid;
   align-items: center;
-  column-gap: 24px;
-  grid-template-columns: var(--ns-rt-cols);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.ns-record-table__row > :first-child,
+.ns-record-table__head > :first-child {
+  grid-column-start: 2;
 }
 
 /* A phone shows the title and what is stacked under it: no columns, so no
-   header. Said here and not with `hidden`, which loses to `display: grid`
-   above because these rules sit outside Tailwind's layers. */
+   header, and no room to give away at the edges. Said here and not with
+   `hidden`, which loses to `display: grid` above because these rules sit
+   outside Tailwind's layers. */
 @media (max-width: 767.98px) {
-  .ns-record-table__row {
+  .ns-record-table {
+    column-gap: 16px;
     grid-template-columns: var(--ns-rt-cols-sm);
+  }
+
+  .ns-record-table__row > :first-child {
+    grid-column-start: 1;
   }
 
   .ns-record-table__head {

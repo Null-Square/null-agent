@@ -19,7 +19,7 @@ export function AgentsTab({ agents }: { agents: RunAgent[] }) {
         rowActionLabel={({ name, phase }) => `Show what this agent did: ${name}${phase ? `, ${phase}` : ''}`}
         onRowClick={({ id }) => setOpenId(id)}
         columns={[
-          { key: 'phase', header: 'Phase', width: '170px', showOnMobile: true, render: ({ phase }) => phase ?? '–' },
+          { key: 'phase', header: 'Phase', width: '170px', showOnMobile: true, render: ({ phase }) => phase ?? <span className="max-md:hidden">–</span> },
           { key: 'took', header: 'Took', width: '140px', render: ({ took }) => took ?? '–' },
           {
             key: 'state',

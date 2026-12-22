@@ -70,9 +70,10 @@ export const DetailHeader: React.FC<DetailHeaderProps> = ({
       {items.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           {items.map((item, index) => (
+            // The dot stays with the entry before it, so that no line begins with one.
             <span key={index} className="flex items-center gap-3">
-              {index > 0 ? <span aria-hidden className="text-muted-foreground/40">·</span> : null}
               {item}
+              {index < items.length - 1 ? <span aria-hidden className="text-muted-foreground/40">·</span> : null}
             </span>
           ))}
         </div>

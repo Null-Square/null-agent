@@ -125,7 +125,7 @@ describe('AutomationsPage', () => {
 
     expect(await screen.findByPlaceholderText(/search automations/i)).toBeTruthy();
     expect(screen.getByText('Daily Scan')).toBeTruthy();
-    expect(screen.getByText(/^Every day at 12:00.AM \(UTC\)$/)).toBeTruthy();
+    expect(screen.getByText(/^Pentest · Every day at 12:00.AM \(UTC\)$/)).toBeTruthy();
     expect(screen.queryByText('Nightly Staging')).not.toBeInTheDocument();
   });
 
