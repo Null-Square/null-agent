@@ -1,16 +1,8 @@
-import { useAuth } from '@/modules/auth';
-import {
-  useAutomationsQuery,
-  useDeleteAutomationMutation,
-  useOrganizationMembersQuery,
-  useRunAutomationNowMutation,
-  useToggleAutomationMutation,
-} from '@/modules/security-ops/api';
+import { useAutomationsQuery } from '@/modules/security-ops/api';
 import type { Automation } from '@/modules/security-ops/types';
 import { COMPLIANCE_FRAMEWORK_SHORT_LABELS } from '@/modules/security-ops/complianceFrameworks';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
 import {
-  AlertDialog,
   Button,
   FacetSelect,
   IconButton,
@@ -22,33 +14,33 @@ import {
   RecordTable,
   StatusPill,
 } from '@null-ai/design-tokens/ui';
+import { useOrgPermissions } from '@modules/permissions';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
-import { toApiError } from '@shared/lib/apiError';
 import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
-import { Edit2, Pause, Play, Trash2 } from 'lucide-react';
+import { Edit2, Pause, Play, StepForward, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toastService } from '@shared/services/toastService';
+import { describeTrigger } from '../lib/trigger';
+import { useAutomationActions } from '../lib/useAutomationActions';
 import AutomationFormModal from './components/AutomationFormModal';
 
 type StateFilter = 'all' | 'active' | 'paused';
-type TriggerFilter = 'all' | 'scheduled' | 'event';
+type TriggerFilter = 'all' | 'schedule' | 'event';
+
+const triggerKind = ({ triggerType }: Automation): TriggerFilter => (triggerType === 'event' ? 'event' : 'schedule');
 
 /**
- * AutomationsPage — Operationalize continuous coverage with scheduled and event-driven autonomous runs.
+ * AutomationsPage — the assessments of the chosen scope that start by themselves.
  */
 export default function AutomationsPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
   const { data: automations, isLoading, error, refetch } = useAutomationsQuery();
   const { activeScopeId } = useScope();
-  const { user } = useAuth();
-  const { data: members } = useOrganizationMembersQuery({ enabled: true });
-  const currentMember = members?.find((member) => member.userId === user?.id);
-  const currentRole = currentMember?.role ?? user?.role;
-  const canManageAutomations = currentRole === 'admin' || currentRole === 'lead' || currentRole === 'owner';
+  const canManageAutomations = useOrgPermissions().has('org.automation.manage');
+  const actions = useAutomationActions();
 
   const visibleAutomations = useMemo(
     () =>
@@ -58,26 +50,22 @@ export default function AutomationsPage() {
     [activeScopeId, automations],
   );
 
-  const toggleAutomation = useToggleAutomationMutation();
-  const runNow = useRunAutomationNowMutation();
-  const deleteAutomation = useDeleteAutomationMutation();
   const [showCreate, setShowCreate] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<Automation | null>(null);
-  const [automationToDelete, setAutomationToDelete] = useState<Automation | null>(null);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
   const [triggerFilter, setTriggerFilter] = useState<TriggerFilter>('all');
 
   const activeCount = visibleAutomations.filter((automation) => automation.isActive).length;
-  const scheduledCount = visibleAutomations.filter((automation) => automation.triggerType === 'scheduled').length;
+  const scheduledCount = visibleAutomations.filter((automation) => triggerKind(automation) === 'schedule').length;
 
   const filteredAutomations = useMemo(() => visibleAutomations.filter((automation) => {
     if (stateFilter === 'active' && !automation.isActive) return false;
     if (stateFilter === 'paused' && automation.isActive) return false;
-    if (triggerFilter !== 'all' && automation.triggerType !== triggerFilter) return false;
+    if (triggerFilter !== 'all' && triggerKind(automation) !== triggerFilter) return false;
     if (!search.trim()) return true;
     const query = search.trim().toLowerCase();
-    return [automation.name, automation.scopeName].filter(Boolean).some((value) => String(value).toLowerCase().includes(query));
+    return `${automation.name} ${automation.goal}`.toLowerCase().includes(query);
   }), [search, stateFilter, triggerFilter, visibleAutomations]);
 
   const hasQuery = Boolean(search.trim()) || stateFilter !== 'all' || triggerFilter !== 'all';
@@ -111,7 +99,7 @@ export default function AutomationsPage() {
                 { label: 'Automations', value: visibleAutomations.length },
                 { label: 'Active', value: activeCount, severity: 'signal' },
                 { label: 'Paused', value: visibleAutomations.length - activeCount },
-                { label: 'Scheduled', value: scheduledCount },
+                { label: 'On a schedule', value: scheduledCount },
               ]}
             />
 
@@ -140,8 +128,8 @@ export default function AutomationsPage() {
                     onChange={(value) => setTriggerFilter(value as TriggerFilter)}
                     options={[
                       { value: 'all', label: 'All triggers', count: visibleAutomations.length },
-                      { value: 'scheduled', label: 'Scheduled', count: scheduledCount },
-                      { value: 'event', label: 'Event', count: visibleAutomations.length - scheduledCount },
+                      { value: 'schedule', label: 'On a schedule', count: scheduledCount },
+                      { value: 'event', label: 'When something happens', count: visibleAutomations.length - scheduledCount },
                     ]}
                   />
                 </>
@@ -159,7 +147,7 @@ export default function AutomationsPage() {
             title={hasQuery ? 'No automations match this query' : 'No automations yet'}
             description={
               hasQuery
-                ? `Your filters narrow ${visibleAutomations.length} automations down to none.`
+                ? 'Change the search or the filters to see more.'
                 : 'Test this scope every week, or whenever something new appears on it, without starting it by hand.'
             }
             action={
@@ -187,11 +175,10 @@ export default function AutomationsPage() {
             subtitle={(automation) => (
               <ListMeta
                 items={[
-                  automation.scopeName,
                   automation.workflowDiscipline === 'compliance'
                     ? `Compliance ${automation.complianceFrameworkKey ? COMPLIANCE_FRAMEWORK_SHORT_LABELS[automation.complianceFrameworkKey] : ''}`.trim()
                     : 'Pentest',
-                  automation.triggerType,
+                  describeTrigger(automation.triggerConfig),
                 ]}
               />
             )}
@@ -203,18 +190,27 @@ export default function AutomationsPage() {
                 key: 'state',
                 header: 'State',
                 width: '130px',
-                render: (automation) => (
-                  <StatusPill tone={automation.isActive ? 'signal' : 'neutral'} pulse={automation.isActive}>
-                    {automation.isActive ? 'Active' : 'Paused'}
-                  </StatusPill>
-                ),
+                render: (automation) =>
+                  automation.isActive && automation.deferredReason ? (
+                    <StatusPill tone="warning">Could not start</StatusPill>
+                  ) : (
+                    <StatusPill tone={automation.isActive ? 'signal' : 'neutral'} pulse={automation.isActive}>
+                      {automation.isActive ? 'Active' : 'Paused'}
+                    </StatusPill>
+                  ),
                 showOnMobile: true,
               },
               {
-                key: 'last-run',
-                header: 'Last run',
-                width: '150px',
-                mono: true,
+                key: 'next',
+                header: 'Next',
+                width: '140px',
+                align: 'end',
+                render: (automation) => <TimeAgo date={automation.isActive ? automation.nextRunAt : null} />,
+              },
+              {
+                key: 'last',
+                header: 'Last',
+                width: '140px',
                 align: 'end',
                 render: (automation) => <TimeAgo date={automation.lastRunAt} />,
               },
@@ -227,45 +223,30 @@ export default function AutomationsPage() {
                   <IconButton
                     aria-label={`Run ${automation.name} now`}
                     title="Run now"
-                    onClick={() => {
-                      runNow.mutate(automation.id, {
-                        onSuccess: () => toastService.success('Assessment started'),
-                        onError: (error) => {
-                          const apiError = toApiError(error);
-                          toastService.error('Could not start the assessment', apiError.userMessage ?? apiError.message);
-                        },
-                      });
-                    }}
+                    disabled={actions.isStarting(automation.id)}
+                    onClick={() => actions.start(automation)}
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    <StepForward className="h-3.5 w-3.5" />
                   </IconButton>
                   <IconButton
-                    aria-label={automation.isActive ? `Pause ${automation.name}` : `Resume ${automation.name}`}
+                    aria-label={`${automation.isActive ? 'Pause' : 'Resume'} ${automation.name}`}
                     title={automation.isActive ? 'Pause' : 'Resume'}
-                    onClick={() => {
-                      toggleAutomation.mutate(automation.id, {
-                        onError: (error) =>
-                          toastService.error('Could not change this automation', toApiError(error).message),
-                      });
-                    }}
+                    disabled={actions.isToggling(automation.id)}
+                    onClick={() => actions.toggle(automation)}
                   >
                     {automation.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </IconButton>
                   <IconButton
                     aria-label={`Edit ${automation.name}`}
                     title="Edit"
-                    onClick={() => {
-                      setEditingAutomation(automation);
-                    }}
+                    onClick={() => setEditingAutomation(automation)}
                   >
                     <Edit2 className="h-3.5 w-3.5" />
                   </IconButton>
                   <IconButton
                     aria-label={`Delete ${automation.name}`}
                     title="Delete"
-                    onClick={() => {
-                      setAutomationToDelete(automation);
-                    }}
+                    onClick={() => void actions.remove(automation)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </IconButton>
@@ -278,26 +259,6 @@ export default function AutomationsPage() {
 
       <AutomationFormModal open={showCreate} onClose={() => setShowCreate(false)} />
       <AutomationFormModal open={Boolean(editingAutomation)} automation={editingAutomation} onClose={() => setEditingAutomation(null)} />
-      
-      <AlertDialog
-        isOpen={Boolean(automationToDelete)}
-        title="Delete this automation?"
-        description={`"${automationToDelete?.name}" stops starting assessments. The assessments it already ran stay.`}
-        confirmLabel="Delete automation"
-        variant="danger"
-        onConfirm={() => {
-            if (automationToDelete) {
-                deleteAutomation.mutate(automationToDelete.id, {
-                    onSuccess: () => {
-                        toastService.success('Automation deleted');
-                        setAutomationToDelete(null);
-                    },
-                    onError: (error) => toastService.error('Could not delete this automation', toApiError(error).message),
-                });
-            }
-        }}
-        onCancel={() => setAutomationToDelete(null)}
-      />
     </SettingsLayout>
   );
 }

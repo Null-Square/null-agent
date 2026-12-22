@@ -1,22 +1,45 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Button,
+  cn,
+  Input,
+  Label,
+  Modal,
+  ModalContent,
+  ModalFooter,
+  NativeSelect,
+  SegmentedControl,
+  Textarea,
+} from '@null-ai/design-tokens/ui';
 import {
   useCreateAutomationMutation,
   useUpdateAutomationMutation,
   type Automation,
 } from '@/modules/security-ops/api';
-import type { ComplianceFrameworkKey, ExecutionTarget, RunWorkflowDiscipline } from '@/modules/security-ops/types';
-import {
-  COMPLIANCE_FRAMEWORK_OPTIONS,
-  COMPLIANCE_FRAMEWORK_SHORT_LABELS,
-} from '@/modules/security-ops/complianceFrameworks';
-import { useScope } from '@shared/contexts/ScopeContext';
+import { COMPLIANCE_FRAMEWORK_OPTIONS } from '@/modules/security-ops/complianceFrameworks';
+import type {
+  AutomationEventType,
+  ComplianceFrameworkKey,
+  ExecutionTarget,
+  RunWorkflowDiscipline,
+} from '@/modules/security-ops/types';
 import { getModelEffortLabel, useAvailableModelsQuery } from '@/modules/sessions/api';
-import { toastService } from '@shared/services/toastService';
+import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { useScope } from '@shared/contexts/ScopeContext';
 import { toApiError } from '@shared/lib/apiError';
-import { Clock, Target, Shield, Info, ChevronLeft, CheckCircle2, ClipboardCheck } from 'lucide-react';
-import { cn } from '@/shared/lib/utils';
-import { ExecutionTargetSelector } from '@shared/ui/ExecutionTargetSelector';
-import { Modal, ModalContent, ModalFooter } from '@null-ai/design-tokens/ui';
+import { toastService } from '@shared/services/toastService';
+import {
+  DAY_NAMES,
+  describeTrigger,
+  EVENT_LABELS,
+  isComplete,
+  timezoneOptions,
+  toDraft,
+  toTriggerConfig,
+  type Frequency,
+  type TriggerDraft,
+} from '../../lib/trigger';
 
 interface AutomationFormModalProps {
   open: boolean;
@@ -24,599 +47,304 @@ interface AutomationFormModalProps {
   automation?: Automation | null;
 }
 
-const DAYS_OF_WEEK = [
-  { short: 'S', value: 0 },
-  { short: 'M', value: 1 },
-  { short: 'T', value: 2 },
-  { short: 'W', value: 3 },
-  { short: 'T', value: 4 },
-  { short: 'F', value: 5 },
-  { short: 'S', value: 6 },
-];
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const FREQUENCIES: Record<Frequency, string> = {
+  daily: 'Every day',
+  weekly: 'Every week',
+  monthly: 'Every month',
+  interval: 'Every few hours',
+  custom: 'Cron pattern',
+};
 
-const HOURS = Array.from({ length: 12 }, (_, i) => i === 0 ? 12 : i);
-const MINUTES = ['00', '15', '30', '45'];
+/** Each opening is a new form, so it always starts from the automation as it is now. */
+export default function AutomationFormModal({ open, ...form }: AutomationFormModalProps) {
+  return open ? <AutomationForm key={form.automation?.id} {...form} /> : null;
+}
 
-export default function AutomationFormModal({ open, onClose, automation }: AutomationFormModalProps) {
+function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 'open'>) {
+  const paths = useAppPaths();
   const { activeScopeId, scopes } = useScope();
   const createAutomation = useCreateAutomationMutation();
   const updateAutomation = useUpdateAutomationMutation();
-  const { data: availableModels = [], isLoading: modelsLoading } = useAvailableModelsQuery();
+  const { data: models = [] } = useAvailableModelsQuery();
 
-  const [currentStep, setCurrentStep] = useState(1);
-  const [name, setName] = useState('');
-  const [modelCategory, setModelCategory] = useState('');
-  const [workflowDiscipline, setWorkflowDiscipline] = useState<RunWorkflowDiscipline>('pentest');
-  const [complianceFrameworkKey, setComplianceFrameworkKey] = useState<ComplianceFrameworkKey>('soc2');
-  const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>('cloud');
-  const [goal, setGoal] = useState('');
-  
-  const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
-  const [selectedDays, setSelectedDays] = useState<number[]>([1]); 
-  const [hour, setHour] = useState(9);
-  const [minute, setMinute] = useState('00');
-  const [ampm, setAmpm] = useState<'AM' | 'PM'>('AM');
-  const [timezone] = useState('UTC');
-  const [isActive, setIsActive] = useState(true);
-  
+  const scopeId = automation?.scopeId ?? activeScopeId ?? '';
+  const scope = scopes.find((candidate) => candidate.id === scopeId);
+  const frameworks = COMPLIANCE_FRAMEWORK_OPTIONS.filter(({ key }) => scope?.complianceFrameworks?.includes(key));
+
+  const [name, setName] = useState(automation?.name ?? '');
+  const [goal, setGoal] = useState(automation?.goal ?? '');
+  const [discipline, setDiscipline] = useState<RunWorkflowDiscipline>(automation?.workflowDiscipline ?? 'pentest');
+  const [chosenFramework, setChosenFramework] = useState(automation?.complianceFrameworkKey ?? null);
+  const [modelCategory, setModelCategory] = useState(automation?.modelCategory ?? null);
+  const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>(automation?.executionTarget ?? 'cloud');
+  const [savedTrigger] = useState(() => toDraft(automation?.triggerConfig));
+  const [trigger, setTrigger] = useState(savedTrigger);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const isEditing = Boolean(automation);
+  const framework = frameworks.find(({ key }) => key === chosenFramework)?.key ?? frameworks[0]?.key ?? null;
+  const runnerName = scope?.attachedRunner?.name;
+  const isCompliance = discipline === 'compliance';
+  const canSubmit = Boolean(name.trim() && goal.trim() && (!isCompliance || framework) && isComplete(trigger));
   const isPending = createAutomation.isPending || updateAutomation.isPending;
-  
-  
-  const defaultModelCategory = useMemo(
-    () => availableModels.find((model) => model.isDefault)?.id ?? availableModels[0]?.id ?? '',
-    [availableModels],
-  );
-  const selectedScopeId = automation?.scopeId ?? activeScopeId ?? '';
-  const selectedScope = useMemo(
-    () => scopes.find((scope) => scope.id === selectedScopeId) ?? null,
-    [scopes, selectedScopeId],
-  );
-  const attachedRunner = selectedScope?.attachedRunner ?? null;
-  const assignedComplianceFrameworkOptions = useMemo(() => {
-    const assignedFrameworks = new Set(selectedScope?.complianceFrameworks ?? []);
-    return COMPLIANCE_FRAMEWORK_OPTIONS.filter((option) => assignedFrameworks.has(option.key));
-  }, [selectedScope?.complianceFrameworks]);
-  const hasSelectedAssignedComplianceFramework = assignedComplianceFrameworkOptions.some(
-    (option) => option.key === complianceFrameworkKey,
-  );
-  const selectedComplianceFrameworkLabel =
-    hasSelectedAssignedComplianceFramework
-      ? COMPLIANCE_FRAMEWORK_SHORT_LABELS[complianceFrameworkKey] ?? complianceFrameworkKey.toUpperCase()
-      : null;
-  const canUseAttachedRunner = Boolean(attachedRunner);
 
-  useEffect(() => {
-    if (!open) return;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSubmit || isPending) return;
     setSubmitError(null);
-    setCurrentStep(1);
 
-    if (automation) {
-      setName(automation.name);
-      setModelCategory(automation.modelCategory ?? '');
-      setWorkflowDiscipline(automation.workflowDiscipline ?? 'pentest');
-      setComplianceFrameworkKey(automation.complianceFrameworkKey ?? 'soc2');
-      setExecutionTarget(automation.executionTarget ?? 'cloud');
-      setGoal(automation.goal);
-      setIsActive(automation.isActive);
-
-      if (automation.triggerConfig.type === 'scheduled') {
-        const cron = automation.triggerConfig.cron;
-        if (cron === '0 0 * * *') setFrequency('daily');
-        else if (cron.includes(' * * ')) {
-             setFrequency('weekly');
-             const parts = cron.split(' ');
-             const day = parseInt(parts[4]);
-             if (!isNaN(day)) setSelectedDays([day]);
-        }
-        else if (cron.endsWith(' 1 * *')) setFrequency('monthly');
-      }
-      return;
-    }
-
-    setName('');
-    setModelCategory('');
-    setWorkflowDiscipline('pentest');
-    setComplianceFrameworkKey('soc2');
-    setExecutionTarget('cloud');
-    setGoal('');
-    setFrequency('weekly');
-    setSelectedDays([1]);
-    setHour(9);
-    setMinute('00');
-    setAmpm('AM');
-    setIsActive(true);
-  }, [open, automation]);
-
-  useEffect(() => {
-    if (!open) return;
-    if (modelCategory || !defaultModelCategory) return;
-    setModelCategory(defaultModelCategory);
-  }, [defaultModelCategory, modelCategory, open]);
-
-  useEffect(() => {
-    if (!canUseAttachedRunner && executionTarget === 'scope_runner') {
-      setExecutionTarget('cloud');
-    }
-  }, [canUseAttachedRunner, executionTarget]);
-
-  useEffect(() => {
-    if (!open || assignedComplianceFrameworkOptions.length === 0) return;
-    if (hasSelectedAssignedComplianceFramework) return;
-    const firstAssignedFramework = assignedComplianceFrameworkOptions[0];
-    if (firstAssignedFramework) {
-      setComplianceFrameworkKey(firstAssignedFramework.key);
-    }
-  }, [
-    assignedComplianceFrameworkOptions,
-    hasSelectedAssignedComplianceFramework,
-    open,
-  ]);
-
-  const compiledCron = useMemo(() => {
-      const hour24 = ampm === 'PM' ? (hour === 12 ? 12 : hour + 12) : (hour === 12 ? 0 : hour);
-      if (frequency === 'daily') return `${minute} ${hour24} * * *`;
-      if (frequency === 'weekly') return `${minute} ${hour24} * * ${selectedDays.join(',')}`;
-      if (frequency === 'monthly') return `${minute} ${hour24} 1 * *`;
-      return '0 9 * * 1';
-  }, [ampm, frequency, hour, minute, selectedDays]);
-
-  const scheduleSummary = useMemo(() => {
-      const timeStr = `${hour}:${minute} ${ampm}`;
-      if (frequency === 'daily') return `Every day at ${timeStr} ${timezone}`;
-      if (frequency === 'weekly') {
-          const names = selectedDays.map(d => DAYS_OF_WEEK.find(dw => dw.value === d)?.short).join(', ');
-          return `Weekly on ${names} at ${timeStr} ${timezone}`;
-      }
-      return `Monthly on the 1st at ${timeStr} ${timezone}`;
-  }, [frequency, selectedDays, hour, minute, ampm, timezone]);
-
-  if (!open) return null;
-
-  const handleSubmit = async () => {
-    if (!name.trim()) {
-      toastService.error('Missing field', 'Automation name is required.');
-      return;
-    }
-    if (!selectedScopeId) {
-      toastService.error('Missing field', 'Target scope context is missing.');
-      return;
-    }
-    if (!goal.trim()) {
-      toastService.error('Missing field', 'Strategic mission goal is required.');
-      return;
-    }
-    if (workflowDiscipline === 'compliance' && !hasSelectedAssignedComplianceFramework) {
-      toastService.error('Missing field', 'Assign a compliance framework to this scope before using compliance automations.');
-      return;
-    }
-
-    if (executionTarget === 'scope_runner' && !attachedRunner) {
-      setSubmitError('Attach a private runner to this scope before selecting scope-runner execution.');
-      return;
-    }
-
-    const payload = {
+    const settings = {
       name: name.trim(),
-      scopeId: selectedScopeId,
-      modelCategory,
-      workflowDiscipline,
-      complianceFrameworkKey: workflowDiscipline === 'compliance' ? complianceFrameworkKey : null,
-      executionTarget,
       goal: goal.trim(),
-      triggerType: 'scheduled' as const,
-      triggerConfig: {
-          type: 'scheduled' as const,
-          cron: compiledCron,
-          timezone,
-      },
-      isActive,
+      modelCategory,
+      workflowDiscipline: discipline,
+      complianceFrameworkKey: isCompliance ? framework : null,
+      executionTarget,
     };
-
-    const mutation = isEditing
-      ? updateAutomation.mutateAsync({ id: automation!.id, ...payload })
-      : createAutomation.mutateAsync(payload);
-
-    mutation
-      .then(() => {
-        toastService.success('Settings Saved', isEditing ? 'Automation updated.' : 'Automation initialized.');
-        onClose();
-      })
-      .catch((error) => {
-        const apiError = toApiError(error);
-        setSubmitError(apiError.userMessage || apiError.message || 'Operation failed');
-      });
+    const triggerConfig = toTriggerConfig(trigger);
+    const when = { triggerType: triggerConfig.type, triggerConfig };
+    try {
+      if (automation) {
+        // The trigger is only sent when it was changed here: it can hold more than this form shows.
+        await updateAutomation.mutateAsync({ id: automation.id, ...settings, ...(trigger === savedTrigger ? {} : when) });
+        toastService.success('Automation saved');
+      } else {
+        await createAutomation.mutateAsync({ scopeId, ...settings, ...when, isActive: true });
+        toastService.success('Automation created', describeTrigger(triggerConfig));
+      }
+      onClose();
+    } catch (error) {
+      const apiError = toApiError(error);
+      setSubmitError(apiError.userMessage ?? apiError.message);
+    }
   };
 
-  const steps = [
-    { id: 1, label: 'Identity', icon: Shield },
-    { id: 2, label: 'Strategy', icon: Target },
-    { id: 3, label: 'Schedule', icon: Clock },
-    { id: 4, label: 'Confirm', icon: CheckCircle2 },
-  ];
-
-  const isStep1Valid =
-    name.trim().length > 0 &&
-    modelCategory !== '' &&
-    (workflowDiscipline === 'pentest' || hasSelectedAssignedComplianceFramework);
-  const isStep2Valid = goal.trim().length > 0;
-
   return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      title={isEditing ? 'Configure automation' : 'New automation'}
-      size="md"
-    >
-        {/* Stepper */}
-        <div className="border-b border-border px-6 py-5">
-            <div className="flex items-center gap-4">
-                {steps.map((step) => (
-                    <div key={step.id} className="flex-1 flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between">
-                            <span className={cn(
-                                "text-[10px] font-semibold transition-colors",
-                                currentStep === step.id ? "text-primary" : currentStep > step.id ? "text-success" : "text-muted-foreground/40"
-                            )}>
-                                {step.label}
-                            </span>
-                            {currentStep > step.id && <CheckCircle2 className="h-3 w-3 text-success" />}
-                        </div>
-                        <div className={cn(
-                            "h-1 transition-all duration-500",
-                            currentStep >= step.id ? (currentStep > step.id ? "bg-success" : "bg-primary") : "bg-border/40"
-                        )} />
-                    </div>
-                ))}
-            </div>
-        </div>
-
-        <ModalContent className="min-h-[340px] justify-center">
-            
-            {/* STEP 1: IDENTITY */}
-            {currentStep === 1 && (
-                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-400">
-                    <div className="space-y-5">
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-muted-foreground">Automation name</label>
-                            <input
-                                type="text"
-                                value={name}
-                                onChange={(e) => setName(e.target.value)}
-                                placeholder="e.g. Perimeter Monitor"
-                                className="w-full bg-background border border-border/75 h-10 text-xs px-4 text-foreground focus:border-primary outline-none placeholder:text-muted-foreground/45"
-                                autoFocus
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <label className="text-xs font-semibold text-muted-foreground">Agent path</label>
-                            <div className={cn("grid gap-2", "grid-cols-2")}>
-                                {([
-                                    { value: 'pentest', label: 'Pentest', icon: Shield },
-                                    { value: 'compliance', label: 'Compliance', icon: ClipboardCheck },
-                                ] as const).map((option) => {
-                                    const Icon = option.icon;
-                                    const selected = workflowDiscipline === option.value;
-                                    return (
-                                        <button
-                                            type="button"
-                                            key={option.value}
-                                            aria-pressed={selected}
-                                            onClick={() => setWorkflowDiscipline(option.value)}
-                                            className={cn(
-                                                "h-11 border px-3 text-xs font-semibold transition-all inline-flex items-center justify-center gap-2",
-                                                selected
-                                                    ? "border-primary bg-primary text-primary-foreground"
-                                                    : "border-border/60 bg-background text-muted-foreground hover:bg-muted/10 hover:text-foreground"
-                                            )}
-                                        >
-                                            <Icon className="h-3.5 w-3.5" />
-                                            {option.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                        {workflowDiscipline === 'compliance' && (
-                            <div className="space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
-                                <label className="text-xs font-semibold text-muted-foreground">Compliance framework</label>
-                                {assignedComplianceFrameworkOptions.length > 0 ? (
-                                    <select
-                                        value={hasSelectedAssignedComplianceFramework ? complianceFrameworkKey : assignedComplianceFrameworkOptions[0]?.key ?? complianceFrameworkKey}
-                                        onChange={(e) => setComplianceFrameworkKey(e.target.value as ComplianceFrameworkKey)}
-                                        className="w-full bg-background border border-border/75 h-10 text-xs px-3 text-foreground focus:border-primary outline-none"
-                                    >
-                                        {assignedComplianceFrameworkOptions.map((framework) => (
-                                            <option key={framework.key} value={framework.key} className="bg-background text-foreground">
-                                                {framework.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                ) : (
-                                    <div className="w-full bg-muted/5 border border-border/75 min-h-10 text-xs px-3 py-2.5 text-muted-foreground">
-                                        No compliance frameworks assigned to this scope.
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-muted-foreground">Intelligence category</label>
-                            <select
-                                value={modelCategory}
-                                onChange={(e) => setModelCategory(e.target.value)}
-                                disabled={modelsLoading}
-                                className="w-full bg-background border border-border/75 h-10 text-xs px-3 text-foreground focus:border-primary outline-none"
-                            >
-                                {availableModels.map((model) => (
-                                    <option key={model.id} value={model.id} className="bg-background text-foreground">{getModelEffortLabel(model)}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="space-y-2">
-                            <label className="text-xs font-semibold text-muted-foreground">Execution target</label>
-                            <div>
-                                <ExecutionTargetSelector
-                                    value={executionTarget}
-                                    onChange={setExecutionTarget}
-                                    runnerName={attachedRunner?.name}
-                                    className="w-full h-11 text-xs"
-                                />
-                            </div>
-                            <p className="text-[10px] text-muted-foreground font-medium mt-1">
-                              {attachedRunner
-                                ? `Attached runner available: ${attachedRunner.name} (${attachedRunner.status})`
-                                : 'No private runner attached. Runs on this computer only.'}
-                            </p>
-                        </div>
-                    </div>
-                    <div className="p-4 bg-primary/5 border border-border/40 flex items-center gap-3">
-                         <Shield className="h-4 w-4 text-primary opacity-50" />
-                         <div>
-                            <p className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wider leading-none mb-1">Targeting context</p>
-                            <p className="text-xs font-semibold text-foreground">Active scope: {selectedScope?.name || 'All scopes'}</p>
-                         </div>
-                    </div>
-                </div>
+    <Modal isOpen onClose={onClose} title={automation ? 'Edit automation' : 'New automation'} size="md">
+      <form onSubmit={(event) => void submit(event)}>
+        <ModalContent>
+          <Field label="Name">
+            {(id) => (
+              <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekly check" autoFocus />
             )}
+          </Field>
 
-            {/* STEP 2: STRATEGY */}
-            {currentStep === 2 && (
-                <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-400">
-                    <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-muted-foreground">Strategic mission goal</label>
-                        <textarea
-                            value={goal}
-                            onChange={(e) => setGoal(e.target.value)}
-                            rows={6}
-                            placeholder="Describe the specialized strategy for this automation..."
-                            className="w-full bg-background border border-border/75 p-4 text-xs leading-relaxed min-h-[140px] text-foreground focus:border-primary outline-none placeholder:text-muted-foreground/45 resize-none"
-                            autoFocus
-                        />
-                        <div className="flex items-center gap-1.5 px-1 opacity-60">
-                            <Info className="h-3.5 w-3.5 text-muted-foreground" />
-                            <p className="text-[10px] text-muted-foreground font-medium">Specific goals enable the security agent to prioritize vulnerabilities better.</p>
-                        </div>
-                    </div>
-                </div>
+          <Field label="Goal" hint={scope ? `Each time, it starts an assessment of ${scope.name} with this goal.` : undefined}>
+            {(id) => (
+              <Textarea
+                id={id}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+                placeholder="Look for new weaknesses, and check again whether the open risks are fixed."
+              />
             )}
+          </Field>
 
-            {/* STEP 3: SCHEDULE */}
-            {currentStep === 3 && (
-                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-400">
-                    <div className="space-y-5">
-                        {/* Frequency */}
-                        <div className="space-y-2">
-                            <label className="text-xs font-semibold text-muted-foreground">Recurrence frequency</label>
-                            <div className="flex gap-2">
-                                {(['daily', 'weekly', 'monthly'] as const).map(f => (
-                                    <button
-                                        type="button"
-                                        key={f}
-                                        onClick={() => setFrequency(f)}
-                                        className={cn(
-                                            "flex-1 h-10 text-xs font-semibold border transition-all",
-                                            frequency === f ? "bg-primary border-primary text-primary-foreground" : "bg-background border-border/60 text-muted-foreground hover:bg-muted/10"
-                                        )}
-                                    >
-                                        {f}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+          <div>
+            <GroupLabel>Kind</GroupLabel>
+            <SegmentedControl<RunWorkflowDiscipline>
+              tone="label"
+              label="Kind"
+              value={discipline}
+              onChange={setDiscipline}
+              options={[
+                { value: 'pentest', label: 'Pentest' },
+                { value: 'compliance', label: 'Compliance' },
+              ]}
+            />
+            {isCompliance && !framework ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                This scope has no compliance framework yet.{' '}
+                <Link to={paths.scopeDetail(scopeId)} className="text-foreground underline underline-offset-4">
+                  Choose one on the scope page
+                </Link>
+                .
+              </p>
+            ) : null}
+          </div>
 
-                        {/* Days (Weekly) */}
-                        {frequency === 'weekly' && (
-                            <div className="space-y-2 animate-in fade-in slide-in-from-top-2 duration-300">
-                                <label className="text-xs font-semibold text-muted-foreground">Active days</label>
-                                <div className="flex justify-between gap-1">
-                                    {DAYS_OF_WEEK.map(dw => {
-                                        const isSelected = selectedDays.includes(dw.value);
-                                        return (
-                                            <button
-                                                type="button"
-                                                key={dw.value}
-                                                onClick={() => {
-                                                    if (isSelected) {
-                                                        if (selectedDays.length > 1) setSelectedDays(prev => prev.filter(d => d !== dw.value));
-                                                    } else {
-                                                        setSelectedDays(prev => [...prev, dw.value].sort());
-                                                    }
-                                                }}
-                                                className={cn(
-                                                    "h-8 w-8 flex-1 text-[10px] font-bold transition-all border",
-                                                    isSelected ? "bg-foreground border-foreground text-background" : "bg-background border-border/40 text-muted-foreground hover:border-border"
-                                                )}
-                                            >
-                                                {dw.short}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
+          {isCompliance && framework ? (
+            <Field label="Framework">
+              {(id) => (
+                <NativeSelect
+                  id={id}
+                  value={framework}
+                  onChange={(e) => setChosenFramework(e.target.value as ComplianceFrameworkKey)}
+                >
+                  {frameworks.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                </NativeSelect>
+              )}
+            </Field>
+          ) : null}
 
-                        {/* Time & Timezone */}
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-xs font-semibold text-muted-foreground">Execution time</label>
-                                <div className="flex items-center gap-1.5">
-                                    <select value={hour} onChange={(e) => setHour(parseInt(e.target.value))} className="h-10 bg-background border border-border/75 text-xs px-2 flex-1 outline-none">
-                                        {HOURS.map(h => <option key={h} value={h === 12 ? (ampm === 'AM' ? 12 : 12) : h}>{h}</option>)}
-                                    </select>
-                                    <select value={minute} onChange={(e) => setMinute(e.target.value)} className="h-10 bg-background border border-border/75 text-xs px-2 w-14 outline-none">
-                                        {MINUTES.map(m => <option key={m} value={m}>{m}</option>)}
-                                    </select>
-                                    <button 
-                                        type="button"
-                                        onClick={() => setAmpm(prev => prev === 'AM' ? 'PM' : 'AM')} 
-                                        className="h-10 px-3 bg-muted/10 border border-border/60 text-xs font-semibold text-foreground hover:bg-muted/20 transition-all"
-                                    >
-                                        {ampm}
-                                    </button>
-                                </div>
-                            </div>
+          <TriggerFields value={trigger} onChange={setTrigger} />
 
-                            <div className="space-y-2">
-                                <label className="text-xs font-semibold text-muted-foreground">Timezone</label>
-                                <select value={timezone} disabled className="h-10 bg-muted/10 border border-border/75 text-xs px-3 w-full outline-none text-muted-foreground cursor-not-allowed">
-                                    <option value="UTC">UTC (Global default)</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
+          {models.length > 1 ? (
+            <Field label="Model effort">
+              {(id) => (
+                <NativeSelect id={id} value={modelCategory ?? ''} onChange={(e) => setModelCategory(e.target.value || null)}>
+                  <option value="">Default</option>
+                  {models.map((model) => <option key={model.id} value={model.id}>{getModelEffortLabel(model)}</option>)}
+                </NativeSelect>
+              )}
+            </Field>
+          ) : null}
 
-                    <div className="p-4 bg-muted/5 border border-border/40 flex items-center gap-3">
-                        <Clock className="h-4 w-4 text-primary opacity-50" />
-                        <p className="text-xs font-semibold text-foreground">{scheduleSummary}</p>
-                    </div>
-                </div>
-            )}
+          {runnerName || executionTarget === 'scope_runner' ? (
+            <Field label="Runs from">
+              {(id) => (
+                <NativeSelect id={id} value={executionTarget} onChange={(e) => setExecutionTarget(e.target.value as ExecutionTarget)}>
+                  <option value="cloud">This computer</option>
+                  <option value="scope_runner">{runnerName ?? 'Private runner (none attached to this scope)'}</option>
+                </NativeSelect>
+              )}
+            </Field>
+          ) : null}
 
-            {/* STEP 4: REVIEW */}
-            {currentStep === 4 && (
-                <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-400">
-                    <div className="space-y-4">
-                        <div className="p-4 bg-muted/5 border border-border/40 space-y-3.5">
-                             <div className="flex justify-between items-center pb-2 border-b border-border/10">
-                                <span className="text-xs text-muted-foreground">Automation handle</span>
-                                <span className="text-xs font-semibold text-foreground">{name}</span>
-                             </div>
-                             <div className="flex justify-between items-center pb-2 border-b border-border/10">
-                                <span className="text-xs text-muted-foreground">Agent path</span>
-                                <span className="text-xs font-semibold text-foreground">
-                                    {workflowDiscipline === 'compliance' ? `Compliance - ${selectedComplianceFrameworkLabel ?? 'Unassigned'}` : 'Pentest'}
-                                </span>
-                             </div>
-                             <div className="flex justify-between items-center pb-2 border-b border-border/10">
-                                <span className="text-xs text-muted-foreground">Intelligence Model</span>
-                                <span className="text-xs font-semibold text-primary">
-                                    {getModelEffortLabel(availableModels.find(m => m.id === modelCategory))}
-                                </span>
-                             </div>
-                             <div className="flex justify-between items-center pb-2 border-b border-border/10">
-                                <span className="text-xs text-muted-foreground">Execution Region</span>
-                                <span className="text-xs font-semibold text-foreground">
-                                  {executionTarget === 'scope_runner' && attachedRunner ? attachedRunner.name : 'This computer'}
-                                </span>
-                             </div>
-                             <div className="flex justify-between items-center pb-2 border-b border-border/10">
-                                <span className="text-xs text-muted-foreground">Schedule Sync</span>
-                                <span className="text-xs font-semibold text-foreground">{scheduleSummary}</span>
-                             </div>
-                        </div>
-
-                        {/* Enable Toggle */}
-                        <div className="flex items-center justify-between p-4 bg-primary/5 border border-primary/20">
-                            <div className="flex items-center gap-2.5">
-                                <div className={cn("h-2.5 w-2.5", isActive ? "bg-success" : "bg-muted-foreground/30")} />
-                                <div>
-                                    <p className="text-xs font-semibold text-foreground">Active scheduling</p>
-                                    <p className="text-[10px] text-muted-foreground font-medium opacity-65">{isActive ? 'Background rules are active and running' : 'Background scheduler is paused'}</p>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setIsActive(!isActive)}
-                                className={cn(
-                                    "relative inline-flex h-6 w-11 items-center transition-all border-[1.5px]",
-                                    isActive ? "bg-success/10 border-success" : "bg-muted/10 border-border"
-                                )}
-                            >
-                                <span className={cn(
-                                    "inline-block h-3 w-3 transform transition-all duration-300",
-                                    isActive ? "translate-x-6 bg-success" : "translate-x-1 bg-muted-foreground"
-                                )} />
-                            </button>
-                        </div>
-                    </div>
-
-                    {submitError && (
-                        <p className="text-xs font-semibold text-destructive text-center bg-destructive/10 p-3.5 border border-destructive/20">{submitError}</p>
-                    )}
-                </div>
-            )}
-
+          {submitError ? (
+            <p role="alert" className="border-l-2 border-l-destructive pl-4 text-sm text-destructive">{submitError}</p>
+          ) : null}
         </ModalContent>
 
-        <ModalFooter className="justify-between">
-            {currentStep > 1 ? (
-                <button 
-                    type="button" 
-                    onClick={() => setCurrentStep(prev => prev - 1)} 
-                    className="h-10 px-4 border border-border/60 bg-background text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors flex items-center"
-                >
-                    <ChevronLeft className="mr-1.5 h-4 w-4" /> Back
-                </button>
-            ) : (
-                <button 
-                    type="button" 
-                    onClick={onClose} 
-                    className="h-10 px-4 border border-border/60 bg-background text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                >
-                    Cancel
-                </button>
-            )}
-
-            {currentStep < 4 ? (
-                <button
-                    type="button"
-                    onClick={() => {
-                        if (currentStep === 1 && !isStep1Valid) {
-                          toastService.error(
-                            'Missing field',
-                            workflowDiscipline === 'compliance' && !hasSelectedAssignedComplianceFramework
-                              ? 'Assign a compliance framework to this scope before using compliance automations.'
-                              : 'Automation name and intelligence category are required.',
-                          );
-                          return;
-                        }
-                        if (currentStep === 2 && !isStep2Valid) {
-                          toastService.error('Missing field', 'Strategic mission goal cannot be empty.');
-                          return;
-                        }
-                        setCurrentStep(prev => prev + 1);
-                    }}
-                    disabled={
-                        (currentStep === 1 && !isStep1Valid) ||
-                        (currentStep === 2 && !isStep2Valid)
-                    }
-                    className="h-10 px-5 bg-primary text-primary-foreground hover:bg-primary/95 text-xs font-semibold transition-colors disabled:opacity-50"
-                >
-                    Next phase
-                </button>
-            ) : (
-                <button
-                    type="button"
-                    onClick={handleSubmit}
-                    disabled={isPending}
-                    className="h-10 px-5 bg-primary text-primary-foreground hover:bg-primary/95 text-xs font-semibold transition-colors"
-                >
-                    {isPending ? <><span className="ns-live-mark h-[7px] w-[7px] flex-none bg-current" aria-hidden /> Saving</> : isEditing ? 'Update automation' : 'Initialize automation'}
-                </button>
-            )}
+        <ModalFooter>
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={!canSubmit} loading={isPending}>
+            {automation ? 'Save automation' : 'Create automation'}
+          </Button>
         </ModalFooter>
+      </form>
     </Modal>
+  );
+}
+
+function TriggerFields({ value, onChange }: { value: TriggerDraft; onChange: (next: TriggerDraft) => void }) {
+  const set = (change: Partial<TriggerDraft>) => onChange({ ...value, ...change });
+  const { kind, frequency, days } = value;
+  const onTheClock = frequency !== 'interval';
+
+  return (
+    <>
+      <div>
+        <GroupLabel>Starts</GroupLabel>
+        <SegmentedControl<TriggerDraft['kind']>
+          tone="label"
+          label="Starts"
+          value={kind}
+          onChange={(next) => set({ kind: next })}
+          options={[
+            { value: 'schedule', label: 'On a schedule' },
+            { value: 'event', label: 'When something happens' },
+          ]}
+        />
+      </div>
+
+      {kind === 'event' ? (
+        <Field label="When" hint="It never answers to an assessment that an automation like this one started.">
+          {(id) => (
+            <NativeSelect id={id} value={value.eventType} onChange={(e) => set({ eventType: e.target.value as AutomationEventType })}>
+              {Object.entries(EVENT_LABELS).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+            </NativeSelect>
+          )}
+        </Field>
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2">
+          <Field label="How often">
+            {(id) => (
+              <NativeSelect id={id} value={frequency} onChange={(e) => set({ frequency: e.target.value as Frequency })}>
+                {Object.entries(FREQUENCIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </NativeSelect>
+            )}
+          </Field>
+
+          {frequency === 'interval' ? (
+            <Field label="Hours between starts">
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  step="any"
+                  className="h-[46px]"
+                  value={value.intervalHours || ''}
+                  onChange={(e) => set({ intervalHours: Number(e.target.value) })}
+                />
+              )}
+            </Field>
+          ) : frequency === 'custom' ? (
+            <Field label="Cron pattern" hint="Minute, hour, day of month, month, day of week">
+              {(id) => <Input id={id} className="h-[46px]" value={value.cron} onChange={(e) => set({ cron: e.target.value })} />}
+            </Field>
+          ) : (
+            <Field label="Time">
+              {(id) => (
+                <Input id={id} type="time" className="h-[46px]" value={value.time} onChange={(e) => set({ time: e.target.value })} />
+              )}
+            </Field>
+          )}
+
+          {frequency === 'weekly' ? (
+            <div className="sm:col-span-2">
+              <GroupLabel>Days</GroupLabel>
+              <div role="group" aria-label="Days" className="flex gap-px border border-border bg-border">
+                {WEEK.map((day) => {
+                  const chosen = days.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-label={DAY_NAMES[day]}
+                      aria-pressed={chosen}
+                      onClick={() => set({ days: chosen ? days.filter((other) => other !== day) : [...days, day].sort() })}
+                      className={cn(
+                        'h-9 flex-1 text-xs font-semibold transition-colors',
+                        chosen ? 'bg-foreground text-background' : 'bg-background text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {DAY_NAMES[day].slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {frequency === 'monthly' ? (
+            <Field label="Day of the month" hint={value.dayOfMonth > 28 ? 'Months without this day are left out.' : undefined}>
+              {(id) => (
+                <NativeSelect id={id} value={value.dayOfMonth} onChange={(e) => set({ dayOfMonth: Number(e.target.value) })}>
+                  {Array.from({ length: 31 }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
+                </NativeSelect>
+              )}
+            </Field>
+          ) : null}
+
+          {onTheClock ? (
+            <Field label="Time zone">
+              {(id) => (
+                <NativeSelect id={id} value={value.timezone} onChange={(e) => set({ timezone: e.target.value })}>
+                  {timezoneOptions(value.timezone).map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, ' ')}</option>)}
+                </NativeSelect>
+              )}
+            </Field>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The visible name of a group of buttons. The group carries the same name for assistive tech. */
+function GroupLabel({ children }: { children: ReactNode }) {
+  return <div aria-hidden className="mb-1.5 text-xs font-semibold text-muted-foreground">{children}</div>;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      {children(id)}
+      {hint ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }

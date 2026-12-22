@@ -64,7 +64,7 @@ const sizeStyles: Record<ButtonSize, string> = {
 };
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ variant = 'primary', size = 'default', label, loading, className, children, asChild, ...props }, ref) => {
+  ({ variant = 'primary', size = 'default', label, loading, disabled, className, children, asChild, ...props }, ref) => {
     const content = children ?? label;
     const showBrackets = !children && label;
 
@@ -92,7 +92,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         className={cn(baseStyles, variantStyles[variant], sizeStyles[size], className)}
-        disabled={props.disabled || loading}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
         {...props}
       >
         {loading && <span aria-hidden className="ns-live-mark h-2 w-2 flex-none bg-current" />}

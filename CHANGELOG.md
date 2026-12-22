@@ -6,8 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Archive a scope, and restore it later. Archiving stops its running assessments, switches its automations off and keeps everything it found.
+- Automations can also start when something happens: a new asset or risk, a risk that changes its status, or an assessment that finishes.
+- Schedules run on the clock of the time zone you choose.
+
 ### Changed
+- Assessments, recordings and conversations are kept until you delete them. The old limits (30 days for recordings, 14 for conversations) are off unless you set them.
+- An automation that could not start says why, on its page and once in the inbox, and when it tries again.
+- An automation waits for the assessment it started before. It answers only to events in its own scope, and never to an assessment that an event started.
+- Known services of an asset are read again only while its scope is in use and its target is verified.
+- The app works on every window size, waits for its server instead of claiming that access is restricted, and asks before it stops or deletes something.
+- API: `DELETE /api/app/scopes/{id}` archives and answers 200 with what it stopped. `POST /api/app/scopes/{id}/restore` undoes it, and `GET /api/app/scopes?include=archived` lists archived scopes too. `PUT` no longer takes a `status`.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
+
+### Fixed
+- The Docker install accepted assessments but never ran them.
+- Assessments, automations and background checks went on in archived scopes, and "Delete scope" did nothing.
+- Editing an automation replaced its schedule, or its interval or event, with a new weekly schedule.
+- A cancelled assessment could come back to life when a late answer from its worker arrived.
+- The `null-ai` command could not be started from a fresh clone.
 
 ## [3.2.2] - 2026-12-02
 
