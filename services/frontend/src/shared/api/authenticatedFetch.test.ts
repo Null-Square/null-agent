@@ -55,7 +55,7 @@ describe('authenticatedFetch', () => {
       createResponse({
         ok: false,
         status: 403,
-        json: { error: { message: 'Forbidden' } },
+        json: { message: 'Forbidden' },
       }),
     );
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);

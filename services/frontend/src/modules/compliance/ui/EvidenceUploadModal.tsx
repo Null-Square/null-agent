@@ -105,7 +105,7 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
       size="md"
     >
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-        <ModalContent className="space-y-4 p-6">
+        <ModalContent className="space-y-4">
           <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
             {targetItem
               ? `Control ${targetItem.controlId}`

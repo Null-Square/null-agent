@@ -1,4 +1,4 @@
-import { Router, type Response } from 'express';
+import { Router } from 'express';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { db } from '@/db/client';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
@@ -9,8 +9,9 @@ import {
   requirePrimaryOrgContext,
   requireRunnerOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { AppError, ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import { AppError, ERROR_CODES, sendApiError, toAppError, sendRouteError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
+import { organizationOfRequest } from './organizationOfRequest';
 
 const toIso = (value: Date | null | undefined): string | null =>
   value instanceof Date ? value.toISOString() : (value ?? null);
@@ -78,27 +79,7 @@ export function createRunnersRouter(): Router {
 
   router.use(authMiddleware);
 
-  const sendClientError = (res: Response, err: AppError): void => {
-    sendApiError(res, {
-      code: err.code,
-      message: err.message,
-      status: err.httpStatus,
-      context: err.context,
-      userMessage: err.message,
-    });
-  };
-
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) {
-      return req.organizationId;
-    }
-
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   router.get('/', async (req, res) => {
     try {
@@ -107,13 +88,7 @@ export function createRunnersRouter(): Router {
       const rows = await runnerService.listRunners(orgId, { status, type });
       res.json(rows.map(serializeRunner));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to list runners');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to list runners' });
+      sendRouteError(res, error, 'Failed to list runners');
     }
   });
 
@@ -182,13 +157,7 @@ export function createRunnersRouter(): Router {
         runner: serializeRunner(deployed.runner),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to deploy runner');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to deploy runner' });
+      sendRouteError(res, error, 'Failed to deploy runner');
     }
   });
 
@@ -198,13 +167,7 @@ export function createRunnersRouter(): Router {
       const detail = await runnerService.getRunner(orgId, req.params.id);
       res.json(serializeRunnerDetail(detail));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to get runner');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get runner detail' });
+      sendRouteError(res, error, 'Failed to get runner');
     }
   });
 
@@ -246,13 +209,7 @@ export function createRunnersRouter(): Router {
 
       res.status(204).end();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to delete runner');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to delete runner' });
+      sendRouteError(res, error, 'Failed to delete runner');
     }
     },
   );
@@ -299,13 +256,7 @@ export function createRunnersRouter(): Router {
 
       res.json(serializeRunnerDetail(detail));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to update scope assignments');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to update scope assignments' });
+      sendRouteError(res, error, 'Failed to update scope assignments');
     }
     },
   );
@@ -344,13 +295,7 @@ export function createRunnersRouter(): Router {
 
       res.json(token);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runners] Failed to rotate runner token');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendClientError(res, err);
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to rotate runner token' });
+      sendRouteError(res, error, 'Failed to rotate runner token');
     }
     },
   );

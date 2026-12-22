@@ -1,7 +1,7 @@
 // The local owner and their profile, read from the backend API. There is no sign-in: a browser is the
 // owner once it holds the owner cookie from the link Null AI prints at start (see ownerLink.ts).
 import { api, authenticatedFetch } from '@shared/api';
-import { parseApiError, unwrap } from '@shared/lib/apiError';
+import { describeError, toApiError, unwrap } from '@shared/lib/apiError';
 import { isUnreachable } from '@shared/lib/serverReachability';
 
 interface User {
@@ -59,9 +59,12 @@ class AuthClient {
       const data = await unwrap(api.GET('/api/auth/me'));
       return { error: null, data: (data as UserResponse)?.user ?? null };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
       return {
-        error: { message: apiError.message, status: apiError.status, unreachable: isUnreachable(error) },
+        error: {
+          message: describeError(error),
+          status: toApiError(error).status,
+          unreachable: isUnreachable(error),
+        },
         data: null,
       };
     }
@@ -73,8 +76,7 @@ class AuthClient {
       const data = await authenticatedFetch<ProfileResponse>('/api/profile');
       return { error: null, data: data?.profile ?? null };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
+      return { error: { message: describeError(error) }, data: null };
     }
   }
 
@@ -87,8 +89,7 @@ class AuthClient {
       });
       return { error: null, data: data?.profile ?? null };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
+      return { error: { message: describeError(error) }, data: null };
     }
   }
 
@@ -110,8 +111,7 @@ class AuthClient {
       }
       return { error: null, data: { setup_required: setupRequired } };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
+      return { error: { message: describeError(error) }, data: null };
     }
   }
 }

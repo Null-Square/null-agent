@@ -26,10 +26,11 @@ import {
   requireAutomationOrgContext,
   requirePrimaryOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { AppError, ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import { AppError, ERROR_CODES, sendApiError, toAppError, sendRouteError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { normalizeModelCategory, type ModelCategory } from '@null-ai/contracts';
 import type { ComplianceFrameworkKey } from '@null-ai/contracts';
+import { organizationOfRequest } from './organizationOfRequest';
 
 type AutomationsRouterDeps = {
   services?: AgentApiServices;
@@ -153,17 +154,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     updatedAt: toIso(row.updatedAt),
   });
 
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) {
-      return req.organizationId;
-    }
-
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function resolveActiveModelId(modelIdInput: unknown): Promise<string | null | undefined> {
     const parsedModelId = parseModelIdInput(modelIdInput);
@@ -208,19 +199,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
       });
       res.json(rows.map(serializeAutomation));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to list automations');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to list automations' });
+      sendRouteError(res, error, 'Failed to list automations');
     }
   });
 
@@ -303,19 +282,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
 
       res.status(201).json(serializeAutomation(created));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to create automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to create automation' });
+      sendRouteError(res, error, 'Failed to create automation');
     }
   });
 
@@ -332,19 +299,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         })),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to get automation detail');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get automation' });
+      sendRouteError(res, error, 'Failed to get automation detail');
     }
   });
 
@@ -435,19 +390,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
 
       res.json(serializeAutomation(updated));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to update automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to update automation' });
+      sendRouteError(res, error, 'Failed to update automation');
     }
     },
   );
@@ -497,19 +440,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to delete automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to delete automation' });
+      sendRouteError(res, error, 'Failed to delete automation');
     }
     },
   );
@@ -548,19 +479,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
 
       res.json(serializeAutomation(updated));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to toggle automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to toggle automation' });
+      sendRouteError(res, error, 'Failed to toggle automation');
     }
     },
   );
@@ -607,19 +526,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         sessionId: result.sessionId,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to run automation now');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to trigger automation' });
+      sendRouteError(res, error, 'Failed to run automation now');
     }
     },
   );

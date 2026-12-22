@@ -1,10 +1,9 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
   cn,
   Input,
-  Label,
   Modal,
   ModalContent,
   ModalFooter,
@@ -27,8 +26,9 @@ import type {
 import { getModelEffortLabel, useAvailableModelsQuery } from '@/modules/sessions/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { toastService } from '@shared/services/toastService';
+import { Field, FormError, GroupLabel } from '@shared/ui/FormField';
 import {
   DAY_NAMES,
   describeTrigger,
@@ -114,8 +114,7 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
       }
       onClose();
     } catch (error) {
-      const apiError = toApiError(error);
-      setSubmitError(apiError.userMessage ?? apiError.message);
+      setSubmitError(describeError(error));
     }
   };
 
@@ -201,9 +200,7 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
             </Field>
           ) : null}
 
-          {submitError ? (
-            <p role="alert" className="border-l-2 border-l-destructive pl-4 text-sm text-destructive">{submitError}</p>
-          ) : null}
+          <FormError>{submitError}</FormError>
         </ModalContent>
 
         <ModalFooter>
@@ -330,21 +327,5 @@ function TriggerFields({ value, onChange }: { value: TriggerDraft; onChange: (ne
         </div>
       )}
     </>
-  );
-}
-
-/** The visible name of a group of buttons. The group carries the same name for assistive tech. */
-function GroupLabel({ children }: { children: ReactNode }) {
-  return <div aria-hidden className="mb-1.5 text-xs font-semibold text-muted-foreground">{children}</div>;
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div>
-      <Label htmlFor={id}>{label}</Label>
-      {children(id)}
-      {hint ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{hint}</p> : null}
-    </div>
   );
 }

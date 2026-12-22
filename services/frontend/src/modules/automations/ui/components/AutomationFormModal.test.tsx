@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { useCreateAutomationMutation, useUpdateAutomationMutation } from '@/modules/security-ops/api';
 import type { Automation, AutomationTriggerConfig } from '@/modules/security-ops/types';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import AutomationFormModal from './AutomationFormModal';
 
 vi.mock('@/modules/security-ops/api', () => ({
@@ -124,18 +125,7 @@ describe('AutomationFormModal', () => {
   });
 
   it('keeps the form open and says why the server refused', async () => {
-    create.mockRejectedValue({
-      response: {
-        status: 400,
-        data: {
-          code: 'validation.constraint_violated',
-          message: 'This scope is archived.',
-          httpStatus: 400,
-          userMessage: 'This scope is archived.',
-          retryable: false,
-        },
-      },
-    });
+    create.mockRejectedValue(new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This scope is archived.'));
     renderForm();
     fill('Name', 'Nightly');
     fill('Goal', 'Look again');

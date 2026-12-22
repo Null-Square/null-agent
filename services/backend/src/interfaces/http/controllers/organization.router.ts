@@ -5,7 +5,7 @@ import { requirePrimaryOrgContext } from '@/interfaces/http/middleware/orgContex
 import { db } from '@/db/client';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
-import { sendApiError, ERROR_CODES, toAppError } from '@/shared/errors';
+import { sendApiError, ERROR_CODES, toAppError, sendRouteError } from '@/shared/errors';
 import type { ErrorCodeValue } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { authorizationService } from '@/shared/auth/authorization/AuthorizationService';
@@ -78,12 +78,7 @@ export function createOrganizationRouter(): Router {
         capabilities: access.capabilities,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[organization] Failed to get permission snapshot');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get organization permissions',
-      });
+      sendRouteError(res, error, 'Failed to get permission snapshot');
     }
   });
 
@@ -97,9 +92,7 @@ export function createOrganizationRouter(): Router {
       const org = await orgService.getForUser(userId);
       res.json(org);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[organization] Failed to get org');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get organization' });
+      sendRouteError(res, error, 'Failed to get org');
     }
   });
 
@@ -117,12 +110,7 @@ export function createOrganizationRouter(): Router {
       const members = await orgService.listMembers(org.id);
       res.json(members);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[organization] Failed to list members');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to list organization members',
-      });
+      sendRouteError(res, error, 'Failed to list members');
     }
   });
 
@@ -186,9 +174,7 @@ export function createOrganizationRouter(): Router {
 
       res.json(updated);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[organization] Failed to update org');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to update organization' });
+      sendRouteError(res, error, 'Failed to update org');
     }
   });
 

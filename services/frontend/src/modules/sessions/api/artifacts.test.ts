@@ -60,14 +60,15 @@ describe('artifacts API', () => {
   it('throws on blob download failures', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
-      status: 500,
-      statusText: 'Server Error',
+      status: 404,
+      json: async () => ({ code: 'resource.not_found', message: 'Artifact not found' }),
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    await expect(downloadArtifactBlob('s1', 'a1')).rejects.toThrow(
-      'Failed to download artifact: 500 Server Error',
-    );
+    await expect(downloadArtifactBlob('s1', 'a1')).rejects.toMatchObject({
+      status: 404,
+      userMessage: 'Artifact not found',
+    });
   });
 
   it('fetches artifact metadata via the API client', async () => {

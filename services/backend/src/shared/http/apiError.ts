@@ -5,13 +5,13 @@
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import { AppError, ErrorSerializer } from '@/domains/agent-brain/domain/errors';
-import { ERROR_CODES, type ErrorCodeValue, type SerializedApiError, getErrorMetadata } from '@null-ai/contracts';
+import { AppError, ErrorSerializer, isAppError, toAppError } from '@/domains/agent-brain/domain/errors';
+import { ERROR_CODES, type ErrorCodeValue, type SerializedApiError } from '@null-ai/contracts';
+import { logger } from '@/shared/logger';
 
 /** Standard API error shape */
 export type ApiErrorBody = SerializedApiError;
 
-const ERROR_CODE_VALUES = new Set(Object.values(ERROR_CODES) as ErrorCodeValue[]);
 let defaultIsDev = false;
 
 export const configureApiError = (options: { isDev: boolean }): void => {
@@ -30,24 +30,6 @@ const resolveIsDev = (req?: Request, res?: Response, explicit?: boolean): boolea
     }
     return defaultIsDev;
 };
-
-/**
- * Get HTTP status for an error code, with fallback
- */
-export function getStatusForCode(code: string): number {
-    if (ERROR_CODE_VALUES.has(code as ErrorCodeValue)) {
-        return getErrorMetadata(code as ErrorCodeValue).httpStatus;
-    }
-
-    // Legacy inference
-    if (code.startsWith('auth.')) return 401;
-    if (code.startsWith('validation.')) return 400;
-    if (code.startsWith('rate.')) return 429;
-    if (code.startsWith('resource.')) return 404;
-    if (code.startsWith('server.')) return 500;
-
-    return 500;
-}
 
 /**
  * Create a standardized API error response body
@@ -103,37 +85,105 @@ export function sendApiError(
     return res.status(status).json(body);
 }
 
-/**
- * Convenience functions for common errors
- */
-export const ApiErrors = {
-    unauthorized: (message = 'Authentication required', requestId?: string) =>
-        createApiError({ code: ERROR_CODES.AUTH_INVALID_SESSION, message, requestId }),
-
-    forbidden: (message = 'Access denied', requestId?: string) =>
-        createApiError({ code: ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS, message, requestId }),
-
-    notFound: (resource: string, requestId?: string) =>
-        createApiError({ code: ERROR_CODES.RESOURCE_NOT_FOUND, message: `${resource} not found`, requestId }),
-
-    validation: (message: string, details?: Record<string, unknown>, requestId?: string) =>
-        createApiError({ code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, message, details, requestId }),
-
-    rateLimited: (message = 'Rate limit exceeded', retryAfterMs?: number, requestId?: string) =>
-        createApiError({ code: ERROR_CODES.AUTH_RATE_LIMITED_USER, message, retryAfterMs, requestId }),
-
-    creditsExhausted: (details?: Record<string, unknown>, requestId?: string) =>
-        createApiError({ code: ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED, message: 'Insufficient credits', details, requestId }),
-
-    tokenLimitExceeded: (details?: Record<string, unknown>, requestId?: string) =>
-        createApiError({ code: ERROR_CODES.RESOURCE_LIMIT_REACHED, message: 'Token limit exceeded', details, requestId }),
-
-    serverError: (message = 'Internal server error', requestId?: string) =>
-        createApiError({ code: ERROR_CODES.INTERNAL_UNEXPECTED, message, requestId }),
-
-    unavailable: (message = 'Service unavailable', requestId?: string) =>
-        createApiError({ code: ERROR_CODES.INTERNAL_DEPENDENCY_FAILED, message, requestId }),
+/** The error and everything it was raised from: a query builder wraps the error of its database. */
+const causesOf = (error: unknown): Array<Record<string, unknown>> => {
+    const chain: Array<Record<string, unknown>> = [];
+    for (let link = error; typeof link === 'object' && link !== null && chain.length < 5; ) {
+        chain.push(link as Record<string, unknown>);
+        link = (link as { cause?: unknown }).cause;
+    }
+    return chain;
 };
+
+/**
+ * Postgres errors about a value it was handed: not of the type of its column, too large a number,
+ * no date, a negative limit or offset.
+ */
+const UNUSABLE_VALUE_CODES = new Set(['22P02', '22003', '22007', '22008', '2201W', '2201X']);
+
+/**
+ * A caller's mistake that a library reports in its own words, or null.
+ *
+ * Without this, a mistyped id and a broken body come back as a fault of the server, which the
+ * person can do nothing about and the app asks for again.
+ */
+const callerMistake = (error: unknown): AppError | null => {
+    if (isAppError(error)) return null;
+
+    for (const link of causesOf(error)) {
+        if (UNUSABLE_VALUE_CODES.has(String(link.code))) {
+            const cause = error as Error;
+            return /type uuid/.test(String(link.message))
+                ? new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Nothing here has this id.', { cause })
+                : new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'A value in this request cannot be used.', { cause });
+        }
+        // body-parser
+        if (link.type === 'entity.parse.failed') {
+            return new AppError(ERROR_CODES.VALIDATION_INVALID_JSON, 'The request is not valid JSON.');
+        }
+        if (link.type === 'entity.too.large') {
+            return new AppError(ERROR_CODES.VALIDATION_OUT_OF_RANGE, 'The request is too large.', { httpStatus: 413 });
+        }
+    }
+    return null;
+};
+
+/** An upload that multer refused, in words, or null when the upload is not what failed. */
+export const uploadRefusal = (error: unknown, maxBytes: number): AppError | null => {
+    if (!(error instanceof Error) || error.name !== 'MulterError') return null;
+    return (error as { code?: unknown }).code === 'LIMIT_FILE_SIZE'
+        ? new AppError(
+              ERROR_CODES.VALIDATION_OUT_OF_RANGE,
+              `This file is too large. The limit is ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
+              { httpStatus: 413 },
+          )
+        : new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, `The upload was refused: ${error.message}.`);
+};
+
+/**
+ * Answers a request that could not be done.
+ *
+ * What the app refused on purpose (a field is missing, the scope is archived) goes out in the words
+ * it was refused with. Anything else is a fault on this side: the log gets all of it, and the caller
+ * learns only what did not happen.
+ *
+ * @param failure What did not happen, for the log and for developers: "Failed to list scopes".
+ */
+export function sendRouteError(
+    res: Response,
+    error: unknown,
+    failure: string,
+    context: Record<string, unknown> = {},
+): Response {
+    const known = callerMistake(error) ?? toAppError(error);
+
+    // The answer is already on its way: all that is left is to end it and to say what happened.
+    if (res.headersSent) {
+        logger.error({ ...context, err: known }, failure);
+        return res.end();
+    }
+
+    if (known.httpStatus < 500) {
+        logger.warn({ ...context, code: known.code, reason: known.message }, failure);
+        return sendApiError(res, {
+            code: known.code,
+            message: known.message,
+            status: known.httpStatus,
+            context: known.context,
+            retryAfterMs: known.retryAfterMs,
+            userMessage: known.userMessage,
+        });
+    }
+
+    logger.error({ ...context, err: known }, failure);
+    return sendApiError(res, {
+        code: known.code,
+        message: failure,
+        status: known.httpStatus,
+        retryAfterMs: known.retryAfterMs,
+        userMessage: known.userMessage,
+    });
+}
 
 /**
  * Express error handler middleware that uses standardized responses
@@ -145,27 +195,11 @@ export function apiErrorHandler(
     _next: NextFunction,
 ): void {
     const requestId = req.requestId ?? res.locals?.requestId;
-    const response = ErrorSerializer.serialize(err, requestId, { isDev: resolveIsDev(req, res) });
+    const response = ErrorSerializer.serialize(callerMistake(err) ?? err, requestId, { isDev: resolveIsDev(req, res) });
 
     if (response.httpStatus === 429 && response.retryAfterMs) {
         res.setHeader('Retry-After', Math.ceil(response.retryAfterMs / 1000).toString());
     }
 
     res.status(response.httpStatus).json(response);
-}
-
-/**
- * Check if a value is an ApiErrorBody
- */
-export function isApiError(value: unknown): value is ApiErrorBody {
-    if (typeof value !== 'object' || value === null) {
-        return false;
-    }
-
-    const record = value as { code?: unknown; message?: unknown; httpStatus?: unknown };
-    return (
-        typeof record.code === 'string' &&
-        typeof record.message === 'string' &&
-        typeof record.httpStatus === 'number'
-    );
 }

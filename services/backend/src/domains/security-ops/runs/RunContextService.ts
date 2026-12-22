@@ -242,10 +242,10 @@ export function buildExecutionEnvironmentContext(
     const runnerName = scope.attachedRunner?.name ?? 'the attached private runner';
     parts.push(`This run executes on ${runnerName} inside the organization's network.`);
     parts.push(
-      'Shell commands, browser activity, and HTTP/network probes originate from that private runner instead of the cloud-managed environment.',
+      'Shell commands, browser activity, and HTTP/network probes originate from that private runner, not from the computer that runs Null AI.',
     );
     parts.push(
-      'Internal hosts and services that are only reachable from within the organization network are accessible from this environment. Include internal network discovery in your plan Ã¢â‚¬â€ enumerate internal subnets, hostnames, and service ports that are not exposed to the internet.',
+      'Internal hosts and services that are only reachable from within the organization network are accessible from this environment. Include internal network discovery in your plan: enumerate internal subnets, hostnames, and service ports that are not exposed to the internet.',
     );
     parts.push(
       'Stay within the verified targets and Rules of Engagement for this scope. Private-runner network reachability does not expand the verified scope boundary—do not probe internal hosts outside it.',
@@ -254,9 +254,9 @@ export function buildExecutionEnvironmentContext(
     return parts.join('\n');
   }
 
-  parts.push('This run executes from the cloud-managed environment.');
+  parts.push('This run executes on the computer that runs Null AI.');
   parts.push(
-    'Do not assume reachability to private or internal services unless they are publicly reachable or explicitly exposed to cloud execution.',
+    'Private and internal services are out of reach from here, whatever this computer itself can reach.',
   );
   parts.push(
     'Stay within the verified targets and Rules of Engagement for this scope. If internal-only access is required, the operator must select a private runner.',
@@ -429,7 +429,7 @@ export function buildScopeRunContext(
     parts.push('');
     parts.push('=== SCOPE ACCESS MATERIAL ===');
     parts.push(
-      `This scope has ${scope.accessMaterialCount} saved credential entries. They are written to /workspace/.credentials at run start Ã¢â‚¬â€ read that file before attempting manual login or requesting fresh credentials from the operator.`,
+      `This scope has ${scope.accessMaterialCount} saved credential entries. They are written to /workspace/.credentials at run start. Read that file before attempting manual login or requesting fresh credentials from the operator.`,
     );
     for (const material of scope.accessMaterials) {
       const metadata: string[] = [material.kind, `label=${material.label}`];

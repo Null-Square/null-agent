@@ -116,7 +116,7 @@ describe('profile controller', () => {
       .send({ name: 123 }) // invalid type
       .expect(400);
 
-    expect(res.body.code).toBe(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED);
+    expect(res.body.code).toBe(ERROR_CODES.VALIDATION_INVALID_FORMAT);
   });
 
   it('updates profile successfully', async () => {

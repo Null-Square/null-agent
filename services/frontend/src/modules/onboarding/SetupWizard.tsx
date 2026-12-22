@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button, CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
 import { toastService } from '@shared/services/toastService';
-import { toApiError } from '@shared/lib/apiError';
+import { ApiError, describeError, ERROR_CODES } from '@shared/lib/apiError';
 import {
   useAddTargetMutation,
   useCreateScopeMutation,
@@ -398,7 +398,7 @@ export default function SetupWizard() {
     const effectiveTarget = getEffectiveTargetInput();
     const normalizedTargetValue = effectiveTarget.targetValue;
     if (!normalizedTargetValue) {
-      throw new Error('Target value is required.');
+      throw new ApiError(ERROR_CODES.VALIDATION_MISSING_REQUIRED, 'Enter the website you want to test.');
     }
 
     const nextTargetSnapshot = buildTargetSnapshot(formData);
@@ -471,7 +471,10 @@ export default function SetupWizard() {
     };
     const validatedCompletedStep = getValidatedCompletedStep(progress);
     if (validatedCompletedStep < completedStep) {
-      throw new Error('This onboarding step is incomplete. Review the required details and try again.');
+      throw new ApiError(
+        ERROR_CODES.VALIDATION_MISSING_REQUIRED,
+        'Something is still missing in this step. Check the details, then try again.',
+      );
     }
     progress.lastCompletedStep = validatedCompletedStep;
 
@@ -481,7 +484,7 @@ export default function SetupWizard() {
       },
     });
     if (result.error) {
-      throw new Error(result.error.message || 'Unable to save onboarding progress.');
+      throw new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, result.error.message);
     }
 
     setLastCompletedStep(validatedCompletedStep);
@@ -530,8 +533,7 @@ export default function SetupWizard() {
 
         setVerificationStatus('pending');
       } catch (error) {
-        const apiError = toApiError(error);
-        setVerificationMessage(apiError.message || 'DNS verification check failed.');
+        setVerificationMessage(describeError(error));
       }
 
       void pollVerification(ids, attempt + 1);
@@ -567,9 +569,8 @@ export default function SetupWizard() {
         void pollVerification(ids);
       }
     } catch (error) {
-      const apiError = toApiError(error);
       setVerificationStatus('failed');
-      setVerificationMessage(apiError.message || 'Unable to verify target.');
+      setVerificationMessage(describeError(error));
       updateData({ isTargetVerified: false });
     } finally {
       setIsVerifying(false);
@@ -615,7 +616,7 @@ export default function SetupWizard() {
         },
       });
       if (completionResult.error) {
-        throw new Error(completionResult.error.message || 'Unable to finalize onboarding.');
+        throw new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, completionResult.error.message);
       }
       setActiveScopeId(ids.scopeId);
       await Promise.allSettled([
@@ -636,8 +637,7 @@ export default function SetupWizard() {
       );
       navigate('/');
     } catch (error) {
-      const apiError = toApiError(error);
-      toastService.error('Could not authorize', apiError.message || 'Unable to complete setup.');
+      toastService.error('Could not finish the setup', describeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -667,8 +667,7 @@ export default function SetupWizard() {
         });
         await persistCheckpoint(1);
       } catch (error) {
-        const apiError = toApiError(error);
-        toastService.error('Failed to save', apiError.message || 'Could not update organization profile.');
+        toastService.error('Could not save your organization', describeError(error));
         return;
       }
 

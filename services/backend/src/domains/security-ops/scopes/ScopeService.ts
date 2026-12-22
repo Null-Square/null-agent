@@ -44,7 +44,7 @@ import {
   type PublicCodeSource,
 } from '@/domains/security-ops/code-sources/CodeSourceService';
 import { scopeVerificationGate } from './securityOpsScopeVerificationGate';
-import { AppError, ERROR_CODES } from '@/shared/errors';
+import { AppError, ERROR_CODES, notFound } from '@/shared/errors';
 import { decideScopeNamespace } from './scopeBoundaryPolicy';
 
 export {
@@ -310,7 +310,7 @@ export class ScopeService {
       .limit(1);
 
     if (!scope) {
-      throw new Error('Scope not found');
+      throw notFound('Scope');
     }
 
     const targets = await this.db
@@ -353,7 +353,7 @@ export class ScopeService {
       .returning();
 
     if (!updated) {
-      throw new Error('Scope not found');
+      throw notFound('Scope');
     }
 
     return this.withScopeSummary(updated, await this.getScopeSummary(updated.id));
@@ -523,7 +523,7 @@ export class ScopeService {
       .limit(1);
 
     if (!target) {
-      throw new Error('Target not found');
+      throw notFound('Target');
     }
 
     if (target.verified) {
@@ -587,7 +587,7 @@ export class ScopeService {
       .limit(1);
 
     if (!target) {
-      throw new Error('Target not found');
+      throw notFound('Target');
     }
 
     if (target.verified) {
@@ -614,7 +614,7 @@ export class ScopeService {
       .limit(1);
 
     if (!target) {
-      throw new Error('Target not found');
+      throw notFound('Target');
     }
 
     if (target.verified) {
@@ -653,7 +653,7 @@ export class ScopeService {
       .limit(1);
 
     if (!target) {
-      throw new Error('Target not found');
+      throw notFound('Target');
     }
 
     return {
@@ -760,7 +760,7 @@ export class ScopeService {
       .limit(1);
 
     if (!scope) {
-      throw new Error('Scope not found');
+      throw notFound('Scope');
     }
 
     const targets = await this.db

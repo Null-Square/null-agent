@@ -26,7 +26,7 @@ import { TimeAgo } from '@shared/ui/TimeAgo';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 
@@ -96,7 +96,7 @@ export default function RunnerDetailPage() {
         setRotatedCredentials(data);
         toastService.success('Token replaced', 'Start the runner again with the new token.');
       },
-      onError: (error) => toastService.error('Could not replace the token', toApiError(error).message),
+      onError: (error) => toastService.error('Could not replace the token', describeError(error)),
     });
   };
 
@@ -114,7 +114,7 @@ export default function RunnerDetailPage() {
         navigate(paths.runnersList);
       },
       onError: (error) => {
-        toastService.error('Could not delete this runner', toApiError(error).message);
+        toastService.error('Could not delete this runner', describeError(error));
       },
     });
   };

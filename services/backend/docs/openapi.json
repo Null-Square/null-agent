@@ -11472,7 +11472,7 @@
               }
             }
           },
-          "404": {
+          "409": {
             "description": "No model is connected",
             "content": {
               "application/json": {

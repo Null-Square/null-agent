@@ -4,8 +4,7 @@ import type { ProfileRecord } from '@/app/services/platform/profiles/profileAppS
 import { authMiddleware, type AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
 import { z } from 'zod';
 import { validate } from './ai-agent/middleware';
-import { toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { sendRouteError } from '@/shared/errors';
 import { sendApiError } from '@/shared/errors';
 import { ERROR_CODES } from '@null-ai/contracts';
 
@@ -69,13 +68,8 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
 
       const profile = toProfileJson(await kernel.profiles.getProfile(user.id));
       res.status(200).json({ profile });
-    } catch (error: unknown) {
-      const appErr = toAppError(error);
-      logger.error({ err: appErr }, 'Get profile error');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Internal server error while fetching profile',
-      });
+    } catch (error) {
+      sendRouteError(res, error, 'Failed to load profile');
     }
   });
 
@@ -92,13 +86,8 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
 
       const profile = toProfileJson(await kernel.profiles.getProfile(user.id));
       res.status(200).json({ data: { profile } });
-    } catch (error: unknown) {
-      const appErr = toAppError(error);
-      logger.error({ err: appErr }, 'Get full profile error');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Internal server error while fetching full profile',
-      });
+    } catch (error) {
+      sendRouteError(res, error, 'Failed to load profile');
     }
   });
 
@@ -136,13 +125,8 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
 
         const profile = toProfileJson(await kernel.profiles.upsertProfile(profileData));
         res.status(200).json({ message: 'Profile updated successfully', profile });
-      } catch (error: unknown) {
-        const appErr = toAppError(error);
-        logger.error({ err: appErr }, 'Update profile error');
-        sendApiError(res, {
-          code: ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: 'Internal server error while updating profile',
-        });
+      } catch (error) {
+        sendRouteError(res, error, 'Failed to update profile');
       }
     },
   );
@@ -177,13 +161,8 @@ export const createProfileRouter = (kernel: PlatformKernel = createPlatformKerne
 
       const profile = toProfileJson(await kernel.profiles.upsertProfile(profileData));
       res.status(200).json({ message: 'Profile created/updated successfully', profile });
-    } catch (error: unknown) {
-      const appErr = toAppError(error);
-      logger.error({ err: appErr }, 'Create/update profile error');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Internal server error while creating/updating profile',
-      });
+    } catch (error) {
+      sendRouteError(res, error, 'Failed to update profile');
     }
   });
 

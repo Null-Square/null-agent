@@ -23,6 +23,7 @@ import {
   toPublicCodeSource,
 } from '@/domains/security-ops/code-sources/CodeSourceService';
 import { CodeSourceBodySchema } from './scopes.schemas';
+import { organizationOfRequest } from './organizationOfRequest';
 import {
   SCOPE_AUTHORIZATION_STATEMENT,
   SCOPE_AUTHORIZATION_STATEMENT_VERSION,
@@ -37,7 +38,7 @@ import { requireCapability } from '@/interfaces/http/middleware/requireCapabilit
 import {
   requireScopeOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { sendApiError, ERROR_CODES } from '@/shared/errors';
+import { sendApiError, ERROR_CODES, sendRouteError, uploadRefusal, sendInvalidRequest } from '@/shared/errors';
 import { toAppError } from '@/shared/errors';
 import type { ErrorCodeValue } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -252,15 +253,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  // Helper: resolve orgId from authenticated user
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) return req.organizationId;
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   /* The customer accepted the statement. Read once, here, so no route re-derives it. */
   const statementAccepted = (body: unknown): boolean =>
@@ -346,9 +339,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const list = await scopeService.list(orgId, { includeArchived: req.query.include === 'archived' });
       res.json(list);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to list scopes');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to list scopes' });
+      sendRouteError(res, error, 'Failed to list scopes');
     }
   });
 
@@ -437,19 +428,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(201).json(scope);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to create scope');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to create scope' });
+      sendRouteError(res, error, 'Failed to create scope');
     }
   });
 
@@ -460,9 +439,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const detail = await scopeService.getById(orgId, req.params.id);
       res.json(detail);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to get scope');
-      sendApiError(res, { code: ERROR_CODES.RESOURCE_NOT_FOUND, message: 'Scope not found' });
+      sendRouteError(res, error, 'Failed to get scope');
     }
   });
 
@@ -474,18 +451,6 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
   /* The scope's code source: one folder or one git URL. CodeSourceService
      owns the row and the clone; these routes only translate HTTP. */
-  const sendCodeSourceError = (res: Response, error: unknown, scopeId: string, action: string) => {
-    const err = toAppError(error);
-    logger.error({ err, scopeId }, `[scopes] Failed to ${action} code source`);
-    sendApiError(res, {
-      code: err.code,
-      message: err.message,
-      status: err.httpStatus,
-      context: err.context,
-      userMessage: err.message,
-    });
-  };
-
   const auditCodeSource = async (
     req: Request,
     orgId: string,
@@ -515,7 +480,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const orgId = await ensureScopeOwned(req, req.params.id);
       res.json({ codeSource: toPublicCodeSource(await codeSourceService.getForScope(orgId, req.params.id)) });
     } catch (error) {
-      sendCodeSourceError(res, error, req.params.id, 'read');
+      sendRouteError(res, error, 'Failed to read code source', { scopeId: req.params.id });
     }
   });
 
@@ -524,17 +489,14 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const orgId = await ensureScopeOwned(req, req.params.id);
       const parsed = CodeSourceBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsed.error.issues[0]?.message ?? 'Invalid code source',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
       const before = toPublicCodeSource(await codeSourceService.getForScope(orgId, req.params.id));
       const codeSource = toPublicCodeSource(await codeSourceService.put(orgId, req.params.id, parsed.data));
       await auditCodeSource(req, orgId, 'scope.code_source.set', { before, after: codeSource });
       res.status(codeSource?.status === 'cloning' ? 202 : 200).json({ codeSource });
     } catch (error) {
-      sendCodeSourceError(res, error, req.params.id, 'set');
+      sendRouteError(res, error, 'Failed to set code source', { scopeId: req.params.id });
     }
   });
 
@@ -547,7 +509,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       }
       res.status(204).end();
     } catch (error) {
-      sendCodeSourceError(res, error, req.params.id, 'remove');
+      sendRouteError(res, error, 'Failed to remove code source', { scopeId: req.params.id });
     }
   });
 
@@ -558,7 +520,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       await auditCodeSource(req, orgId, 'scope.code_source.refreshed', { after: codeSource });
       res.status(codeSource?.status === 'cloning' ? 202 : 200).json({ codeSource });
     } catch (error) {
-      sendCodeSourceError(res, error, req.params.id, 'refresh');
+      sendRouteError(res, error, 'Failed to refresh code source', { scopeId: req.params.id });
     }
   });
 
@@ -568,15 +530,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const documents = await scopeDocumentService.listForScope(orgId, req.params.id);
       res.json({ documents });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id }, '[scopes] Failed to list scope documents');
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to list scope documents', { scopeId: req.params.id });
     }
   });
 
@@ -630,23 +584,8 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(201).json({ document });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id }, '[scopes] Failed to upload scope document');
-      if (error instanceof multer.MulterError) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-          message:
-            error.code === 'LIMIT_FILE_SIZE'
-              ? `Scope document file exceeds ${Math.floor(SCOPE_DOCUMENT_UPLOAD_MAX_BYTES / (1024 * 1024))} MB`
-              : error.message,
-        });
-      }
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
+      sendRouteError(res, uploadRefusal(error, SCOPE_DOCUMENT_UPLOAD_MAX_BYTES) ?? error, 'Failed to upload scope document', {
+        scopeId: req.params.id,
       });
     }
   });
@@ -683,15 +622,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(204).send();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id, documentId: req.params.documentId }, '[scopes] Failed to delete scope document');
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to delete scope document', { scopeId: req.params.id, documentId: req.params.documentId });
     }
   });
 
@@ -720,15 +651,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
         lastAuthorizedContract: lastContract,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id }, '[scopes] Failed to read authorization history');
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to read authorization history', { scopeId: req.params.id });
     }
   });
 
@@ -738,15 +661,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const materials = await scopeAccessMaterialService.listForScope(orgId, req.params.id);
       res.json(materials);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id }, '[scopes] Failed to list access materials');
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to list access materials', { scopeId: req.params.id });
     }
   });
 
@@ -786,15 +701,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(201).json(material);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, scopeId: req.params.id }, '[scopes] Failed to create access material');
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to create access material', { scopeId: req.params.id });
     }
   });
 
@@ -839,18 +746,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.json(material);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error(
-        { err, scopeId: req.params.id, materialId: req.params.materialId },
-        '[scopes] Failed to update access material',
-      );
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to update access material', { scopeId: req.params.id, materialId: req.params.materialId });
     }
   });
 
@@ -892,18 +788,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(204).send();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error(
-        { err, scopeId: req.params.id, materialId: req.params.materialId },
-        '[scopes] Failed to delete access material',
-      );
-      sendApiError(res, {
-        code: err.code,
-        message: err.message,
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to delete access material', { scopeId: req.params.id, materialId: req.params.materialId });
     }
   });
 
@@ -928,9 +813,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.json({ plan: plan ?? null });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to get scope plan');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get scope plan' });
+      sendRouteError(res, error, 'Failed to get scope plan');
     }
   });
 
@@ -1126,20 +1009,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.json(updated);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to update scope');
-      /* A refused widening and an invalid exclusion are the customer's to read;
-         only a genuine 5xx becomes the generic message. */
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        return sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to update scope' });
+      sendRouteError(res, error, 'Failed to update scope');
     }
   });
 
@@ -1180,9 +1050,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.json(result);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to archive scope');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to archive scope' });
+      sendRouteError(res, error, 'Failed to archive scope');
     }
   });
 
@@ -1211,9 +1079,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(204).end();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to restore scope');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to restore scope' });
+      sendRouteError(res, error, 'Failed to restore scope');
     }
   });
 
@@ -1224,9 +1090,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const detail = await scopeService.getById(orgId, req.params.id);
       res.json(detail.targets);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to list targets');
-      sendApiError(res, { code: ERROR_CODES.RESOURCE_NOT_FOUND, message: 'Scope not found' });
+      sendRouteError(res, error, 'Failed to list targets');
     }
   });
 
@@ -1302,18 +1166,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(201).json(target);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to add target');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        return sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to add target' });
+      sendRouteError(res, error, 'Failed to add target');
     }
   });
 
@@ -1358,9 +1211,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
 
       res.status(204).end();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to remove target');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to remove target' });
+      sendRouteError(res, error, 'Failed to remove target');
     }
   });
 
@@ -1376,9 +1227,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const result = await scopeService.verifyTarget(req.params.id, targetId, method);
       res.json(result);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to verify target');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to verify target' });
+      sendRouteError(res, error, 'Failed to verify target');
     }
   });
 
@@ -1404,12 +1253,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const result = await scopeService.autoVerifyTarget(req.params.id, targetId);
       res.json(result);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to auto-verify target');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to auto-verify target',
-      });
+      sendRouteError(res, error, 'Failed to auto-verify target');
     }
   });
 
@@ -1424,9 +1268,7 @@ export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
       const result = await scopeService.checkVerificationStatus(req.params.id, targetId);
       res.json(result);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[scopes] Failed to get verification status');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get verification status' });
+      sendRouteError(res, error, 'Failed to get verification status');
     }
   });
 

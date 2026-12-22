@@ -47,8 +47,9 @@ import { riskDetailToFinding } from '@/modules/risks/riskToFinding';
 import { downloadArtifactBlob } from '@/modules/sessions/api/artifacts';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
-import { toApiError } from '@shared/lib/apiError';
+import { ApiError, describeError, ERROR_CODES } from '@shared/lib/apiError';
 import { isRasterImagePath } from '@shared/lib/reportImages';
+import { saveBlob } from '@shared/lib/saveBlob';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
@@ -296,7 +297,7 @@ function EvidenceViewer({
       .then(async (blob) => {
         if (isImage) {
           if (typeof URL.createObjectURL !== 'function') {
-            throw new Error('Image preview is unavailable in this browser.');
+            throw new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This browser cannot show images here. Download the file instead.');
           }
           objectUrl = URL.createObjectURL(blob);
           if (cancelled) {
@@ -313,7 +314,7 @@ function EvidenceViewer({
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(toApiError(err).message);
+        if (!cancelled) setError(describeError(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -513,17 +514,9 @@ export default function FindingDetailPage({
     setDownloadingEvidenceId(rowId);
     try {
       const blob = await downloadArtifactBlob(params.sessionId, params.artifactId);
-      const filename = params.path.split('/').pop() || 'evidence.txt';
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', filename);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, params.path.split('/').pop() || 'evidence.txt');
     } catch (error) {
-      toastService.error('Download Failed', toApiError(error).message);
+      toastService.error('Could not download the file', describeError(error));
     } finally {
       setDownloadingEvidenceId(null);
     }
@@ -566,7 +559,7 @@ export default function FindingDetailPage({
         navigate(paths.runDetail(result.run.id));
       },
       onError: (error) => {
-        toastService.error('Validation Failed', toApiError(error).message);
+        toastService.error('Could not start the check', describeError(error));
       },
     });
   };
@@ -608,7 +601,7 @@ export default function FindingDetailPage({
           );
         },
         onError: (error) => {
-          toastService.error('Verification request failed', toApiError(error).message);
+          toastService.error('Could not ask for a check', describeError(error));
         },
       },
     );
@@ -747,7 +740,7 @@ export default function FindingDetailPage({
                         verificationId: activeDisposition.id,
                       }, {
                         onSuccess: () => toastService.success('Check cancelled', 'The risk keeps the state it had.'),
-                        onError: (error) => toastService.error('Could not cancel the check', toApiError(error).message),
+                        onError: (error) => toastService.error('Could not cancel the check', describeError(error)),
                       });
                     }}
                   >
@@ -769,7 +762,7 @@ export default function FindingDetailPage({
                       verificationId: latestDisposition.id,
                     }, {
                       onSuccess: () => toastService.success('Retry queued', 'A new linked attempt was created.'),
-                      onError: (error) => toastService.error('Retry failed', toApiError(error).message),
+                      onError: (error) => toastService.error('Could not repeat the check', describeError(error)),
                     })}
                   >
                     <RefreshCcw className="mr-2 h-3.5 w-3.5" />
@@ -808,7 +801,7 @@ export default function FindingDetailPage({
                       }
                       updateFinding.mutate(
                         { id: finding.id, state: nextState },
-                        { onError: (error) => toastService.error('Could not change the state', toApiError(error).message) },
+                        { onError: (error) => toastService.error('Could not change the state', describeError(error)) },
                       );
                     }}
                     className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"

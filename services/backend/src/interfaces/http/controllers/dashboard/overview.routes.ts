@@ -15,8 +15,7 @@ import {
   scopes,
   scopeTargets,
 } from '@/db/schema';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 
 import {
   TERMINAL_RUN_STATUSES,
@@ -500,9 +499,7 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
           : null,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get overview-v2');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get dashboard overview' });
+      sendRouteError(res, error, 'Failed to get overview-v2');
     }
   });
 }

@@ -9,7 +9,7 @@ import {
 } from '@null-ai/contracts';
 import { apiBaseUrl } from '@shared/api';
 import { toastService } from '@shared/services/toastService';
-import { toApiError } from '@/shared/lib/apiError';
+import { describeError } from '@/shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 import type { ChatSessionMeta } from '@/types/chat';
 
@@ -97,7 +97,7 @@ export const useSessionActions = (): SessionActionsHook => {
       toastService.success(message);
       return { success: true, data };
     } catch (error) {
-      const message = toApiError(error).message || `Failed to ${action} session`;
+      const message = describeError(error);
       toastService.error(message);
       return { success: false, error: message };
     } finally {

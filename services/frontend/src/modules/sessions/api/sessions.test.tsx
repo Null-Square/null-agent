@@ -97,7 +97,7 @@ describe('sessions API hooks/services', () => {
 
     await expect(
       result.current.refetch({ throwOnError: true })
-    ).rejects.toThrow('Session not found');
+    ).rejects.toThrow('This session is not here.');
   });
 
   it('useSessionDetailsQuery stays idle when disabled', () => {

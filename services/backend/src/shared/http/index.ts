@@ -6,8 +6,6 @@ export {
     type ApiErrorBody,
     createApiError,
     sendApiError,
-    getStatusForCode,
-    ApiErrors,
+    sendRouteError,
     apiErrorHandler,
-    isApiError,
 } from './apiError';

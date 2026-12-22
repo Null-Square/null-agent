@@ -6,7 +6,7 @@ import { resetFeatureState } from '@modules/chat/store/actions/root';
 import type { Dispatch } from '@modules/chat/store/store';
 import { useQueryClient } from '@tanstack/react-query';
 import { authenticatedFetch } from '@shared/api';
-import { parseApiError, toApiError, getErrorMessage, ERROR_CODES } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import {
   resolveSessionPresentation,
   type DesiredSessionExecution,
@@ -131,39 +131,6 @@ export const useSessionLifecycle = ({
     queryClient.invalidateQueries({ queryKey: ['run'] }).catch(swallowError);
     return hasCanonicalPair;
   }, [dispatch, queryClient, syncSessionList]);
-  const extractGateError = useCallback((error: unknown): string | null => {
-    const apiError = parseApiError(error);
-    const response = apiError.response;
-    const code = apiError.code;
-    const message = apiError.message;
-
-    switch (code) {
-      case ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE:
-        return message ?? 'This feature is not available.';
-      case ERROR_CODES.RESOURCE_LIMIT_REACHED:
-        return message ?? 'You have reached your concurrent session limit. Close a session first.';
-      default:
-        break;
-    }
-    
-    // Check response code for additional patterns
-    const responseCode = response?.code as string | undefined;
-    if (responseCode === ERROR_CODES.GATING_TASK_RESTRICTED || responseCode === 'task.restricted') {
-      return message ?? 'This task is locked.';
-    }
-    if (responseCode === ERROR_CODES.GATING_SCHEDULES_EXCEEDED || responseCode === 'limit.schedules_exceeded') {
-      return message ?? 'Schedule limit reached.';
-    }
-    
-    // Status-based fallbacks
-    if (apiError.status === 403) {
-      return message ?? 'This action is not allowed.';
-    }
-    if (apiError.status === 429 && message) {
-      return message;
-    }
-    return null;
-  }, []);
   const resetSessionState = useCallback(async () => {
     flushCoalescedUpdates();
     resetCoalescers();
@@ -264,17 +231,13 @@ export const useSessionLifecycle = ({
         queryClient.invalidateQueries({ queryKey: ['runs'] }).catch(swallowError);
         queryClient.invalidateQueries({ queryKey: ['run'] }).catch(swallowError);
       } catch (error: unknown) {
-        // Use parseApiError for typed access
-        const apiError = toApiError(error);
-        const gateMessage = extractGateError(error) ?? apiError.message;
-        const message = gateMessage ??  'Failed to send prompt. Please try again.';
         dispatch(messageActions.updateMessageStatus(tempId, 'error'));
         dispatch(sessionActions.setLoading(false));
         queryClient.invalidateQueries({ queryKey: ['ai-agent-session', sessionIdToUse] }).catch(swallowError);
         if (syncSessionList) {
           queryClient.invalidateQueries({ queryKey: ['ai-agent-sessions'] }).catch(swallowError);
         }
-        pushToast(message);
+        pushToast(describeError(error));
       }
     },
     [
@@ -293,7 +256,6 @@ export const useSessionLifecycle = ({
       runStatus,
       sessionMode,
       syncSessionList,
-      extractGateError,
       generateId,
     ],
   );
@@ -331,10 +293,8 @@ export const useSessionLifecycle = ({
       }
     } catch (error: unknown) {
       dispatch(sessionActions.setAborting(false));
-      const apiError = toApiError(error);
-      const message = getErrorMessage(error) || 'Failed to stop the current turn';
-      console.error('Stop turn failed:', apiError.message);
-      pushToast(message);
+      console.error('Stop turn failed:', error);
+      pushToast(describeError(error));
     }
   }, [applyCommittedExecution, condition, currentSessionId, desiredExecution, dispatch, isAborting, isLoading, pushToast]);
 

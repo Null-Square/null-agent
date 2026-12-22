@@ -19,7 +19,7 @@ import {
 import type { Organization } from '@/modules/security-ops/types';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
 import { toastService } from '@shared/services/toastService';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { cn } from '@/shared/lib/utils';
 import { useOrgPermissions } from '@modules/permissions';
 import { ModelSettingsPanel } from '@modules/model';
@@ -87,13 +87,10 @@ export default function OrganizationPage() {
     };
     updateOrg.mutate(payload, {
       onSuccess: () => {
-        toastService.success('Settings Saved', 'Organization details updated.');
+        toastService.success('Settings saved');
         setDirty(false);
       },
-      onError: (error) => {
-        const apiError = toApiError(error);
-        toastService.error('Save Failed', apiError.message || 'Could not update organization.');
-      }
+      onError: (error) => toastService.error('Could not save the settings', describeError(error)),
     });
   }, [form, updateOrg]);
 

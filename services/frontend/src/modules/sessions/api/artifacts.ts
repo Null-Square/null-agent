@@ -6,6 +6,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { authenticatedFetch, fetchApiBaseUrl as apiBaseUrl } from '@shared/api';
+import { toApiError } from '@shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 import { validateArtifacts } from '@shared/lib/validators';
 import type { SessionArtifact } from '@/types/chat';
@@ -40,8 +41,7 @@ export const downloadArtifactBlob = async (
 ): Promise<Blob> => {
   const res = await serverFetch(downloadArtifactUrl(sessionId, artifactId));
   if (!res.ok) {
-    // For blob downloads, we can't easily parse JSON error, so we throw a descriptive message
-    throw new Error(`Failed to download artifact: ${res.status} ${res.statusText}`);
+    throw toApiError({ response: { status: res.status, data: await res.json().catch(() => undefined) } });
   }
   return res.blob();
 };

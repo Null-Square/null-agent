@@ -7,8 +7,7 @@ import {
   type CellIconName,
 } from '@null-ai/design-tokens/ui';
 
-import { toApiError } from '@shared/lib/apiError';
-import { loadFailureReason } from '@shared/lib/loadFailureReason';
+import { describeError, toApiError } from '@shared/lib/apiError';
 
 /**
  * Something that could not be read.
@@ -35,7 +34,7 @@ export function LoadError({
       icon="threat"
       label="Not loaded"
       title={`Could not load ${subject}.`}
-      description={loadFailureReason(error)}
+      description={describeError(error)}
       actionLabel="Try again"
       onAction={onRetry}
       className={className}

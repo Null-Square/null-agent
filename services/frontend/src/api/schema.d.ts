@@ -4690,7 +4690,7 @@ export interface paths {
                     };
                 };
                 /** @description No model is connected */
-                404: {
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };

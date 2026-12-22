@@ -31,7 +31,6 @@ import { messageActions, sessionActions } from '@modules/chat/store/actions';
 import type { Coalescer } from '@modules/chat/store/coalesce';
 import { decodeSseChunk } from '@modules/chat/store/streamUtils';
 import { useQueryClient } from '@tanstack/react-query';
-import { toApiError } from '@/shared/lib/apiError';
 import { shouldPreferSessionSnapshot } from '@modules/chat/lib/sessionSnapshot';
 import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
@@ -782,8 +781,7 @@ export const useChatStreaming = ({
 
           addTrackedListener('ping', () => {}, { activityKind: 'ping' });
         } catch (error: unknown) {
-          const apiError = toApiError(error);
-          console.error('Failed to connect to session stream', apiError.message);
+          console.error('Failed to connect to session stream', error);
           scheduleReconnect();
         }
       };

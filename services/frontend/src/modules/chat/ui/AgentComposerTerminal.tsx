@@ -4,7 +4,7 @@ import { resolveSessionPresentation } from '@null-ai/contracts';
 import { uploadScopeDocument, type ScopeDocumentSummary } from '@modules/chat/api';
 import { Textarea } from '@null-ai/design-tokens/ui';
 import { useScope } from '@shared/contexts/ScopeContext';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { cn } from '@shared/lib/utils';
 import { AlertCircle, FileText, Paperclip, Send, Square, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -220,8 +220,7 @@ const AgentComposerTerminal: React.FC<AgentComposerTerminalProps> = ({
       const result = await uploadScopeDocument({ scopeId: activeScopeId, file });
       setAttachment(result.document);
     } catch (err) {
-      const apiError = toApiError(err);
-      setAttachmentError(apiError.userMessage ?? apiError.message ?? 'Upload failed.');
+      setAttachmentError(describeError(err));
     } finally {
       setAttachmentPending(false);
       if (fileInputRef.current) {

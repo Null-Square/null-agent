@@ -71,7 +71,7 @@ export function SegmentedControl<T extends string | number>({
             aria-pressed={selected}
             disabled={disabled}
             className={cn(
-              'flex h-8 min-w-8 items-center justify-center px-2 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              'flex min-h-8 min-w-8 items-center justify-center px-2 py-1 text-sm font-bold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               tone === 'data' ? 'font-mono tabular-nums' : 'px-3',
               selected
                 ? 'bg-foreground text-background'

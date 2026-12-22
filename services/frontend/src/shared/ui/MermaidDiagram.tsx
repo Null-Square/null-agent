@@ -1,6 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
 import mermaid from 'mermaid';
-import { toApiError } from '@/shared/lib/apiError';
 
 /**
  * Diagrams are drawn from the brand tokens, not from literals.
@@ -153,10 +152,9 @@ export function MermaidDiagram({ chart, className = '' }: MermaidDiagramProps) {
         }
       } catch (error: unknown) {
         cleanupMermaidRenderArtifacts(svgId, renderContainer);
-        const apiError = toApiError(error);
         if (!cancelled) {
-          console.warn('[MermaidDiagram] Render failed:', apiError);
-          setError(apiError.message);
+          console.warn('[MermaidDiagram] Render failed:', error);
+          setError(error instanceof Error ? error.message : String(error));
           setSvg('');
         }
       }

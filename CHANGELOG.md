@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An automation waits for the assessment it started before. It answers only to events in its own scope, and never to an assessment that an event started.
 - Known services of an asset are read again only while its scope is in use and its target is verified.
 - The app works on every window size, waits for its server instead of claiming that access is restricted, and asks before it stops or deletes something.
+- An error says what did not happen and why, in the app and in the API. Before, many said "Something went wrong", or nothing at all.
+- API: a malformed id answers 404 and a value that cannot be used 400, instead of 500. A chat without a connected model answers 409 `llm.not_connected`.
 - API: `DELETE /api/app/scopes/{id}` archives and answers 200 with what it stopped. `POST /api/app/scopes/{id}/restore` undoes it, and `GET /api/app/scopes?include=archived` lists archived scopes too. `PUT` no longer takes a `status`.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
 
@@ -24,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Docker install accepted assessments but never ran them.
 - Assessments, automations and background checks went on in archived scopes, and "Delete scope" did nothing.
 - Editing an automation replaced its schedule, or its interval or event, with a new weekly schedule.
+- Changing a saved bearer token or session cookie kept the old value, and the note of a saved sign-in could not be cleared.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
 

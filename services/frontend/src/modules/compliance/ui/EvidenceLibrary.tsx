@@ -33,6 +33,7 @@ import {
   Textarea,
   type StatusTone,
 } from '@null-ai/design-tokens/ui';
+import { describeError } from '@shared/lib/apiError';
 import { toastService } from '@shared/services/toastService';
 import { LoadError } from '@shared/ui/LoadState';
 
@@ -133,7 +134,7 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
         setDeleteTarget(null);
       },
       onError: (error) => {
-        toastService.error(error instanceof Error ? error.message : 'Failed to remove evidence.');
+        toastService.error('Could not delete the evidence', describeError(error));
       },
     });
   };
@@ -327,7 +328,7 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
                   setEditingItem(null);
                 },
                 onError: (error) => {
-                  toastService.error(error instanceof Error ? error.message : 'Failed to update evidence.');
+                  toastService.error('Could not save the evidence', describeError(error));
                 },
               },
             );

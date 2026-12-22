@@ -10,7 +10,7 @@ import {
 } from '@/modules/security-ops/api';
 import { describeCodeSource, shortCommit } from '@/modules/security-ops/lib/codeSource';
 import type { CodeSource } from '@/modules/security-ops/types';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 
 type CodeSourceKind = CodeSource['kind'];
 
@@ -30,11 +30,6 @@ const KIND_COPY: Record<CodeSourceKind, { label: string; placeholder: string; hi
     placeholder: 'https://github.com/owner/repository',
     hint: 'Public repositories only. For a private one, clone it yourself and add the folder.',
   },
-};
-
-const errorText = (error: unknown): string => {
-  const apiError = toApiError(error);
-  return apiError.userMessage || apiError.message || 'Could not use this code.';
 };
 
 /**
@@ -80,7 +75,7 @@ export default function ScopeCodeSourcePanel({ scopeId, canManage }: { scopeId: 
 
   const run = (action: Promise<unknown>) => {
     setActionError(null);
-    action.catch((error: unknown) => setActionError(errorText(error)));
+    action.catch((error: unknown) => setActionError(describeError(error)));
   };
 
   const applyCode = () => {

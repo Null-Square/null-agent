@@ -97,10 +97,6 @@ vi.mock('@shared/services/toastService', () => ({
   toastService: { success: vi.fn(), error: mockToastError },
 }));
 
-vi.mock('@shared/lib/apiError', () => ({
-  toApiError: (error: any) => ({ message: error?.message || 'Error' }),
-}));
-
 vi.mock('lucide-react', () => ({
   ChevronRight: () => <span data-testid="icon-chevron-right" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,

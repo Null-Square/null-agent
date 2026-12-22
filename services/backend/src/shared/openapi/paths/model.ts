@@ -115,7 +115,7 @@ registry.registerPath({
   responses: {
     200: { description: 'Result in plain words; never contains a key', content: json(ModelTestResponseSchema) },
     403: error('Missing organization.manage'),
-    404: error('No model is connected'),
+    409: error('No model is connected'),
   },
 });
 

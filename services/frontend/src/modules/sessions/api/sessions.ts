@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
 import { api, authenticatedFetch, fetchApi, type paths } from '@shared/api';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
-import { shouldRetry, unwrap } from '@shared/lib/apiError';
+import { ApiError, ERROR_CODES, shouldRetry, unwrap } from '@shared/lib/apiError';
 import { validateSession, validateSessions } from '@shared/lib/validators';
 import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
@@ -66,7 +66,7 @@ export const useSessionDetailsQuery = (
       const data = await unwrap(api.GET('/api/ai-agent/sessions/{sessionId}', {
         params: { path: { sessionId: sessionId! } },
       }));
-      if (!data?.session) throw new Error('Session not found');
+      if (!data?.session) throw new ApiError(ERROR_CODES.SESSION_NOT_FOUND, 'This session is not here.');
       const session = validateSession(data.session);
       logWorkbenchDebug('session.details.fetched', summarizeSessionSnapshot(session));
       return session;
@@ -95,7 +95,7 @@ export const useSessionTopologyQuery = (
         `/ai-agent/sessions/${sessionId}/topology`,
       );
       if (!response.data?.session) {
-        throw new Error('Session topology not found');
+        throw new ApiError(ERROR_CODES.SESSION_NOT_FOUND, 'This session is not here.');
       }
       return validateSession(response.data.session) as SessionTopologySnapshot;
     },

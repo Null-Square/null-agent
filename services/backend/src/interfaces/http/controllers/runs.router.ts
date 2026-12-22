@@ -39,7 +39,7 @@ import { createAgentRepositories, type AgentRepositories } from '@/app/services/
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
-import { AppError, sendApiError, ERROR_CODES } from '@/shared/errors';
+import { AppError, sendApiError, ERROR_CODES, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import { toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import type { ModelCategory } from '@null-ai/contracts';
@@ -65,6 +65,7 @@ import {
   RunsListQuerySchema,
 } from './runs.schemas';
 import { customerRunnerId, customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
+import { organizationOfRequest } from './organizationOfRequest';
 
 const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
   requestId: req.requestId ?? null,
@@ -302,12 +303,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string } }): Promise<string> {
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function ensureRunOwned(req: { user?: { id: string } }, runId: string): Promise<string> {
     const orgId = await getOrgId(req);
@@ -337,11 +333,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = RunsListQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        const issue = parsedQuery.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid query parameters',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
       const { scopeId, status, trigger, limit } = parsedQuery.data;
       const safeLimit = limit ? Math.min(Math.floor(Number(limit)), MAX_RUN_LIST_LIMIT) : DEFAULT_RUN_LIST_LIMIT;
@@ -381,12 +373,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       res.json(enriched);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to list runs');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to list runs',
-      });
+      sendRouteError(res, error, 'Failed to list runs');
     }
   });
 
@@ -414,11 +401,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const userId = actorId ?? '';
       const parsedBody = RunCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid run payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const {
         scopeId,
@@ -512,22 +495,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create run',
-      });
+      sendRouteError(res, error, 'Failed to create run');
     }
   });
 
@@ -559,10 +527,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await getOrgId(req);
       const parsedBody = CodeReviewCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid Code Review payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const { scopeId, allowedPaths, excludedPaths, goal, modelId, modelCategory } = parsedBody.data;
       await scopeService.getById(orgId, scopeId);
@@ -709,15 +674,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to start Code Review');
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to start Code Review',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to start Code Review');
     }
   });
 
@@ -742,11 +699,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = ComplianceReportCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid compliance report payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
@@ -902,22 +855,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create compliance report run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create compliance report run',
-      });
+      sendRouteError(res, error, 'Failed to create compliance report run');
     }
   });
 
@@ -949,11 +887,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = ComplianceAssessmentCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid compliance assessment payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
@@ -1193,22 +1127,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         complianceAssessment: complianceAssessmentContext,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create compliance assessment run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create compliance assessment run',
-      });
+      sendRouteError(res, error, 'Failed to create compliance assessment run');
     }
   });
 
@@ -1248,12 +1167,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         runnerName: customerRunnerName(detail, detail.runnerId ? runnerNameById.get(detail.runnerId) : null),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get run');
-      sendApiError(res, {
-        code: ERROR_CODES.RESOURCE_NOT_FOUND,
-        message: 'Run not found',
-      });
+      sendRouteError(res, error, 'Failed to get run');
     }
   });
 
@@ -1344,22 +1258,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         policySlug: approval.policySlug,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to approve run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to approve run',
-      });
+      sendRouteError(res, error, 'Failed to approve run');
     }
   });
 
@@ -1407,22 +1306,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to reject run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to reject run',
-      });
+      sendRouteError(res, error, 'Failed to reject run');
     }
   });
 
@@ -1438,11 +1322,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = PlanFeedbackBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid feedback payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
@@ -1491,22 +1371,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         plannerSessionId: result.plannerSessionId,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to request plan feedback');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to request plan feedback',
-      });
+      sendRouteError(res, error, 'Failed to request plan feedback');
     }
   });
 
@@ -1557,12 +1422,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to cancel run');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to cancel run',
-      });
+      sendRouteError(res, error, 'Failed to cancel run');
     }
   });
 
@@ -1574,29 +1434,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const rows = await runPhaseRepository.listByRunId(detail.id);
       res.json(projectRunPhaseRows(rows, detail.status));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get phases');
-      if (err.httpStatus === 404) {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get phases',
-      });
+      sendRouteError(res, error, 'Failed to get phases', { runId: req.params.id });
     }
   });
 
@@ -1608,29 +1446,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const activity = await runActivityService.getSummaryForRun(detail);
       res.json(activity);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get activity');
-      if (err.httpStatus === 404) {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get activity',
-      });
+      sendRouteError(res, error, 'Failed to get activity', { runId: req.params.id });
     }
   });
 
@@ -1645,19 +1461,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
       res.json(readiness);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get compliance readiness');
-      if (err.httpStatus === 404 || err.message === 'Run not found') {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get compliance readiness',
-      });
+      sendRouteError(res, error, 'Failed to get compliance readiness', { runId: req.params.id });
     }
   });
 
@@ -1668,12 +1472,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const events = await runService.getEvents(req.params.id);
       res.json(events);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get events');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get events',
-      });
+      sendRouteError(res, error, 'Failed to get events');
     }
   });
 
@@ -1694,15 +1493,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
       res.json(bundle);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get Code Review bundle');
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to get Code Review',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to get Code Review bundle', { runId: req.params.id });
     }
   });
 
@@ -1718,10 +1509,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await ensureRunOwned(req, req.params.id);
       const parsedBody = CodeReviewFixRequestBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid Code Review fix request',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const fixRequest = await codeReviewFindingService.requestFix({
         organizationId: orgId,
@@ -1750,18 +1538,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
       res.status(fixRequest.status === 'requested' ? 202 : 200).json(fixRequest);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error(
-        { err, runId: req.params.id, findingId: req.params.findingId },
-        '[runs] Failed to request Code Review fix',
-      );
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to request Code Review fix',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to request Code Review fix', { runId: req.params.id, findingId: req.params.findingId });
     }
   });
 
@@ -1780,12 +1557,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const runFindings = await runService.getFindings(req.params.id);
       res.json(runFindings);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get findings');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get findings',
-      });
+      sendRouteError(res, error, 'Failed to get findings');
     }
   });
 
@@ -1796,12 +1568,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const diff = await runService.getInventoryDiff(req.params.id);
       res.json(diff);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get inventory diff');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get inventory diff',
-      });
+      sendRouteError(res, error, 'Failed to get inventory diff');
     }
   });
 

@@ -10,8 +10,7 @@ import {
   runners,
   scopes,
 } from '@/db/schema';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { sendRouteError } from '@/shared/errors';
 import { confirmedAssetClause } from '@/domains/security-ops/assets/assetConfirmation';
 
 import {
@@ -190,9 +189,7 @@ export function registerDashboardSummaryRoutes(router: Router, context: Dashboar
         securityPosture,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get summary');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get dashboard summary' });
+      sendRouteError(res, error, 'Failed to get summary');
     }
   });
 }

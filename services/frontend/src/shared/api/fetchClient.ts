@@ -3,7 +3,7 @@
  * Use for endpoints not yet in the OpenAPI spec.
  */
 
-import { ApiError, parseApiError, type ApiErrorResponse } from '@shared/lib/apiError';
+import { toApiError, type ApiError } from '@shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 
 export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
@@ -16,18 +16,8 @@ const safeJson = async (response: Response): Promise<unknown | null> => {
   }
 };
 
-/**
- * Create a typed ApiError from response data.
- * Replaces `new Error(...) as any` pattern.
- */
-function createApiError(response: Response, data: ApiErrorResponse | null): ApiError {
-  return parseApiError({
-    response: {
-      status: response.status,
-      data: data ?? { message: `Request failed: ${response.status}` },
-    },
-  });
-}
+const failureOf = (response: Response, data: unknown): ApiError =>
+  toApiError({ response: { status: response.status, data } });
 
 // Axios-like response type
 interface AxiosLikeResponse<T = unknown> {
@@ -68,7 +58,7 @@ export const api = {
     }
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
@@ -97,7 +87,7 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
@@ -113,7 +103,7 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
@@ -133,7 +123,7 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
@@ -153,7 +143,7 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };

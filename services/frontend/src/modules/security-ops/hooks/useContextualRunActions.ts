@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScope, type Scope } from '@shared/contexts/ScopeContext';
 import { toastService } from '@shared/services/toastService';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import {
   useCreateRunMutation,
   useDashboardSummary,
@@ -121,10 +121,7 @@ export function useContextualRunActions(
           toastService.success(`${label} launched`, suffix);
           navigate(`/runs/${data.run.id}`);
         },
-        onError: (error) => {
-          const apiError = toApiError(error);
-          toastService.error('Run launch failed', apiError.message);
-        },
+        onError: (error) => toastService.error('Could not start the assessment', describeError(error)),
       },
     );
   };

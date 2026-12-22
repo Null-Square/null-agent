@@ -66,7 +66,7 @@ export default function SettingsCredentialsPage() {
           <CredentialSection
             title="Sign-ins"
             description="Accounts the agent may use to test the parts behind a login. Use test accounts, not real people's."
-            actionLabel="Add credential"
+            actionLabel="Add sign-in"
             materials={credentialMaterials}
             scopeId={activeScopeId ?? ''}
             isLoading={materialsLoading}
@@ -91,7 +91,6 @@ export default function SettingsCredentialsPage() {
 
       {activeScopeId && editorState ? (
         <AccessMaterialEditorModal
-          isOpen={true}
           onClose={() => setEditorState(null)}
           scopeId={activeScopeId}
           material={editorState.material}

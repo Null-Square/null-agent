@@ -33,6 +33,7 @@ import type {
   ComplianceFrameworkReadiness,
   ComplianceReadinessControl,
 } from '@/modules/security-ops/types';
+import { describeError } from '@shared/lib/apiError';
 import { toastService } from '@shared/services/toastService';
 import { LoadError } from '@shared/ui/LoadState';
 
@@ -606,7 +607,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
       exclusionReason: null,
     }, {
       onSuccess: () => toastService.success(`${uniqueControlIds.length} control${uniqueControlIds.length === 1 ? '' : 's'} monitored.`),
-      onError: (error) => toastService.error(error instanceof Error ? error.message : 'Failed to update controls.'),
+      onError: (error) => toastService.error('Could not update the controls', describeError(error)),
     });
   };
 
@@ -628,7 +629,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
         setBulkAction(null);
         setBulkReason('');
       },
-      onError: (error) => toastService.error(error instanceof Error ? error.message : 'Failed to update controls.'),
+      onError: (error) => toastService.error('Could not update the controls', describeError(error)),
     });
   };
 

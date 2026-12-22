@@ -1,5 +1,5 @@
 import { type SessionStore } from '../core/SessionStore';
-import { AppError } from '@/domains/agent-brain/domain/errors';
+import { AppError, ErrorFactory } from '@/domains/agent-brain/domain/errors';
 import { mergeToolPolicies } from '@/domains/agent-brain/domain/policy/brainPolicyRuntimeService';
 import type { SessionState } from '../../domain/types';
 import type { SessionTraceRecorder } from '../../infrastructure/telemetry';
@@ -127,7 +127,7 @@ export class SessionService {
           `Selected model ${params.modelId} is no longer available`,
           {
             httpStatus: 400,
-            userMessage: 'The selected model is no longer available. Refresh models and choose another one.',
+            userMessage: 'This model is no longer connected. Choose another one in Settings.',
           },
         );
       }
@@ -137,15 +137,11 @@ export class SessionService {
           `No active model is available for category ${params.modelCategory}`,
           {
             httpStatus: 400,
-            userMessage:
-              'The selected model category is not available. Refresh model categories and choose another one.',
+            userMessage: 'This model is no longer connected. Choose another one in Settings.',
           },
         );
       }
-      throw new AppError(
-        ERROR_CODES.INTERNAL_CONFIGURATION,
-        'No default model configured. Set isDefault=true on a model in the database.',
-      );
+      throw ErrorFactory.llm.notConnected();
     }
     // A session on a registered external route needs no API key here, because that route answers
     // it; every other session gets the API rule and message, unchanged — a refactor that alters a
@@ -156,8 +152,8 @@ export class SessionService {
         httpStatus: 400,
         userMessage:
           unavailable.code === 'missing_api_key'
-            ? 'The selected model is not configured with an API key. Choose another model or configure this model before starting a session.'
-            : 'The selected model cannot be used right now. Choose another model or configure this model before starting a session.',
+            ? 'The connected model has no API key. Add one in Settings, then try again.'
+            : 'The connected model cannot be used right now. Check it in Settings, or connect another one.',
         context: {
           modelId: selectedModel.id ?? params.modelId ?? null,
           modelName: selectedModel.modelName,

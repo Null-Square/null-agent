@@ -1115,69 +1115,13 @@ export type ScopeAccessMaterial = {
   updatedAt: string;
 };
 
-export type CreateAccessMaterialPayload =
-  | {
-      kind: 'login_credential';
-      label?: string;
-      username: string;
-      password: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'custom_header';
-      label?: string;
-      headerName: string;
-      headerValue: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'bearer_token';
-      label?: string;
-      token: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'cookie_session';
-      label?: string;
-      cookieHeader: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    };
-
-export type UpdateAccessMaterialPayload =
-  | {
-      kind: 'login_credential';
-      label?: string;
-      username?: string;
-      password?: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'custom_header';
-      label?: string;
-      headerName?: string;
-      headerValue?: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'bearer_token';
-      label?: string;
-      token?: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    }
-  | {
-      kind: 'cookie_session';
-      label?: string;
-      cookieHeader?: string;
-      notes?: string;
-      appliesToHosts?: string[];
-    };
+/** What is sent to save a login or header. A stored entry keeps its secret when none is sent. */
+export type AccessMaterialInput = { notes?: string; appliesToHosts?: string[] } & (
+  | { kind: 'login_credential'; username: string; password?: string }
+  | { kind: 'custom_header'; headerName: string; headerValue?: string }
+  | { kind: 'bearer_token'; token?: string }
+  | { kind: 'cookie_session'; cookieHeader?: string }
+);
 
 export type ScopeTargetType = 'domain' | 'cidr';
 export type ScopeTargetVerificationMethod =

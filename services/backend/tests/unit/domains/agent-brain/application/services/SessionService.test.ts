@@ -211,7 +211,7 @@ describe('SessionService.createSession', () => {
     await expect(service.createSession({ userId: 'u1', modelId: 'model-missing' })).rejects.toMatchObject({
       code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
       httpStatus: 400,
-      userMessage: 'The selected model is no longer available. Refresh models and choose another one.',
+      userMessage: 'This model is no longer connected. Choose another one in Settings.',
     });
     expect(sessionStore.create).not.toHaveBeenCalled();
   });
@@ -260,7 +260,7 @@ describe('SessionService.createSession', () => {
     await expect(service.createSession({ userId: 'u1', modelCategory: 'extra_high' })).rejects.toMatchObject({
       code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
       httpStatus: 400,
-      userMessage: 'The selected model category is not available. Refresh model categories and choose another one.',
+      userMessage: 'This model is no longer connected. Choose another one in Settings.',
     });
     expect(sessionStore.create).not.toHaveBeenCalled();
   });
@@ -277,7 +277,7 @@ describe('SessionService.createSession', () => {
     await expect(service.createSession({ userId: 'u1', modelId: 'model-inactive' })).rejects.toMatchObject({
       code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
       httpStatus: 400,
-      userMessage: 'The selected model is no longer available. Refresh models and choose another one.',
+      userMessage: 'This model is no longer connected. Choose another one in Settings.',
     });
     expect(sessionStore.create).not.toHaveBeenCalled();
   });
@@ -295,7 +295,7 @@ describe('SessionService.createSession', () => {
     await expect(service.createSession({ userId: 'u1', modelId: 'model-no-key' })).rejects.toMatchObject({
       code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
       httpStatus: 400,
-      userMessage: 'The selected model is not configured with an API key. Choose another model or configure this model before starting a session.',
+      userMessage: 'The connected model has no API key. Add one in Settings, then try again.',
     });
     expect(sessionStore.create).not.toHaveBeenCalled();
   });

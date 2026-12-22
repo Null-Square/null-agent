@@ -50,6 +50,8 @@ import { resolveEffectiveSessionRuntime } from "@modules/sessions/lib/sessionSta
 import RunReportPdfDocument from "./components/RunReportPdfDocument";
 import RunActivityDashboard from "./components/RunActivityDashboard";
 import AgentsTab from "./components/AgentsTab";
+import { describeError } from "@shared/lib/apiError";
+import { saveBlob } from "@shared/lib/saveBlob";
 import { TimeAgo } from "@shared/ui/TimeAgo";
 import type { CodeReviewFinding, Finding } from "@/modules/security-ops/types";
 import { MarkdownScanReport } from "@modules/chat";
@@ -216,17 +218,6 @@ function ReportPopup({
     });
   }, [markdown, resolvedDownloadName]);
 
-  const downloadBlob = (blob: Blob, fileName: string) => {
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", fileName);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
-  };
-
   useEffect(() => {
     let isMounted = true;
     let objectUrl: string | null = null;
@@ -306,7 +297,7 @@ function ReportPopup({
     try {
       setIsDownloading(true);
       if (pdfBlob) {
-        downloadBlob(pdfBlob, resolvedDownloadName);
+        saveBlob(pdfBlob, resolvedDownloadName);
         toastService.success("PDF downloaded");
         return;
       }
@@ -316,7 +307,7 @@ function ReportPopup({
           resolvedPdfEndpoint,
           { responseType: "blob" },
         );
-        downloadBlob(response.data as unknown as Blob, resolvedDownloadName);
+        saveBlob(response.data, resolvedDownloadName);
         toastService.success("PDF downloaded");
         return;
       } catch {
@@ -324,15 +315,16 @@ function ReportPopup({
       }
 
       if (!markdown) {
-        toastService.error("Report download unavailable");
+        toastService.error("There is no report to download yet");
         return;
       }
 
       const generatedBlob = await createGeneratedPdf();
-      downloadBlob(generatedBlob, resolvedDownloadName);
+      saveBlob(generatedBlob, resolvedDownloadName);
       toastService.success("PDF downloaded");
-    } catch {
-      toastService.error("Failed to download PDF");
+    } catch (error) {
+      console.error("Failed to create the report PDF:", error);
+      toastService.error("Could not create the PDF", describeError(error));
     } finally {
       setIsDownloading(false);
     }

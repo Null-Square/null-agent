@@ -6,14 +6,9 @@ import {
 } from '@/modules/security-ops/api';
 import type { Automation } from '@/modules/security-ops/types';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
-
-const reasonOf = (error: unknown): string => {
-  const { userMessage, message } = toApiError(error);
-  return userMessage ?? message;
-};
 
 /** What can be done to an automation, the same from the list and from its page. */
 export const useAutomationActions = () => {
@@ -31,14 +26,14 @@ export const useAutomationActions = () => {
           toastService.success('Assessment started', {
             action: { label: 'Open', onClick: () => navigate(paths.runDetail(run.id)) },
           }),
-        onError: (error) => toastService.error('Could not start the assessment', reasonOf(error)),
+        onError: (error) => toastService.error('Could not start the assessment', describeError(error)),
       }),
 
     isToggling: (id: string) => toggle.isPending && toggle.variables === id,
     toggle: ({ id, isActive }: Automation) =>
       toggle.mutate(id, {
         onSuccess: () => toastService.success(isActive ? 'Automation paused' : 'Automation resumed'),
-        onError: (error) => toastService.error('Could not change this automation', reasonOf(error)),
+        onError: (error) => toastService.error('Could not change this automation', describeError(error)),
       }),
 
     remove: async ({ id, name }: Automation) => {
@@ -53,7 +48,7 @@ export const useAutomationActions = () => {
           toastService.success('Automation deleted');
           navigate(paths.automationsList);
         },
-        onError: (error) => toastService.error('Could not delete this automation', reasonOf(error)),
+        onError: (error) => toastService.error('Could not delete this automation', describeError(error)),
       });
     },
   };

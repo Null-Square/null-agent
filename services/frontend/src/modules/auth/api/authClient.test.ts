@@ -37,11 +37,12 @@ describe('authClient', () => {
   it('returns the error when the owner cannot be read', async () => {
     mockApi.GET.mockResolvedValue({
       data: null,
-      error: { status: 500, message: 'Unavailable' },
+      error: { code: 'internal.unexpected', message: 'relation "users" does not exist' },
+      response: { status: 500 },
     } as unknown as ApiGetResult);
 
     const result = await authClient.getUser();
-    expect(result.error?.message).toBe('Unavailable');
+    expect(result.error?.message).toMatch(/^Something went wrong on the server/);
     expect(result.data).toBeNull();
   });
 

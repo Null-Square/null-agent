@@ -244,7 +244,7 @@ export class RunCreationService {
           );
         const activeCount = Number(planRow?.count ?? 0);
         if (activeCount >= params.maxConcurrentRuns) {
-          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, 'Concurrent run limit reached for your plan', {
+          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, `${activeCount} assessments are already running, which is the limit set on this server`, {
             httpStatus: 429,
             context: {
               feature: 'maxConcurrentRuns',
@@ -268,7 +268,7 @@ export class RunCreationService {
           );
         const backlogCount = Number(backlogRow?.count ?? 0);
         if (backlogCount >= params.maxQueuedBacklog) {
-          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, 'Queued run backlog limit reached for your plan', {
+          throw new AppError(ERROR_CODES.RESOURCE_LIMIT_REACHED, `${backlogCount} assessments are already waiting, which is the limit set on this server`, {
             httpStatus: 429,
             context: {
               feature: 'maxQueuedRuns',

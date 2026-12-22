@@ -153,7 +153,7 @@ export default function AddTargetModal({
       title="Add target"
       size="md"
     >
-      <ModalContent className="space-y-8 p-8">
+      <ModalContent className="space-y-8">
         <p className="text-sm leading-relaxed text-muted-foreground">
           Add a subdomain under this scope's domain boundary, or a network range. Nothing changes
           until you save the scope.

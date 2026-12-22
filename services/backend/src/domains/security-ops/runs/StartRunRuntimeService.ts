@@ -137,12 +137,12 @@ export class StartRunRuntimeService {
     const normalizedTarget = normalizeExecutionTarget(executionTarget);
     const title =
       normalizedTarget === 'scope_runner'
-        ? 'Execution pinned to private runner'
-        : 'Execution pinned to cloud';
+        ? 'Tests run on a private runner'
+        : 'Tests run on this computer';
     const detail =
       normalizedTarget === 'scope_runner'
-        ? `Network-originating activity for this run executes from ${runnerName ?? 'the pinned private runner'} inside the organization network. Authorization still follows the scope targets and Rules of Engagement.`
-        : 'Network-originating activity for this run executes from the cloud-managed environment.';
+        ? `Commands, browsing and network requests come from ${runnerName ?? 'the private runner of this scope'}, inside its own network. What may be tested still follows the scope.`
+        : 'Commands, browsing and network requests come from the computer that runs Null AI.';
 
     await this.deps.agentServices.sessionStore.recordTimelineEntryAsync(
       sessionId,

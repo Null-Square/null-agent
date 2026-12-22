@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssistantChatSessionMeta } from '@/types/chat';
 import { authenticatedFetch } from '@shared/api';
-import { parseApiError } from '@shared/lib/apiError';
+import { toApiError } from '@shared/lib/apiError';
 import { validateAssistantSessions } from '@shared/lib/validators';
 
 export type CreateScopedChatSessionPayload = {
@@ -62,7 +62,7 @@ export const useAssistantChatSessionsQuery = (
       const data = await authenticatedFetch<{ sessions?: unknown }>(
         suffix ? `/api/app/chat/sessions?${suffix}` : '/api/app/chat/sessions',
       ).catch((error) => {
-        throw parseApiError(error);
+        throw toApiError(error);
       });
       return validateAssistantSessions(data?.sessions ?? []);
     },

@@ -102,6 +102,7 @@ export const useDismissSetupRecommendationMutation = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { failure: 'Could not dismiss the suggestion' },
     mutationFn: async (params: {
       scopeId: string;
       actionId: SetupReadinessAction['id'];

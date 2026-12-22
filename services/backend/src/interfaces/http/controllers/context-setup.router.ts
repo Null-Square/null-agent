@@ -9,7 +9,7 @@ import {
   hasMeaningfulRoeAnswers,
 } from '@/domains/security-ops/context-setup/ContextSetupDocumentService';
 import { securityOpsScopeService } from '@/domains/security-ops/scopes/securityOpsScopeService';
-import { sendApiError, ERROR_CODES, toAppError } from '@/shared/errors';
+import { sendApiError, ERROR_CODES, toAppError, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
@@ -61,11 +61,7 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
   router.post('/org/generate', requirePrimaryOrgContext, requireCapability('organization.manage'), async (req, res) => {
     const parsed = OrgContextSetupGenerateBodySchema.safeParse(req.body);
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-        message: issue?.message ?? 'Invalid context setup payload',
-      });
+      return sendInvalidRequest(res, parsed.error);
     }
 
     if (!hasMeaningfulOrgAnswers(parsed.data.answers)) {
@@ -104,27 +100,14 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
         logger.warn({ err: auditErr, userId, orgId }, '[context-setup] Failed to write org compile audit log');
       }
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, userId }, '[context-setup] Failed to compile organization context document');
-      if (!res.headersSent) {
-        return sendApiError(res, {
-          code: err.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: err.message || 'Failed to compile document',
-          status: err.httpStatus,
-        });
-      }
-      res.end();
+      sendRouteError(res, error, 'Failed to compile organization context document');
     }
   });
 
   router.post('/scope/generate', requirePrimaryOrgContext, requireCapability('context.manage'), async (req, res) => {
     const parsed = ScopeContextSetupGenerateBodySchema.safeParse(req.body);
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-        message: issue?.message ?? 'Invalid context setup payload',
-      });
+      return sendInvalidRequest(res, parsed.error);
     }
 
     if (!hasMeaningfulRoeAnswers(parsed.data.answers)) {
@@ -166,19 +149,7 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
         logger.warn({ err: auditErr, userId, orgId }, '[context-setup] Failed to write draft scope compile audit log');
       }
     } catch (error) {
-      const err = toAppError(error);
-      logger.error(
-        { err, userId, scopeName: parsed.data.seed?.scopeName ?? null },
-        '[context-setup] Failed to compile draft scope rules-of-engagement document',
-      );
-      if (!res.headersSent) {
-        return sendApiError(res, {
-          code: err.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: err.message || 'Failed to compile document',
-          status: err.httpStatus,
-        });
-      }
-      res.end();
+      sendRouteError(res, error, 'Failed to compile draft scope document');
     }
   });
 
@@ -189,11 +160,7 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
     async (req, res) => {
     const parsed = ScopeContextSetupGenerateBodySchema.safeParse(req.body);
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-        message: issue?.message ?? 'Invalid context setup payload',
-      });
+      return sendInvalidRequest(res, parsed.error);
     }
 
     if (!hasMeaningfulRoeAnswers(parsed.data.answers)) {
@@ -233,16 +200,7 @@ export function createContextSetupRouter(_deps: ContextSetupRouterDeps): Router 
         logger.warn({ err: auditErr, userId, scopeId: scope.scope.id }, '[context-setup] Failed to write scope compile audit log');
       }
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, userId, scopeId: req.params.id }, '[context-setup] Failed to compile scope rules-of-engagement document');
-      if (!res.headersSent) {
-        return sendApiError(res, {
-          code: err.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: err.message || 'Failed to compile document',
-          status: err.httpStatus,
-        });
-      }
-      res.end();
+      sendRouteError(res, error, 'Failed to compile scope document', { scopeId: req.params.id });
     }
     },
   );

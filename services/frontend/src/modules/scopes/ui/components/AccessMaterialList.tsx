@@ -2,7 +2,7 @@ import { Pencil, X } from 'lucide-react';
 import { IconButton, ListEmptyState, RecordTable, SecretValue } from '@null-ai/design-tokens/ui';
 import { useDeleteScopeAccessMaterialMutation } from '@/modules/security-ops/api';
 import type { ScopeAccessMaterial } from '@/modules/security-ops/types';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 
@@ -38,7 +38,7 @@ export function AccessMaterialList({
     if (!confirmed) return;
     deleteMutation.mutate(
       { scopeId, materialId: material.id },
-      { onError: (error) => toastService.error(`Could not delete "${material.label}"`, toApiError(error).message) },
+      { onError: (error) => toastService.error(`Could not delete "${material.label}"`, describeError(error)) },
     );
   };
 

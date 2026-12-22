@@ -89,7 +89,7 @@ export default function ScopeSaveBar({
         title={needsStatement ? 'Authorize and save' : 'Save scope changes'}
         size="md"
       >
-        <ModalContent className="space-y-6 p-8">
+        <ModalContent>
           <div className="divide-y divide-border border border-border">
             {changes.map((change) => (
               <div key={change.key} className="flex items-baseline justify-between gap-6 px-4 py-3">

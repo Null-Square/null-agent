@@ -226,6 +226,7 @@ export {
   getHttpStatus,
   getUserMessage,
   getErrorCategory,
+  speaksForItself,
   // Client-side error utilities
   ClientApiError,
   isClientApiError,

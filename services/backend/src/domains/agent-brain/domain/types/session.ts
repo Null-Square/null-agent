@@ -937,24 +937,13 @@ export type StreamEvent =
         compactionVersion: number;
       };
     }
-  // Credits Events
+  // The model provider refuses to answer until its account has credit
   | {
       type: 'credits_exhausted';
       data: {
         sessionId: string;
         creditsRemaining: number;
-        periodResetAt: number;
-        planSlug: string;
-        upgradeUrl: string;
-      };
-    }
-  | {
-      type: 'credits_low';
-      data: {
-        sessionId: string;
-        creditsRemaining: number;
-        percentRemaining: number;
-        periodResetAt: number;
+        message: string;
       };
     }
   // Token Limit Events (per-session/per-user guardrails)

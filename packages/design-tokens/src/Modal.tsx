@@ -63,7 +63,7 @@ export function Modal({ isOpen, onClose, title, size = 'lg', children }: ModalPr
 }
 
 export function ModalContent({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('p-6 space-y-6', className)}>{children}</div>;
+  return <div className={cn('space-y-6 p-6 md:px-8', className)}>{children}</div>;
 }
 
 export function ModalFooter({ children, className }: { children: React.ReactNode; className?: string }) {

@@ -10,7 +10,9 @@
  */
 import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
 import { fetchApi } from '@shared/api';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError, toApiError } from '@shared/lib/apiError';
+import { saveBlob } from '@shared/lib/saveBlob';
+import { toastService } from '@shared/services/toastService';
 import type {
   DashboardSummary,
   Finding,
@@ -41,8 +43,7 @@ import type {
   RunActivitySummary,
   RunPhaseSessionEntry,
   ScopeAccessMaterial,
-  CreateAccessMaterialPayload,
-  UpdateAccessMaterialPayload,
+  AccessMaterialInput,
   DashboardOverviewV2,
   ExecutionTarget,
   RunWorkflowDiscipline,
@@ -96,8 +97,7 @@ export type {
   RiskListItem,
   RiskSummary,
   ScopeAccessMaterial,
-  CreateAccessMaterialPayload,
-  UpdateAccessMaterialPayload,
+  AccessMaterialInput,
   DashboardOverviewV2,
   ComplianceEvidenceItem,
   ComplianceMissingEvidenceItem,
@@ -434,6 +434,7 @@ export const useUpdateComplianceEvidenceMutation = () => {
 export const useFulfillComplianceControlRequestMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not answer the evidence request' },
     mutationFn: (input: { requestId: string; evidenceItemId: string; note?: string | null }) =>
       apiPost<{
         requestId: string;
@@ -505,17 +506,14 @@ export const useUpdateComplianceEvidenceMappingsMutation = () => {
 };
 
 export async function downloadComplianceEvidenceFile(evidenceItemId: string, fileName: string): Promise<void> {
-  const response = await fetchApi.get<Blob>(`/app/compliance/evidence/${evidenceItemId}/file`, {
-    responseType: 'blob',
-  });
-  const url = URL.createObjectURL(response.data);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    const response = await fetchApi.get<Blob>(`/app/compliance/evidence/${evidenceItemId}/file`, {
+      responseType: 'blob',
+    });
+    saveBlob(response.data, fileName);
+  } catch (error) {
+    toastService.error('Could not download the file', describeError(error));
+  }
 }
 
 export const useCreateComplianceEvidenceFromFindingMutation = () => {
@@ -730,6 +728,7 @@ export const useUpdateFindingMutation = () => {
 export const useAssignFindingMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not change who is responsible' },
     mutationFn: ({ id, userId }: { id: string; userId: string | null }) =>
       apiPut<Finding>(`/findings/${id}/assign`, { userId }),
     onSuccess: (_data, vars) => {
@@ -1158,6 +1157,7 @@ export const useCancelRunMutation = () => {
 export const useApproveRunMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not approve the plan' },
     mutationFn: (runId: string) => apiPost<{ success: boolean }>(`/runs/${runId}/approve`),
     onSuccess: (_data, runId) => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
@@ -1171,6 +1171,7 @@ export const useApproveRunMutation = () => {
 export const useRejectRunMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not discard the plan' },
     mutationFn: (runId: string) => apiPost<{ success: boolean }>(`/runs/${runId}/reject`),
     onSuccess: (_data, runId) => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
@@ -1754,8 +1755,8 @@ export const useScopeAccessMaterialsQuery = (scopeId: string) => {
 export const useCreateScopeAccessMaterialMutation = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ scopeId, ...body }: CreateAccessMaterialPayload & { scopeId: string }) =>
-      apiPost<ScopeAccessMaterial>(`/scopes/${scopeId}/access-materials`, body as Record<string, unknown>),
+    mutationFn: ({ scopeId, input }: { scopeId: string; input: AccessMaterialInput }) =>
+      apiPost<ScopeAccessMaterial>(`/scopes/${scopeId}/access-materials`, input),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({
         queryKey: ['access-materials', vars.scopeId],
@@ -1769,12 +1770,8 @@ export const useCreateScopeAccessMaterialMutation = () => {
 export const useUpdateScopeAccessMaterialMutation = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      scopeId,
-      materialId,
-      ...body
-    }: UpdateAccessMaterialPayload & { scopeId: string; materialId: string }) =>
-      apiPut<ScopeAccessMaterial>(`/scopes/${scopeId}/access-materials/${materialId}`, body as Record<string, unknown>),
+    mutationFn: ({ scopeId, materialId, input }: { scopeId: string; materialId: string; input: AccessMaterialInput }) =>
+      apiPut<ScopeAccessMaterial>(`/scopes/${scopeId}/access-materials/${materialId}`, input),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({
         queryKey: ['access-materials', vars.scopeId],
@@ -1849,6 +1846,7 @@ export const useExposureDetailQuery = (id: string, options?: { enabled?: boolean
 export const useVerifyExposureMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not start the check' },
     mutationFn: (matchId: string) =>
       apiPost<StartExposureVerificationResponse>(`/exposure/${matchId}/verify`),
     onSuccess: (_data, matchId) => {
@@ -1902,6 +1900,7 @@ export const useCreateExposureOverrideMutation = () => {
 export const useDeleteExposureOverrideMutation = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failure: 'Could not remove the correction' },
     mutationFn: (matchId: string) =>
       apiDelete<{ removed: boolean; reconciliationPending: boolean }>(`/exposure/${matchId}/override`),
     onSuccess: (_data, matchId) => {

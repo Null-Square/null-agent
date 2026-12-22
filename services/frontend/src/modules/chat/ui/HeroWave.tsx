@@ -20,7 +20,7 @@ import {
 } from '@null-ai/design-tokens/ui';
 import { ArrowUpRight } from 'lucide-react';
 import { useTheme } from "@shared/contexts/ThemeContext";
-import { toApiError } from '@/shared/lib/apiError';
+import { describeError } from '@/shared/lib/apiError';
 import { useContextualRunActions } from '@modules/security-ops/hooks/useContextualRunActions';
 import {
   useComplianceReadinessQuery,
@@ -1384,8 +1384,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
       try {
         disposeWaveScene();
       } catch (error: unknown) {
-        const apiError = toApiError(error);
-        console.error('Failed to dispose wave scene', apiError);
+        console.error('Failed to dispose wave scene', error);
       }
       // Remove renderer canvas if still present
       try {
@@ -1394,8 +1393,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
           waveContainer.removeChild(canvas);
         }
       } catch (error: unknown) {
-        const apiError = toApiError(error);
-        console.error('Failed to remove wave canvas', apiError);
+        console.error('Failed to remove wave canvas', error);
       }
     };
   }, [extendLeftPx, colors, isDark, motion, prefersReducedMotion]);
@@ -1448,8 +1446,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
         }
       } catch (error) {
         console.error('Failed to start Code Review assessment:', error);
-        const apiError = toApiError(error);
-        toastService.error(apiError.userMessage ?? apiError.message ?? 'Failed to start Code Review assessment.');
+        toastService.error('Could not start the code review', describeError(error));
       }
       return;
     }
@@ -1484,8 +1481,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
         }
       } catch (error) {
         console.error('Failed to start compliance assessment:', error);
-        const apiError = toApiError(error);
-        toastService.error(apiError.userMessage ?? apiError.message ?? 'Failed to start compliance assessment.');
+        toastService.error('Could not start the compliance assessment', describeError(error));
       }
       return;
     }
@@ -1536,10 +1532,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
         toastService.error('Failed to create run.');
       }
     } catch (error) {
-       console.error('Failed to start run:', error);
-       const apiError = toApiError(error);
-
-       toastService.error(apiError.userMessage ?? apiError.message ?? 'Failed to start run.');
+      console.error('Failed to start run:', error);
+      toastService.error('Could not start the assessment', describeError(error));
     }
   };
 

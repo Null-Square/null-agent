@@ -11,7 +11,7 @@ import { Activity, Check, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import AIChatProvider, { useAIChat } from '@modules/chat/model/AIChatContext';
 import { useSessionDetailsQuery } from '@modules/sessions';
 import { useScope } from '@shared/contexts/ScopeContext';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { cn } from '@shared/lib/utils';
 import ErrorBoundary from '@shared/ui/ErrorBoundary';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
@@ -87,7 +87,7 @@ const AssistantApprovalPanel = ({
         await onDeny(approval.actionId);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Approval decision failed');
+      setError(describeError(err));
       setPendingDecision(null);
     }
   };
@@ -377,8 +377,7 @@ export default function AssistantChatRoute() {
         if (!mountedRef.current || bootstrapNonceRef.current !== requestNonce) {
           return;
         }
-        const apiError = toApiError(error);
-        setBootstrapError(apiError.userMessage ?? apiError.message ?? 'Failed to prepare assistant chat.');
+        setBootstrapError(describeError(error));
       });
   }, [
     activeScopeId,

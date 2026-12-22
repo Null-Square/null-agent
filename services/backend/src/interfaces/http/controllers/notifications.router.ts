@@ -31,8 +31,8 @@ export const createNotificationsRouter = (kernel: PlatformKernel = createPlatfor
     try {
       const userId = getUserId(req);
       const unreadOnly = req.query.unreadOnly === 'true';
-      const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-      const offset = parseInt(req.query.offset as string) || 0;
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 100);
+      const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
 
       const result = await kernel.notifications.getNotifications(userId, {
         unreadOnly,

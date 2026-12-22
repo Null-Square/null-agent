@@ -26,7 +26,7 @@ import type { Message, SessionState } from '@/domains/agent-brain/domain/types';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
-import { sendApiError, ERROR_CODES, toAppError } from '@/shared/errors';
+import { sendApiError, ERROR_CODES, toAppError, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { deriveTitleFromPrompt } from '@/shared/utils/text';
 import { sessionResolverService } from '@/domains/platform/sessions/SessionResolverService';
@@ -487,11 +487,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = SetupStateQuerySchema.safeParse(req.query);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid setup state query',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const state = await setupReadinessService.buildForUser({
@@ -500,13 +496,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
       });
       res.status(200).json(state);
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to load setup readiness state');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to load setup readiness state',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to load setup readiness state');
     }
   });
 
@@ -522,13 +512,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = DismissSetupRecommendationParamsSchema.safeParse(req.params);
       const bodyParsed = DismissSetupRecommendationBodySchema.safeParse(req.body);
-      if (!paramParsed.success || !bodyParsed.success) {
-        const issue = paramParsed.error?.issues?.[0] ?? bodyParsed.error?.issues?.[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid recommendation dismissal payload',
-        });
-      }
+      if (!paramParsed.success) return sendInvalidRequest(res, paramParsed.error);
+      if (!bodyParsed.success) return sendInvalidRequest(res, bodyParsed.error);
 
       const result = await setupReadinessService.dismissRecommendation({
         userId,
@@ -540,13 +525,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       res.status(200).json(result);
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to dismiss setup recommendation');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to dismiss setup recommendation',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to dismiss setup recommendation');
     }
   });
 
@@ -562,11 +541,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = ListChatSessionsQuerySchema.safeParse(req.query);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid assistant history query',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const requestedScopeId = parsed.data.scopeId;
@@ -586,13 +561,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         sessions: sessions.slice(0, limit),
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to list assistant chat history');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to list chat sessions',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to list assistant chat history');
     }
   });
 
@@ -608,13 +577,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = ChatSessionParamSchema.safeParse(req.params);
       const bodyParsed = UpdateChatSessionBodySchema.safeParse(req.body);
-      if (!paramParsed.success || !bodyParsed.success) {
-        const issue = paramParsed.error?.issues?.[0] ?? bodyParsed.error?.issues?.[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session update payload',
-        });
-      }
+      if (!paramParsed.success) return sendInvalidRequest(res, paramParsed.error);
+      if (!bodyParsed.success) return sendInvalidRequest(res, bodyParsed.error);
 
       const { sessionId } = paramParsed.data;
       const { title } = bodyParsed.data;
@@ -644,13 +608,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         title,
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to rename assistant chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to rename chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to rename assistant chat session');
     }
   });
 
@@ -666,11 +624,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = ChatSessionParamSchema.safeParse(req.params);
       if (!paramParsed.success) {
-        const issue = paramParsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session identifier',
-        });
+        return sendInvalidRequest(res, paramParsed.error);
       }
 
       const { sessionId } = paramParsed.data;
@@ -699,13 +653,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         success: true,
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to delete assistant chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to delete chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to delete assistant chat session');
     }
   });
 
@@ -737,11 +685,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = CreateChatSessionBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session payload',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const { scopeId, modelId, modelCategory, initialPrompt } = parsed.data;
@@ -849,13 +793,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         },
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to create read-only chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to create chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to create read-only chat session');
     }
   });
 

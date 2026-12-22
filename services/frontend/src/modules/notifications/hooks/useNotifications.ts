@@ -53,6 +53,7 @@ export function useMarkAsRead() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { failure: 'Could not mark this as read' },
     mutationFn: notificationsApi.markAsRead,
     // Optimistic update - instant UI response
     onMutate: async (id: string) => {
@@ -110,6 +111,7 @@ export function useMarkAllAsRead() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { failure: 'Could not mark everything as read' },
     mutationFn: notificationsApi.markAllAsRead,
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: notificationKeys.all });
@@ -153,6 +155,7 @@ export function useDeleteNotification() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { failure: 'Could not remove this notification' },
     mutationFn: notificationsApi.deleteNotification,
     onMutate: async (id: string) => {
       await queryClient.cancelQueries({ queryKey: notificationKeys.all });

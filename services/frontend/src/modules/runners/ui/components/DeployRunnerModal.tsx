@@ -2,6 +2,7 @@ import type { DeployRunnerResponse } from '@/modules/security-ops/api';
 import { useDeployRunnerMutation, useRunnerDetailQuery } from '@/modules/security-ops/api';
 import { cn, Modal, ModalContent } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { describeError } from '@shared/lib/apiError';
 import { toastService } from '@shared/services/toastService';
 import { AlertTriangle, ArrowRight, Check, Copy, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -83,9 +84,7 @@ export default function DeployRunnerModal({ open, onClose }: DeployRunnerModalPr
           setCurrentStep(2);
           toastService.success('Node Deployed', 'Runner registry updated.');
         },
-        onError: (error) => {
-          toastService.error('Deployment Refused', error instanceof Error ? error.message : 'Fleet allocation error.');
-        },
+        onError: (error) => toastService.error('Could not add the runner', describeError(error)),
       },
     );
   };
@@ -99,7 +98,7 @@ export default function DeployRunnerModal({ open, onClose }: DeployRunnerModalPr
 
   return (
     <Modal isOpen onClose={resetAndClose} title="Deploy runner node" size="md">
-      <ModalContent className="space-y-6 p-6">
+      <ModalContent>
         {/* Two steps, drawn as the lattice draws progress: filled cells, not a
             rounded track. */}
         <div className="flex items-center gap-2">

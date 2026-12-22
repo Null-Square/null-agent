@@ -12,8 +12,7 @@ import {
   scopes,
   scopeTargets,
 } from '@/db/schema';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 
 import {
   TERMINAL_RUN_STATUSES,
@@ -107,9 +106,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
         activeAutomations,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get readiness');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get dashboard readiness' });
+      sendRouteError(res, error, 'Failed to get readiness');
     }
   });
 
@@ -139,12 +136,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
       });
       res.json(readiness);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get compliance readiness');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get compliance readiness',
-      });
+      sendRouteError(res, error, 'Failed to get compliance readiness');
     }
   });
 
@@ -208,9 +200,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
         },
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get latest activity');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get latest dashboard activity' });
+      sendRouteError(res, error, 'Failed to get latest activity');
     }
   });
 }

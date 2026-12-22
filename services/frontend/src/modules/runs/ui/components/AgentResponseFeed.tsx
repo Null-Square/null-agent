@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSessionMessages } from '@modules/sessions/api/sessions';
 import { ScrollArea, cn } from "@null-ai/design-tokens/ui";
 import { 
-  Bot, Activity, AlertTriangle, 
+  Bot, Activity, 
   Brain, Waypoints, Globe, Terminal, Code,
   FileText, CheckCircle2, Clock, Search, Send,
   ChevronDown, Wrench, BookOpen
 } from "lucide-react";
 import { useState } from 'react';
+import { describeError } from '@shared/lib/apiError';
 
 export interface AgentResponseFeedProps {
   sessionId?: string;
@@ -321,7 +322,7 @@ export default function AgentResponseFeed({
         <div className="space-y-4">
           <Bot className="mx-auto h-8 w-8 opacity-20" />
           <p className="font-sans text-sm  ">
-            Select an agent node to inspect telemetry
+            Choose an agent to see what it did
           </p>
         </div>
       </div>
@@ -330,15 +331,10 @@ export default function AgentResponseFeed({
 
   if (isError) {
     return (
-      <div className="flex h-full items-center justify-center p-12 text-center text-destructive">
-        <div className="space-y-4">
-          <AlertTriangle className="mx-auto h-8 w-8 opacity-50" />
-          <div className="space-y-1">
-            <p className="font-sans text-sm   font-bold">Telemetry Sync Failed</p>
-            <p className="text-xs font-sans opacity-60 break-all max-w-[200px] mx-auto">
-              {error instanceof Error ? error.message : 'Forbidden or invalid session ID'}
-            </p>
-          </div>
+      <div className="flex h-full items-center justify-center p-12 text-center">
+        <div role="alert" className="max-w-xs space-y-1">
+          <p className="text-sm font-bold text-foreground">Could not read what the agent did</p>
+          <p className="text-sm text-muted-foreground">{describeError(error)}</p>
         </div>
       </div>
     );

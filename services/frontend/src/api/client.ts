@@ -14,7 +14,6 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
 import { serverFetch } from '@shared/lib/serverReachability';
-import { toastService } from '@shared/services/toastService';
 import { metrics } from '@shared/lib/metrics';
 
 const getBaseUrl = () => {
@@ -67,39 +66,13 @@ const fetchWithRetry = async (requestFactory: () => Promise<Response>): Promise<
 const buildRequest = (input: RequestInfo | URL, init: RequestInit | undefined) =>
     input instanceof Request ? input : new Request(input, init);
 
-// Custom fetch wrapper that retries and handles errors
 const appFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = buildRequest(input, init);
 
     // Reads only. A write may have happened before the error came back, and a request whose body
     // was already sent cannot be sent again: the browser throws, and that hides the server's answer.
     const isRead = request.method === 'GET' || request.method === 'HEAD';
-    const response = isRead ? await fetchWithRetry(() => serverFetch(request)) : await serverFetch(request);
-    await handleErrorResponse(response);
-    return response;
-};
-
-// Handle 403/429 errors with toast notifications
-const handleErrorResponse = async (response: Response) => {
-    const status = response.status;
-    if (status === 403 || status === 429) {
-        try {
-            const clonedResponse = response.clone();
-            const data = await clonedResponse.json();
-            const message =
-                typeof data.message === 'string'
-                    ? data.message
-                    : typeof data.error === 'string'
-                        ? data.error
-                        : status === 403
-                            ? 'This action is not allowed.'
-                            : 'Rate limited. Please wait a moment.';
-            toastService.warning(status === 403 ? 'Not allowed' : 'Too many requests', message);
-        } catch {
-            // JSON parsing failed, show generic message
-            toastService.warning('Request failed', 'An error occurred');
-        }
-    }
+    return isRead ? fetchWithRetry(() => serverFetch(request)) : serverFetch(request);
 };
 
 /**

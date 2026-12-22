@@ -10,6 +10,7 @@ import { buildTargetVerificationInstructions } from '@null-ai/contracts';
 import { cn } from '@/shared/lib/utils';
 import { isScopeAutoVerifyEnabled } from '@/modules/scopes/lib/autoVerify';
 import { celebrateTargetVerified } from '@/modules/scopes/model/verificationCelebration';
+import { describeError } from '@shared/lib/apiError';
 
 interface TargetVerificationModalProps {
   open: boolean;
@@ -85,6 +86,7 @@ export default function TargetVerificationModal({ open, target, scopeId, onClose
           celebrateTargetVerified(domain);
           onClose();
         },
+        onError: (error) => setVerifyFailure(describeError(error)),
       },
     );
   };

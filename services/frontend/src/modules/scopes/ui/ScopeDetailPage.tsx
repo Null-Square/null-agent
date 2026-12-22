@@ -35,7 +35,7 @@ import ScopeComplianceFrameworks from './components/ScopeComplianceFrameworks';
 import ScopeCodeSourcePanel from './components/ScopeCodeSource';
 import ScopeExclusionsPanel from './components/ScopeExclusionsPanel';
 import { TimeAgo } from '@shared/ui/TimeAgo';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
@@ -152,7 +152,7 @@ export default function ScopeDetailPage() {
           boundary.actions.discard();
           toastService.success('Scope saved', 'The testing boundary is updated.');
         },
-        onError: (error) => toastService.error('Could not save this scope', toApiError(error).message),
+        onError: (error) => toastService.error('Could not save this scope', describeError(error)),
       },
     );
   };
@@ -174,14 +174,14 @@ export default function ScopeDetailPage() {
         ].filter(Boolean);
         toastService.success('Scope archived', effects.length > 0 ? `${effects.join(', ')}.` : undefined);
       },
-      onError: (error) => toastService.error('Could not archive this scope', toApiError(error).message),
+      onError: (error) => toastService.error('Could not archive this scope', describeError(error)),
     });
   };
 
   const handleRestore = () => {
     restoreScope.mutate(scopeId, {
       onSuccess: () => toastService.success('Scope restored', 'Its automations stay off until you switch them on.'),
-      onError: (error) => toastService.error('Could not restore this scope', toApiError(error).message),
+      onError: (error) => toastService.error('Could not restore this scope', describeError(error)),
     });
   };
 
@@ -198,7 +198,7 @@ export default function ScopeDetailPage() {
           toastService.success('Runner attached', `${runner.name} can now test this scope.`);
         },
         onError: (error) => {
-          toastService.error('Could not attach the runner', toApiError(error).message);
+          toastService.error('Could not attach the runner', describeError(error));
         },
       },
     );
@@ -210,7 +210,7 @@ export default function ScopeDetailPage() {
       { runnerId: runner.id, scopeIds: runner.assignedScopes.filter((item) => item !== scopeId) },
       {
         onSuccess: () => toastService.success('Runner detached', `${runner.name} no longer tests this scope.`),
-        onError: (error) => toastService.error('Could not detach the runner', toApiError(error).message),
+        onError: (error) => toastService.error('Could not detach the runner', describeError(error)),
       },
     );
   };

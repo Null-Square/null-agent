@@ -343,7 +343,7 @@ export class RunnerService {
     if (type !== 'private') {
       throw new AppError(
         ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-        'Shared cloud runners are platform-managed and cannot be created through an organization endpoint.',
+        'Only private runners can be added. The runner of this computer is there by itself.',
       );
     }
     const status: RunnerStatus = 'offline';

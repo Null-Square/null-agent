@@ -46,6 +46,16 @@ describe('toastService', () => {
     expect(retry).toHaveBeenCalled();
   });
 
+  it('leaves failures and offered actions on screen for longer', () => {
+    toastService.error('Could not save');
+    toastService.info('Deleted', { action: { label: 'Undo', onClick: vi.fn() } });
+    toastService.success('Saved');
+
+    expect(toastMock.error).toHaveBeenCalledWith('Could not save', expect.objectContaining({ duration: 12_000 }));
+    expect(toastMock.info).toHaveBeenCalledWith('Deleted', expect.objectContaining({ duration: 12_000 }));
+    expect(toastMock.success.mock.calls[0]?.[1]?.duration).toBeUndefined();
+  });
+
   it('accepts options as the second argument', () => {
     toastService.success('Saved', { duration: 1000 });
 

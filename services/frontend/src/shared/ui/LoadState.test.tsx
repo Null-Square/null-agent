@@ -1,11 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
+import { toApiError } from '@shared/lib/apiError';
 import { LoadError, RecordPlaceholder } from './LoadState';
 
-const failed = (status: number, message: string) =>
-  Object.assign(new ApiError(ERROR_CODES.INTERNAL_UNEXPECTED, message), { status });
+const failed = (status: number, message: string) => toApiError({ response: { status, data: { message } } });
 
 const placeholder = (query: { isLoading: boolean; error: unknown }, refetch = vi.fn()) => {
   render(<RecordPlaceholder kind="asset" icon="assets" backLink={<a href="/assets">Assets</a>} query={{ ...query, refetch }} />);
@@ -26,9 +25,9 @@ describe('RecordPlaceholder', () => {
   });
 
   it('says that it could not be loaded, why, and tries again', () => {
-    const refetch = placeholder({ isLoading: false, error: failed(500, 'The database is not available.') });
+    const refetch = placeholder({ isLoading: false, error: failed(500, 'connect ECONNREFUSED 127.0.0.1:5432') });
     expect(screen.getByText('Could not load this asset.')).toBeInTheDocument();
-    expect(screen.getByText('The database is not available.')).toBeInTheDocument();
+    expect(screen.getByText(/something went wrong on the server/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(refetch).toHaveBeenCalled();
   });
@@ -36,7 +35,7 @@ describe('RecordPlaceholder', () => {
 
 describe('LoadError', () => {
   it('says what to do when this browser is not signed in', () => {
-    render(<LoadError subject="your risks" error={failed(401, 'Unauthorized')} onRetry={vi.fn()} />);
+    render(<LoadError subject="your risks" error={toApiError({ response: { status: 401 } })} onRetry={vi.fn()} />);
     expect(screen.getByText(/open null ai again from its link/i)).toBeInTheDocument();
   });
 });

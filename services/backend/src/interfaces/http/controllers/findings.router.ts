@@ -46,7 +46,7 @@ import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import type { ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import { ERROR_CODES, sendApiError, toAppError, sendRouteError } from '@/shared/errors';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import { requireFindingOrgContext, requirePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
@@ -55,6 +55,7 @@ import type { AttackResultV1 } from '@/domains/agent-brain/domain/workers/attack
 import { FindingDispositionVerificationService } from '@/domains/security-ops/findings/FindingDispositionVerificationService';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
+import { organizationOfRequest } from './organizationOfRequest';
 import {
   DIRECTLY_EDITABLE_RISK_STATES,
   isDirectRiskStateTransitionAllowed,
@@ -198,17 +199,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) {
-      return req.organizationId;
-    }
-
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function getFindingOwned(orgId: string, findingId: string) {
     const [row] = await db
@@ -410,12 +401,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       }
       res.json(detail);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get finding detail');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get finding',
-      });
+      sendRouteError(res, error, 'Failed to get finding detail');
     }
   });
 
@@ -434,12 +420,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
       res.json(await mapFindingEvidence(evidenceRows));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get evidence');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get evidence',
-      });
+      sendRouteError(res, error, 'Failed to get evidence');
     }
   });
 
@@ -468,12 +449,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         })),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get events');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get events',
-      });
+      sendRouteError(res, error, 'Failed to get events');
     }
   });
 
@@ -494,16 +470,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         await runService.cancel(organizationId, runId, 'finding_disposition_superseded');
       }
     }
-  };
-
-  const sendDispositionError = (res: Response, error: unknown, message: string) => {
-    const err = toAppError(error);
-    logger.error({ err }, message);
-    sendApiError(res, {
-      code: err.code,
-      message: err.message,
-      status: err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 500,
-    });
   };
 
   router.get(
@@ -527,7 +493,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           }),
         );
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to list disposition verifications');
+        sendRouteError(res, error, 'Failed to list disposition verifications');
       }
     },
   );
@@ -594,7 +560,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           latest: history.latest,
         });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to request disposition verification');
+        sendRouteError(res, error, 'Failed to request disposition verification');
       }
     },
   );
@@ -629,7 +595,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         });
         res.status(202).json({ verification });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to retry disposition verification');
+        sendRouteError(res, error, 'Failed to retry disposition verification');
       }
     },
   );
@@ -659,7 +625,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         }
         res.json({ verification: result.verification });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to cancel disposition verification');
+        sendRouteError(res, error, 'Failed to cancel disposition verification');
       }
     },
   );
@@ -854,20 +820,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         scheduling: schedulingProjection(run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, findingId: req.params.id, mode }, '[findings] Failed to start lifecycle run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to start lifecycle run',
-      });
+      sendRouteError(res, error, 'Failed to start lifecycle run', { findingId: req.params.id, mode });
     }
   }
 
@@ -1069,7 +1022,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         const detail = await mapFindingDetail(orgId, findingRow.id);
         res.json(detail);
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to patch finding');
+        sendRouteError(res, error, 'Failed to patch finding');
       }
     },
   );
@@ -1136,12 +1089,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         const detail = await mapFindingDetail(orgId, findingRow.id);
         res.json(detail);
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[findings] Failed to assign finding');
-        sendApiError(res, {
-          code: ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: 'Failed to assign finding',
-        });
+        sendRouteError(res, error, 'Failed to assign finding');
       }
     },
   );
@@ -1387,7 +1335,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
       res.json({ updatedCount });
     } catch (error) {
-      sendDispositionError(res, error, '[findings] Failed to run bulk action');
+      sendRouteError(res, error, 'Failed to run bulk action');
     }
   });
 

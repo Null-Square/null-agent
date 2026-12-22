@@ -21,6 +21,7 @@ import {
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { describeError } from '@shared/lib/apiError';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import {
   downloadComplianceEvidenceFile,
@@ -373,10 +374,7 @@ export default function ComplianceControlPage() {
       // An excluded control has no owner — clear assignment so it never carries a stale owner.
       assignedToUserId: next.state === 'excluded' ? null : next.assignedToUserId || null,
     }, {
-      onError: (error) => {
-        const message = error instanceof Error ? error.message : 'Failed to update control.';
-        setManagementError(message);
-      },
+      onError: (error) => setManagementError(describeError(error)),
     });
   };
 
