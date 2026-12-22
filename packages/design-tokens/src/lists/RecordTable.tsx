@@ -55,7 +55,18 @@ export interface RecordTableProps<T> {
   onRowClick?: (row: T) => void;
   /** Trailing per-row controls; clicks inside do not open the row. */
   actions?: (row: T) => React.ReactNode;
+  /**
+   * Every row is a grid of its own, so when rows do not all carry the same
+   * controls, give this track a fixed width: otherwise the columns before it
+   * stand somewhere else on each row.
+   */
   actionsWidth?: string;
+  /**
+   * On a phone, put the controls under the text instead of beside it. For rows
+   * with more than one button, or a long one: beside them the title is left a
+   * column one word wide.
+   */
+  stackActions?: boolean;
   /** Screen-reader prefix for the row button, e.g. "Open finding". */
   rowActionLabel?: (row: T) => string;
   rowAttributes?: (row: T) => Record<string, string | undefined>;
@@ -93,6 +104,7 @@ export function RecordTable<T>({
   onRowClick,
   actions,
   actionsWidth = 'max-content',
+  stackActions = false,
   rowActionLabel,
   rowAttributes,
   rowClassName,
@@ -109,7 +121,7 @@ export function RecordTable<T>({
   const mobileTracks = [
     stripe ? '4px' : null,
     'minmax(0,1fr)',
-    actions ? 'max-content' : null,
+    actions && !stackActions ? 'max-content' : null,
   ].filter(Boolean) as string[];
 
   const mobileColumns = columns.filter((column) => column.showOnMobile);
@@ -123,21 +135,18 @@ export function RecordTable<T>({
         ['--ns-rt-cols-sm' as string]: mobileTracks.join(' '),
       }}
     >
-      <div
-        className={cn(
-          'ns-record-table__head border-b border-border/60 px-6 py-4 text-[13px] font-medium text-muted-foreground',
-          hideHeader ? 'hidden' : 'hidden md:grid',
-        )}
-      >
-        {stripe ? <span /> : null}
-        <span>{titleHeader}</span>
-        {columns.map((column) => (
-          <span key={column.key} className={cn(column.align === 'end' && 'text-right')}>
-            {column.header}
-          </span>
-        ))}
-        {actions ? <span className="sr-only">Actions</span> : null}
-      </div>
+      {hideHeader ? null : (
+        <div className="ns-record-table__head border-b border-border/60 px-6 py-4 text-[13px] font-medium text-muted-foreground">
+          {stripe ? <span /> : null}
+          <span>{titleHeader}</span>
+          {columns.map((column) => (
+            <span key={column.key} className={cn(column.align === 'end' && 'text-right')}>
+              {column.header}
+            </span>
+          ))}
+          {actions ? <span className="sr-only">Actions</span> : null}
+        </div>
+      )}
 
       {rows.map((row) => {
         const key = getRowKey(row);
@@ -170,7 +179,7 @@ export function RecordTable<T>({
               <span className={cn('h-[46px] w-[4px] self-center', stripeClass(stripe(row)))} aria-hidden />
             ) : null}
 
-            <div className="min-w-0 py-6">
+            <div className={cn('min-w-0 py-6', stackActions && 'max-md:pb-3')}>
               <div className="truncate text-[15px] font-semibold text-foreground">{title(row)}</div>
               {subtitle ? (
                 <div className="mt-1.5 truncate text-[13px] text-muted-foreground">{subtitle(row)}</div>
@@ -208,7 +217,10 @@ export function RecordTable<T>({
 
             {actions ? (
               <div
-                className="flex items-center justify-end gap-2 py-4 md:py-0"
+                className={cn(
+                  'flex items-center justify-end gap-2 py-4 md:py-0',
+                  stackActions && 'max-md:col-[-2/-1] max-md:justify-start max-md:pt-0 max-md:pb-5',
+                )}
                 onClick={(event) => event.stopPropagation()}
                 onKeyDown={(event) => event.stopPropagation()}
                 role="presentation"

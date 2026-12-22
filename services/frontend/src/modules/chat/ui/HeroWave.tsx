@@ -21,7 +21,10 @@ import {
 import { ArrowUpRight } from 'lucide-react';
 import { useTheme } from "@shared/contexts/ThemeContext";
 import { describeError } from '@/shared/lib/apiError';
-import { useContextualRunActions } from '@modules/security-ops/hooks/useContextualRunActions';
+import { useNextStep } from '@modules/security-ops/hooks/useNextStep';
+import { useScopeSignals } from '@modules/security-ops/hooks/useScopeSignals';
+import { announceStart } from '@modules/security-ops/lib/announceStart';
+import type { StartWarning } from '@modules/security-ops/types';
 import {
   useComplianceReadinessQuery,
   useCreateRunMutation,
@@ -261,6 +264,8 @@ const HeroModelSelect: React.FC<HeroModelSelectProps> = ({
   );
 };
 
+const countOf = (count: number, thing: string): string => `${count} ${thing}${count === 1 ? '' : 's'}`;
+
 const ACTIVE_RUN_STATUSES = new Set(['running', 'queued']);
 const COMPOSER_OWNED_SUGGESTION_IDS = new Set(['start_first_assessment', 'start_discovery_session', 'default_next_step']);
 
@@ -352,10 +357,9 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     runnersTotal,
     runnersOnline,
     loadingSignals,
-    // Enabled in every mode: chat is gated on target ownership too, so the
-    // verification signals must be loaded even when the agent panels are not.
-  } = useContextualRunActions(undefined, { enabled: true });
+  } = useScopeSignals();
 
+  const { label: nextStepLabel, to: nextStepPath } = useNextStep();
   const createRunMutation = useCreateRunMutation();
   const startComplianceAssessment = useStartComplianceAssessmentMutation();
   const startCodeReview = useStartCodeReviewMutation();
@@ -376,8 +380,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     () =>
       buildQuickSuggestions(
         {
-          scopeId: activeScope?.id ?? null,
           hasScope: hasActiveScope,
+          nextStep: { label: nextStepLabel, to: nextStepPath },
           targetCount,
           verifiedTargetCount,
           assetsCount,
@@ -394,11 +398,12 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
       ),
     [
       activeAutomationsCount,
-      activeScope?.id,
       assetsCount,
       criticalCount,
       hasActiveScope,
       highCount,
+      nextStepLabel,
+      nextStepPath,
       openRisksCount,
       resolvedRisksCount,
       runs,
@@ -447,20 +452,20 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     null;
   const complianceStartBlockReason = isComplianceMode
     ? !activeComplianceFramework
-      ? 'Select a compliance framework in organization settings before starting a compliance run.'
+      ? 'Choose a compliance framework in the organization settings first.'
       : activeComplianceFramework.monitoredControls === 0
         ? `No monitored ${activeComplianceFramework.label} controls are available for this scope.`
         : null
     : null;
   const codeReviewStartBlockReason = isCodeReviewMode
     ? !activeScope?.id
-      ? 'Select a scope before starting Code Review.'
+      ? 'Select a scope first.'
       : targetVerificationMessage
         ? targetVerificationMessage
         : !codeSource
           ? 'Add code on the scope page first.'
           : codeSource.status === 'cloning'
-            ? `${codeSourceName(codeSource)} is still being cloned. Code Review can start once it is ready.`
+            ? `${codeSourceName(codeSource)} is still being cloned. The review can start once it is ready.`
             : codeSource.status === 'failed'
               ? codeSource.error ?? `${codeSourceName(codeSource)} could not be read. Check it on the scope page.`
               : null
@@ -477,11 +482,11 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     const cards = [...visibleQuickSuggestions];
 
     if (currentOperationalRun) {
-        cards.unshift({
-          id: 'review_current_assessment',
-        title: 'Review Active Assessment',
-        description: 'Open the live workbench to review the current agent transcript, terminal output, and plan.',
-        cta: 'Open Workbench',
+      cards.unshift({
+        id: 'review_current_assessment',
+        title: 'Follow the running assessment',
+        description: 'See what it is doing now, and whether it is waiting for you.',
+        cta: 'Open the workbench',
         to: paths.runWorkbench(currentOperationalRun.id),
         priority: Number.MAX_SAFE_INTEGER,
       });
@@ -491,28 +496,24 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
   }, [currentOperationalRun, paths, visibleQuickSuggestions]);
   const showScopeGuidancePanel = inputMode === 'pentest' && visibleQuickSuggestions.length > 0;
   const scopeSnapshotSummary = loadingSignals
-    ? 'Loading scope signals...'
-    : targetVerificationState === 'missing'
-      ? `No target configured | ${assetsCount} assets | ${openRisksCount} open risks`
-      : targetVerificationState === 'pending'
-        ? `Target pending verification | ${assetsCount} assets | ${openRisksCount} open risks`
-        : `Verified target ready | ${assetsCount} assets | ${openRisksCount} open risks`;
+    ? 'Reading this scope'
+    : `${countOf(verifiedTargetCount, 'verified target')} · ${countOf(assetsCount, 'asset')} · ${countOf(openRisksCount, 'open risk')}`;
   const recommendedLaunch = useMemo(() => {
     const suggestionPrompt = promptFromSuggestion(launchSuggestion);
     if (launchSuggestion && suggestionPrompt) {
       return {
-        title: launchSuggestion.id === 'start_discovery_session' ? 'Map The Attack Surface' : 'Start The Next Assessment',
+        title: launchSuggestion.id === 'start_discovery_session' ? 'Map the attack surface' : 'Start the next assessment',
         description: launchSuggestion.description,
         goal: `Scope: ${activeScope?.name ?? activeScope?.id ?? 'Current scope'}\n${suggestionPrompt}`,
       };
     }
 
     return {
-      title: assetsCount === 0 ? 'Map The Attack Surface' : 'Start The Next Assessment',
+      title: assetsCount === 0 ? 'Map the attack surface' : 'Start the next assessment',
       description:
         assetsCount === 0
-          ? 'Verified target is ready. Discover assets and services before deeper testing.'
-          : 'Use current scope context to choose the next highest-value assessment path.',
+          ? 'Finds the hosts and services of this scope before testing them.'
+          : 'Null AI picks what is worth testing next, from what it already knows about this scope.',
       goal: [
         `Scope: ${activeScope?.name ?? activeScope?.id ?? 'Current scope'}`,
         'Determine and plan the next highest-value assessment for this scope using current inventory, risks, prior run digests, approach blockers, and coverage notes. Prefer productive untried work before asking the operator for more input.',
@@ -1398,32 +1399,39 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     };
   }, [extendLeftPx, colors, isDark, motion, prefersReducedMotion]);
 
+  /** Nothing starts on a scope nobody has verified. Says so, with the way there. */
+  const isRefusedAsUnverified = (scopeId: string): boolean => {
+    if (!targetVerificationMessage) return false;
+    toastService.error(targetVerificationMessage, {
+      action: {
+        label: targetVerificationState === 'missing' ? 'Add a target' : 'Verify target',
+        onClick: () => navigate(paths.scopeDetail(scopeId)),
+      },
+    });
+    return true;
+  };
+
+  const openStarted = (title: string, { run, warnings }: { run: { id: string }; warnings?: StartWarning[] }) => {
+    announceStart(title, warnings);
+    navigate(paths.runDetail(run.id));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const value = prompt.trim();
+    const scopeId = activeScope?.id;
 
-
-    if (!activeScope?.id) {
-      toastService.error(inputMode === 'chat' ? 'Please select a scope before starting chat.' : 'Please select a scope before taking action.');
+    if (!scopeId) {
+      toastService.error('Select a scope first.');
       return;
     }
 
+    const modelCategory = selectedModelCategory ?? defaultModelCategory;
+
     if (inputMode === 'chat') {
-      if (!value) return;
-      if (targetVerificationMessage) {
-        toastService.error(targetVerificationMessage, {
-          action: {
-            label: 'Verify target',
-            onClick: () => navigate(paths.scopeDetail(activeScope.id)),
-          },
-        });
-        return;
-      }
-      const nextParams = new URLSearchParams();
-      nextParams.set('prompt', value);
-      if (selectedModelCategory ?? defaultModelCategory) {
-        nextParams.set('modelCategory', selectedModelCategory ?? defaultModelCategory ?? '');
-      }
+      if (!value || isRefusedAsUnverified(scopeId)) return;
+      const nextParams = new URLSearchParams({ prompt: value });
+      if (modelCategory) nextParams.set('modelCategory', modelCategory);
       setPrompt('');
       navigate(`/chat?${nextParams.toString()}`);
       return;
@@ -1434,18 +1442,9 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
         toastService.error(codeReviewStartBlockReason);
         return;
       }
-
       try {
-        const result = await startCodeReview.mutateAsync({
-          scopeId: activeScope.id,
-          modelCategory: selectedModelCategory ?? defaultModelCategory,
-        });
-        toastService.success('Code Review assessment started.');
-        if (result?.run?.id) {
-          navigate(paths.runDetail(result.run.id));
-        }
+        openStarted('Code review started', await startCodeReview.mutateAsync({ scopeId, modelCategory }));
       } catch (error) {
-        console.error('Failed to start Code Review assessment:', error);
         toastService.error('Could not start the code review', describeError(error));
       }
       return;
@@ -1453,34 +1452,18 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
 
     if (isComplianceMode) {
       if (!activeComplianceFramework || complianceStartBlockReason) {
-        toastService.error(complianceStartBlockReason ?? 'Select a compliance framework before starting.');
+        toastService.error(complianceStartBlockReason ?? 'Select a compliance framework first.');
         return;
       }
-      if (targetVerificationMessage) {
-        toastService.error(targetVerificationMessage, {
-          action: activeScope?.id
-            ? {
-                label: 'Verify target',
-                onClick: () => navigate(paths.scopeDetail(activeScope.id)),
-              }
-            : undefined,
-        });
-        return;
-      }
-
+      if (isRefusedAsUnverified(scopeId)) return;
       try {
-        const result = await startComplianceAssessment.mutateAsync({
-          scopeId: activeScope.id,
+        openStarted('Compliance assessment started', await startComplianceAssessment.mutateAsync({
+          scopeId,
           framework: activeComplianceFramework.key,
           title: `${activeComplianceFramework.label} Readiness Assessment`,
-          modelCategory: selectedModelCategory ?? defaultModelCategory,
-        });
-        toastService.success('Compliance assessment started.');
-        if (result?.run?.id) {
-          navigate(paths.runDetail(result.run.id));
-        }
+          modelCategory,
+        }));
       } catch (error) {
-        console.error('Failed to start compliance assessment:', error);
         toastService.error('Could not start the compliance assessment', describeError(error));
       }
       return;
@@ -1492,47 +1475,24 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
     }
 
     if (agentStartMode === 'manual' && !value) {
-      toastService.error('Describe the assessment objective or use the recommendation.');
+      toastService.error('Describe the objective, or use the recommendation.');
       return;
     }
 
-    if (targetVerificationMessage) {
-      toastService.error(targetVerificationMessage, {
-        action: activeScope?.id
-          ? {
-              label: 'Verify target',
-              onClick: () => navigate(paths.scopeDetail(activeScope.id)),
-            }
-          : undefined,
-      });
-      return;
-    }
-
-    const goal =
-      agentStartMode === 'manual'
-        ? value
-        : recommendedLaunch.goal;
+    if (isRefusedAsUnverified(scopeId)) return;
 
     try {
-      const result = await createRunMutation.mutateAsync({
-        scopeId: activeScope.id,
-        goal,
-        modelCategory: selectedModelCategory ?? defaultModelCategory,
+      const started = await createRunMutation.mutateAsync({
+        scopeId,
+        goal: agentStartMode === 'manual' ? value : recommendedLaunch.goal,
+        modelCategory,
         executionTarget,
         trigger: 'manual',
       });
       setPrompt('');
       setAgentStartMode('recommended');
-      
-      // Navigate to the newly created run
-      if (result && result.run && result.run.id) {
-        toastService.success('Agent started successfully.');
-        navigate(paths.runDetail(result.run.id));
-      } else {
-        toastService.error('Failed to create run.');
-      }
+      openStarted('Assessment started', started);
     } catch (error) {
-      console.error('Failed to start run:', error);
       toastService.error('Could not start the assessment', describeError(error));
     }
   };
@@ -1599,19 +1559,19 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
   const modeDescription = isChatMode
     ? 'Read-only assistant with scope context'
     : isComplianceMode
-      ? 'Agent checks compliance controls'
+      ? 'Checks the controls of a framework'
     : isCodeReviewMode
-      ? 'Agent reviews one immutable repository revision'
-      : 'Agent starts a security run';
+      ? 'Reads one commit of your code'
+      : 'Tests the targets of this scope';
   const canOpenCurrentOperationalRun = inputMode === 'pentest' && Boolean(currentOperationalRun);
   const recommendedPanelTitle = isCodeReviewMode
-    ? 'Review a Repository'
+    ? 'Review your code'
     : isComplianceMode
     ? activeComplianceFramework
-      ? `Start ${activeComplianceFramework.label} Readiness`
-      : 'Start Compliance Readiness'
+      ? `Check ${activeComplianceFramework.label} readiness`
+      : 'Check compliance readiness'
     : canOpenCurrentOperationalRun
-      ? 'Assessment Already Running'
+      ? 'An assessment is running'
       : recommendedLaunch.title;
   const recommendedPanelDescription: React.ReactNode = isCodeReviewMode
     ? needsCodeSource && activeScope?.id
@@ -1631,9 +1591,9 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
       : codeReviewStartBlockReason ??
         (codeSource ? `${describeCodeSource(codeSource)}. The agent reads this commit and nothing else.` : null)
     : isComplianceMode
-    ? complianceStartBlockReason ?? `Launch a dedicated compliance run. The agent reviews ${activeComplianceFramework?.monitoredControls ?? 0} monitored controls, records bounded verdicts, and updates the control workspace.`
+    ? complianceStartBlockReason ?? `Null AI goes through ${countOf(activeComplianceFramework?.monitoredControls ?? 0, 'monitored control')} and records on the compliance page what holds, what does not and why.`
     : canOpenCurrentOperationalRun
-    ? 'This scope already has a live run. Open the workbench to review progress before starting another assessment.'
+    ? 'Follow it in the workbench. The next one can start when it is done.'
     : recommendedLaunch.description;
 
   return (
@@ -1647,7 +1607,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
           isCodeReviewMode
             ? 'Preparing your code review'
             : isComplianceMode
-              ? 'Preparing your readiness assessment'
+              ? 'Preparing your compliance assessment'
               : 'Preparing your assessment'
         }
         captions={preparingCaptions}
@@ -1656,7 +1616,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
         ref={containerRef}
         className={`${colors.sectionBg} ${className || ''}`}
         style={{ position: "relative", width: "100%", height: "100svh", minHeight: "100svh", overflow: "hidden", ...style }}
-        aria-label="Animated hero"
+        aria-label="Start an assessment"
       >
         {/* Content overlay */}
         <div
@@ -1711,6 +1671,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                       >
                         <button
                           type="button"
+                          aria-pressed={inputMode === 'pentest'}
                           onClick={() => {
                             setInputMode('pentest');
                             setAgentStartMode('recommended');
@@ -1728,6 +1689,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={isComplianceMode}
                           onClick={() => {
                             setInputMode('compliance');
                             setAgentStartMode('recommended');
@@ -1745,6 +1707,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={isCodeReviewMode}
                           onClick={() => {
                             setInputMode('code_review');
                             setAgentStartMode('recommended');
@@ -1758,11 +1721,11 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                                 : 'text-[#1A1A1A]/58 hover:text-[#1A1A1A]',
                           )}
                         >
-                          Code Review
+                          Code review
                         </button>
                       </div>
 
-                      <div className={cn('text-[11px] font-mono uppercase tracking-[0.22em]', isChatMode ? (isDark ? 'text-primary/85' : 'text-primary') : (isDark ? 'text-white/45' : 'text-[#1A1A1A]/45'))}>
+                      <div className={cn('text-[11px] font-mono uppercase tracking-[0.22em]', isChatMode ? 'text-primary' : 'text-muted-foreground')}>
                         {modeDescription}
                       </div>
                     </div>
@@ -1790,24 +1753,11 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                             <button
                               type={canOpenCurrentOperationalRun ? 'button' : 'submit'}
                               disabled={!canOpenCurrentOperationalRun && submitDisabled}
-                              aria-label={
-                                canOpenCurrentOperationalRun
-                                  ? 'Open active assessment workbench'
-                                  : isCodeReviewMode
-                                    ? 'Start Code Review assessment'
-                                    : isComplianceMode
-                                      ? 'Start compliance assessment'
-                                      : 'Start next assessment'
-                              }
                               data-testid="chat-hero-submit"
                               title={
                                 canOpenCurrentOperationalRun
-                                  ? 'Open active assessment workbench'
-                                  : isCodeReviewMode
-                                    ? codeReviewStartBlockReason ?? 'Start Code Review assessment'
-                                  : inputMode === 'pentest'
-                                    ? targetVerificationMessage ?? 'Start next assessment'
-                                    : complianceStartBlockReason ?? targetVerificationMessage ?? 'Start compliance assessment'
+                                  ? undefined
+                                  : codeReviewStartBlockReason ?? complianceStartBlockReason ?? targetVerificationMessage ?? undefined
                               }
                               onClick={canOpenCurrentOperationalRun && currentOperationalRun ? () => navigate(paths.runWorkbench(currentOperationalRun.id)) : undefined}
                               className={cn(
@@ -1821,12 +1771,12 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                               )}
                             >
                               {canOpenCurrentOperationalRun
-                                ? 'Open Workbench'
+                                ? 'Open the workbench'
                                 : isCodeReviewMode
-                                  ? 'Start Code Review'
+                                  ? 'Start the review'
                                   : isComplianceMode
-                                    ? 'Start Compliance'
-                                    : 'Start'}
+                                    ? 'Start the check'
+                                    : 'Start the assessment'}
                             </button>
                           </div>
                         </div>
@@ -1848,7 +1798,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                           <>
                             <div className={cn('hidden h-4 w-px sm:block', isDark ? 'bg-white/10' : 'bg-black/12')} />
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className={cn('text-[11px] font-mono uppercase tracking-[0.24em]', isDark ? 'text-white/40' : 'text-[#1A1A1A]/45')}>
+                              <span className="text-[11px] font-mono uppercase tracking-[0.24em] text-muted-foreground">
                                 Framework
                               </span>
                               {complianceFrameworkOptions.length === 1 ? (
@@ -1893,8 +1843,8 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                               )}
                             />
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className={cn('text-[11px] font-mono uppercase tracking-[0.24em]', isDark ? 'text-white/40' : 'text-[#1A1A1A]/45')}>
-                                Execute
+                              <span className="text-[11px] font-mono uppercase tracking-[0.24em] text-muted-foreground">
+                                Test from
                               </span>
                               <ExecutionTargetSelector
                                 value={executionTarget}
@@ -1926,20 +1876,20 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         <div className="flex items-center gap-3 self-end sm:self-auto">
                           <button
                             type="button"
-                            className={cn('text-[11px] font-mono uppercase transition-colors', isDark ? 'text-white/35 hover:text-white/70' : 'text-[#1A1A1A]/45 hover:text-[#1A1A1A]/70')}
+                            className="text-[11px] font-mono uppercase text-muted-foreground transition-colors hover:text-foreground"
                             onClick={() => {
                               setPrompt('');
                               setAgentStartMode('recommended');
                             }}
                           >
-                            Use next assessment
+                            Use the recommendation
                           </button>
                           <button
                             type="submit"
                             disabled={submitDisabled}
-                            aria-label="Start manual assessment"
+                            aria-label="Start this assessment"
                             data-testid="chat-hero-submit"
-                            title={!activeScope?.id ? 'Select a scope first' : 'Start manual assessment'}
+                            title={activeScope?.id ? 'Start this assessment' : 'Select a scope first'}
                             className={cn(
                               'inline-flex h-11 w-11 items-center justify-center rounded-none transition-opacity hover:opacity-90',
                               `${colors.buttonBg} ${colors.buttonText}`,
@@ -1953,7 +1903,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         inputMode === 'pentest' ? (
                           <button
                             type="button"
-                            className={cn('text-[11px] font-mono uppercase transition-colors', isDark ? 'text-white/35 hover:text-white/70' : 'text-[#1A1A1A]/45 hover:text-[#1A1A1A]/70')}
+                            className="text-[11px] font-mono uppercase text-muted-foreground transition-colors hover:text-foreground"
                             onClick={() => {
                               setPrompt('');
                               setAgentStartMode('manual');
@@ -1961,11 +1911,7 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                           >
                             Write your own objective
                           </button>
-                        ) : (
-                          <div className={cn('text-[11px] font-mono uppercase', isDark ? 'text-white/35' : 'text-[#1A1A1A]/45')}>
-                            {isCodeReviewMode ? 'Code Review assessment' : 'Compliance assessment'}
-                          </div>
-                        )
+                        ) : null
                       )}
                     </div>
                   </div>
@@ -1977,15 +1923,15 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                 <div className={cn('flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs', colors.textSecondary)}>
                   <span>
                     {targetVerificationState === 'missing'
-                      ? `Add and verify a target before ${isChatMode ? 'chatting' : 'starting'}.`
-                      : `Verify the target before ${isChatMode ? 'chatting' : 'starting'}.`}
+                      ? 'There is no target in this scope yet.'
+                      : 'No target of this scope is verified yet.'}
                   </span>
                   <button
                     type="button"
-                    className={cn('font-semibold transition-colors', isDark ? 'text-white/72 hover:text-white' : 'text-[#1A1A1A]/72 hover:text-[#1A1A1A]')}
-                    onClick={() => navigate(paths.scopeDetail(activeScope.id))}
+                    className="font-semibold text-foreground underline underline-offset-4 transition-opacity hover:opacity-80"
+                    onClick={() => navigate(nextStepPath)}
                   >
-                    Verify target
+                    {nextStepLabel}
                   </button>
                 </div>
               ) : null}
@@ -2000,10 +1946,10 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
                             <p className={`font-semibold uppercase tracking-wide text-sm ${colors.textPrimary}`}>
-                              Operational Insights
+                              What to do next
                             </p>
                             <p className={`mt-1 text-xs ${colors.textSecondary}`}>
-                              Scope: <span className={colors.textPrimary}>{activeScope?.name ?? 'Selected Scope'}</span>
+                              In <span className={colors.textPrimary}>{activeScope?.name ?? 'this scope'}</span>
                             </p>
                           </div>
                           <div className={`text-[10px] sm:text-xs ${colors.textSecondary}`}>{scopeSnapshotSummary}</div>
@@ -2033,10 +1979,10 @@ export const HeroWave: React.FC<HeroWaveProps> = ({
                 ) : (
                   <div className={`rounded-none border border-border/60 bg-background/50 px-5 py-4 text-left`}>
                     <p className={`font-semibold uppercase tracking-wide text-sm ${colors.textPrimary}`}>
-                      Scope Required
+                      No scope yet
                     </p>
                     <p className={`mt-2 text-xs ${colors.textSecondary}`}>
-                      Create or select a scope to start agent-driven runs.
+                      Create or select a scope to start an assessment.
                     </p>
                     <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {quickSuggestions.map((suggestion) => (

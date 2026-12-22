@@ -8,7 +8,8 @@
  * Hook signatures match the mock hooks 1:1 so page imports only
  * need the path changed.
  */
-import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
+import { queryOptions, useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
+import type { TargetProofMethod } from '@null-ai/contracts';
 import { fetchApi } from '@shared/api';
 import { describeError, toApiError } from '@shared/lib/apiError';
 import { saveBlob } from '@shared/lib/saveBlob';
@@ -34,7 +35,9 @@ import type {
   Scope,
   CodeSource,
   ScopeTarget,
+  ScopeTargetType,
   ScopeExclusion,
+  StartWarning,
   Organization,
   OrganizationMember,
   Runner,
@@ -981,7 +984,7 @@ export const useCreateRunMutation = () => {
       executionTarget?: ExecutionTarget;
       trigger?: string;
       vars?: Record<string, unknown>;
-    }) => apiPost<{ run: Run; sessionId: string }>('/runs', body),
+    }) => apiPost<{ run: Run; sessionId: string; warnings?: StartWarning[] }>('/runs', body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
@@ -1005,6 +1008,7 @@ export const useStartCodeReviewMutation = () => {
       apiPost<{
         run: Run;
         sessionId: string | null;
+        warnings?: StartWarning[];
         codeReview: {
           repository: string;
           immutableCommitSha: string;
@@ -1061,7 +1065,7 @@ export const useStartComplianceReportMutation = () => {
       modelCategory?: string;
       executionTarget?: ExecutionTarget;
       trigger?: string;
-    }) => apiPost<{ run: Run; sessionId: string; phaseId: string }>(
+    }) => apiPost<{ run: Run; sessionId: string; phaseId: string; warnings?: StartWarning[] }>(
       '/runs/compliance-readiness-report',
       body,
     ),
@@ -1091,6 +1095,7 @@ export const useStartComplianceAssessmentMutation = () => {
       apiPost<{
         run: Run;
         sessionId: string;
+        warnings?: StartWarning[];
         complianceAssessment: {
           framework: ComplianceFrameworkKey;
           focus?: 'assessment' | 'evidence_mapping';
@@ -1251,13 +1256,17 @@ export const useScopeDetailQuery = (id: string) => {
   });
 };
 
-export const useScopeTargetsQuery = (scopeId: string, options?: { enabled?: boolean }) => {
-  return useQuery({
+export const scopeTargetsQueryOptions = (scopeId: string) =>
+  queryOptions({
     queryKey: ['scope-targets', scopeId],
     queryFn: () => apiGet<ScopeTarget[]>(`/scopes/${scopeId}/targets`),
+  });
+
+export const useScopeTargetsQuery = (scopeId: string, options?: { enabled?: boolean }) =>
+  useQuery({
+    ...scopeTargetsQueryOptions(scopeId),
     enabled: (options?.enabled ?? true) && !!scopeId,
   });
-};
 
 export interface ScopeEngagementBriefPayload {
   mission?: string | null;
@@ -1274,7 +1283,7 @@ export const useCreateScopeMutation = () => {
       } & ScopeEngagementBriefPayload & {
         /* Optional targets so create is one atomic request: the scope, its
            targets and the statement commit together or not at all. */
-        targets?: Array<{ type: string; value: string; verificationMethod?: string }>;
+        targets?: Array<{ type: ScopeTargetType; value: string }>;
         authorization?: { accepted: true };
       },
       /* The created targets come back with the scope so onboarding does not
@@ -1321,7 +1330,7 @@ export const useUpdateScopeMutation = () => {
       /* The scope page stages its edits and commits them here, so one Save is
          one revision of the contract covered by one statement. */
       targets?: {
-        add?: Array<{ type: string; value: string; verificationMethod?: string }>;
+        add?: Array<{ type: ScopeTargetType; value: string }>;
         remove?: string[];
       };
       exclusions?: {
@@ -1408,49 +1417,6 @@ export const useRemoveScopeCodeSourceMutation = () => {
   });
 };
 
-export const useAddTargetMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      scopeId,
-      type,
-      value,
-      verificationMethod,
-      authorization,
-    }: {
-      scopeId: string;
-      type: string;
-      value: string;
-      verificationMethod?: string;
-      authorization?: { accepted: true };
-    }) =>
-      apiPost<ScopeTarget>(`/scopes/${scopeId}/targets`, {
-        type,
-        value,
-        ...(verificationMethod ? { verificationMethod } : {}),
-        ...(authorization ? { authorization } : {}),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['scope-targets'] });
-      void qc.invalidateQueries({ queryKey: ['scope'] });
-      invalidateSetupReadinessQueries(qc);
-    },
-  });
-};
-
-export const useRemoveTargetMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ scopeId, targetId }: { scopeId: string; targetId: string }) =>
-      apiDelete<void>(`/scopes/${scopeId}/targets/${targetId}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['scope-targets'] });
-      void qc.invalidateQueries({ queryKey: ['scope'] });
-      invalidateSetupReadinessQueries(qc);
-    },
-  });
-};
-
 export const useVerifyTargetMutation = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -1461,25 +1427,12 @@ export const useVerifyTargetMutation = () => {
     }: {
       scopeId: string;
       targetId: string;
-      method?: 'dns_txt' | 'http_well_known';
+      method?: TargetProofMethod;
     }) =>
       apiPost<{ verified: boolean; message: string }>(`/scopes/${scopeId}/verify`, {
         targetId,
         ...(method ? { method } : {}),
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['scope-targets'] });
-      void qc.invalidateQueries({ queryKey: ['scope'] });
-      invalidateSetupReadinessQueries(qc);
-    },
-  });
-};
-
-export const useAutoVerifyTargetMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ scopeId, targetId }: { scopeId: string; targetId: string }) =>
-      apiPost<{ verified: boolean; message: string }>(`/scopes/${scopeId}/verify-auto`, { targetId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['scope-targets'] });
       void qc.invalidateQueries({ queryKey: ['scope'] });
@@ -1730,7 +1683,7 @@ export const useRunAutomationNowMutation = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
-      apiPost<{ run: Run; sessionId: string }>(`/automations/${id}/run-now`),
+      apiPost<{ run: Run; sessionId: string; warnings?: StartWarning[] }>(`/automations/${id}/run-now`),
     onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['automations'] });

@@ -8,6 +8,7 @@ import {
   RailLayout,
   Input,
   Label,
+  ListSkeleton,
   SectionPanel,
   StatusTabs,
   Textarea,
@@ -20,6 +21,7 @@ import type { Organization } from '@/modules/security-ops/types';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
 import { toastService } from '@shared/services/toastService';
 import { describeError } from '@shared/lib/apiError';
+import { LoadError } from '@shared/ui/LoadState';
 import { cn } from '@/shared/lib/utils';
 import { useOrgPermissions } from '@modules/permissions';
 import { ModelSettingsPanel } from '@modules/model';
@@ -35,16 +37,19 @@ const toNullableDocument = (value: string | null | undefined): string | null => 
   return normalized.length > 0 ? normalized : null;
 };
 
-/* Matches `MAX_ORGANIZATION_BRIEF_LENGTH` in organization.router.ts. */
+/* Both match organization.router.ts. */
+const MAX_ORGANIZATION_NAME_LENGTH = 120;
 const MAX_ORGANIZATION_BRIEF_LENGTH = 500;
 
 export default function OrganizationPage() {
-  const { data: org } = useOrganizationQuery();
+  const organizationQuery = useOrganizationQuery();
+  const { data: org } = organizationQuery;
   const updateOrg = useUpdateOrganizationMutation();
 
   const [form, setForm] = useState<Partial<Organization>>({});
   const briefLength = (form.operationalContext ?? '').length;
   const isBriefOverLimit = briefLength > MAX_ORGANIZATION_BRIEF_LENGTH;
+  const isNameMissing = form.name !== undefined && form.name.trim() === '';
   const [dirty, setDirty] = useState(false);
 
   const permissions = useOrgPermissions();
@@ -87,14 +92,28 @@ export default function OrganizationPage() {
     };
     updateOrg.mutate(payload, {
       onSuccess: () => {
-        toastService.success('Settings saved');
+        toastService.success('Organization saved');
         setDirty(false);
       },
-      onError: (error) => toastService.error('Could not save the settings', describeError(error)),
+      onError: (error) => toastService.error('Could not save the organization', describeError(error)),
     });
   }, [form, updateOrg]);
 
-  if (!org) return null;
+  if (!org) {
+    return (
+      <SettingsLayout title="Settings">
+        {organizationQuery.error ? (
+          <LoadError
+            subject="your organization"
+            error={organizationQuery.error}
+            onRetry={() => void organizationQuery.refetch()}
+          />
+        ) : (
+          <ListSkeleton label="Reading your organization" rows={3} />
+        )}
+      </SettingsLayout>
+    );
+  }
 
   const canEditOrg = permissions.has('org.settings.write');
   const tabs = [
@@ -131,8 +150,7 @@ export default function OrganizationPage() {
                         </DetailRailField>
                         {!canEditOrg && (
                             <DetailRailField label="Access">
-                                Read-only — editing requires{' '}
-                                <span className="font-mono">org.settings.write</span>
+                                Your role can read these settings, not change them.
                             </DetailRailField>
                         )}
                     </>
@@ -145,7 +163,7 @@ export default function OrganizationPage() {
                         <Button
                             size="sm"
                             onClick={handleSave}
-                            disabled={!dirty || updateOrg.isPending || !canEditOrg}
+                            disabled={!dirty || isNameMissing || updateOrg.isPending || !canEditOrg}
                             title={!canEditOrg ? 'Your role does not permit editing organization settings.' : undefined}
                         >
                             {updateOrg.isPending ? 'Saving' : 'Save changes'}
@@ -158,9 +176,21 @@ export default function OrganizationPage() {
                         <Input
                             id="org-name"
                             value={form.name ?? ''}
+                            maxLength={MAX_ORGANIZATION_NAME_LENGTH}
+                            disabled={!canEditOrg}
+                            aria-invalid={isNameMissing}
+                            aria-describedby="org-name-hint"
                             onChange={(e) => handleChange('name', e.target.value)}
-                            placeholder="e.g. Acme HQ"
+                            placeholder="Acme Inc."
                         />
+                        <p
+                            id="org-name-hint"
+                            className={cn('text-sm', isNameMissing ? 'text-destructive' : 'text-muted-foreground')}
+                        >
+                            {isNameMissing
+                                ? 'Give the organization a name.'
+                                : 'The name of the company or team this installation belongs to.'}
+                        </p>
                     </div>
 
                     <div className="space-y-2">

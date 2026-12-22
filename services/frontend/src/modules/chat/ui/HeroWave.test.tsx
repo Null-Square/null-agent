@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import { HeroWave } from './HeroWave';
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   codeSource: null as null | Record<string, unknown>,
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+  toastWarning: vi.fn(),
   targetVerificationMessage: null as string | null,
   targetVerificationState: 'verified' as 'missing' | 'pending' | 'verified',
 }));
@@ -37,6 +39,7 @@ vi.mock('@shared/services/toastService', () => ({
   toastService: {
     error: mocks.toastError,
     success: mocks.toastSuccess,
+    warning: mocks.toastWarning,
   },
 }));
 
@@ -61,8 +64,12 @@ vi.mock('@shared/contexts/AppPathContext', () => ({
   }),
 }));
 
-vi.mock('@modules/security-ops/hooks/useContextualRunActions', () => ({
-  useContextualRunActions: () => ({
+vi.mock('@modules/security-ops/hooks/useNextStep', () => ({
+  useNextStep: () => ({ label: 'Verify the target', to: '/scopes/scope-1' }),
+}));
+
+vi.mock('@modules/security-ops/hooks/useScopeSignals', () => ({
+  useScopeSignals: () => ({
     activeAutomationsCount: 0,
     assetsCount: 3,
     criticalCount: 0,
@@ -155,6 +162,15 @@ vi.mock('@shared/ui/ExecutionTargetSelector', () => ({
   ExecutionTargetSelector: () => <div data-testid="execution-target-selector" />,
 }));
 
+const renderHome = (address = '/') =>
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <HeroWave />
+    </MemoryRouter>,
+  );
+
+const button = (name: string) => screen.getByRole('button', { name });
+
 describe('HeroWave mission modes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -182,23 +198,19 @@ describe('HeroWave mission modes', () => {
   });
 
   it('starts a compliance assessment from the mission card without pentest-only controls', async () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    expect(screen.getByRole('button', { name: 'Pentest' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Compliance' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Code Review' })).toBeInTheDocument();
+    expect(button('Pentest')).toBeInTheDocument();
+    expect(button('Compliance')).toBeInTheDocument();
+    expect(button('Code review')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Compliance' }));
+    fireEvent.click(button('Compliance'));
 
-    expect(screen.getByText('Start SOC 2 Readiness')).toBeInTheDocument();
+    expect(screen.getByText('Check SOC 2 readiness')).toBeInTheDocument();
     expect(screen.queryByTestId('execution-target-selector')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Start Compliance/i }));
+    fireEvent.click(button('Start the check'));
 
     await waitFor(() => {
       expect(mocks.startComplianceAssessment).toHaveBeenCalledWith({
@@ -208,24 +220,20 @@ describe('HeroWave mission modes', () => {
         title: 'SOC 2 Readiness Assessment',
       });
     });
-    expect(mocks.toastSuccess).toHaveBeenCalledWith('Compliance assessment started.');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Compliance assessment started', {});
     expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-compliance-1');
   });
 
   it('sends Code Review to the scope page while the scope has no code', () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Code Review' }));
+    fireEvent.click(button('Code review'));
 
-    expect(screen.getByText('Review a Repository')).toBeInTheDocument();
+    expect(screen.getByText('Review your code')).toBeInTheDocument();
     expect(screen.getByText(/Add code on the/)).toHaveTextContent('Add code on the scope page first.');
     expect(screen.queryByText(/No repository is connected/)).toBeNull();
     expect(screen.queryByText(/github/i)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start Code Review assessment' })).toBeDisabled();
+    expect(button('Start the review')).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'scope page' }));
     expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
@@ -242,18 +250,14 @@ describe('HeroWave mission modes', () => {
       reviewBrief: null,
     };
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Code Review' }));
+    fireEvent.click(button('Code review'));
 
     expect(
       screen.getByText('juice-shop · 3f9c2a1. The agent reads this commit and nothing else.'),
     ).toBeInTheDocument();
-    const start = screen.getByRole('button', { name: 'Start Code Review assessment' });
+    const start = button('Start the review');
     expect(start).toBeEnabled();
 
     fireEvent.click(start);
@@ -261,7 +265,7 @@ describe('HeroWave mission modes', () => {
     await waitFor(() => {
       expect(mocks.startCodeReview).toHaveBeenCalledWith({ scopeId: 'scope-1', modelCategory: 'medium' });
     });
-    expect(mocks.toastSuccess).toHaveBeenCalledWith('Code Review assessment started.');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Code review started', {});
     expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-code-review-1');
   });
 
@@ -276,33 +280,25 @@ describe('HeroWave mission modes', () => {
       reviewBrief: null,
     };
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Code Review' }));
+    fireEvent.click(button('Code review'));
 
     expect(screen.getAllByText(/juice-shop is still being cloned/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Start Code Review assessment' })).toBeDisabled();
+    expect(button('Start the review')).toBeDisabled();
     expect(mocks.startCodeReview).not.toHaveBeenCalled();
   });
 
   it('disables Code Review start while the scope target is unverified', () => {
-    mocks.targetVerificationMessage = 'Verify target ownership before starting an assessment.';
+    mocks.targetVerificationMessage = 'Show that you control a target of this scope.';
     mocks.targetVerificationState = 'pending';
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Code Review' }));
+    fireEvent.click(button('Code review'));
 
-    expect(screen.getByRole('button', { name: 'Start Code Review assessment' })).toBeDisabled();
-    expect(screen.getAllByText('Verify target ownership before starting an assessment.').length).toBeGreaterThan(0);
+    expect(button('Start the review')).toBeDisabled();
+    expect(screen.getAllByText('Show that you control a target of this scope.').length).toBeGreaterThan(0);
   });
 
   it('does not show a pentest active-run block for a running compliance assessment', () => {
@@ -319,26 +315,18 @@ describe('HeroWave mission modes', () => {
       },
     ];
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    expect(screen.queryByText('Assessment Already Running')).not.toBeInTheDocument();
-    expect(screen.getByText('Start The Next Assessment')).toBeInTheDocument();
+    expect(screen.queryByText('An assessment is running')).not.toBeInTheDocument();
+    expect(screen.getByText('Start the next assessment')).toBeInTheDocument();
   });
 
   it('always offers every mode: the plan never hides compliance or Code Review', () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
-    expect(screen.getByRole('button', { name: 'Pentest' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Code Review' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Compliance' })).toBeInTheDocument();
+    expect(button('Pentest')).toBeInTheDocument();
+    expect(button('Code review')).toBeInTheDocument();
+    expect(button('Compliance')).toBeInTheDocument();
   });
 
   it('keeps setup recommendations out of the Home operational insights', () => {
@@ -351,7 +339,7 @@ describe('HeroWave mission modes', () => {
           reason: 'Ownership still needs verification.',
           status: 'required',
           prompt: 'Explain the fastest safe way to verify this target.',
-          href: '/setup',
+          href: '/scopes/scope-1',
           dismissible: true,
           stateSignature: 'sig-verify-target',
         },
@@ -362,40 +350,32 @@ describe('HeroWave mission modes', () => {
           reason: 'Rules are still missing.',
           status: 'required',
           prompt: 'Help define rules of engagement.',
-          href: '/setup',
+          href: '/scopes/scope-1',
           dismissible: true,
           stateSignature: 'sig-define-rules',
         },
       ],
     };
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
     expect(screen.queryByText('Verify target ownership')).not.toBeInTheDocument();
     expect(screen.queryByText('Define rules of engagement')).not.toBeInTheDocument();
-    expect(screen.getByText('Review High Risks')).toBeInTheDocument();
+    expect(screen.getByText('Look at the most serious risks')).toBeInTheDocument();
     expect(mocks.dismissSetupRecommendation).not.toHaveBeenCalled();
   });
 
   it('disables assessment start and shows a compact verification action when target is unverified', async () => {
-    mocks.targetVerificationMessage = 'Verify target ownership before starting an assessment.';
+    mocks.targetVerificationMessage = 'Show that you control a target of this scope.';
     mocks.targetVerificationState = 'pending';
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
     expect(screen.queryByText('Verification Required')).not.toBeInTheDocument();
-    const startButton = screen.getByRole('button', { name: /Start next assessment/i });
+    const startButton = button('Start the assessment');
     expect(startButton).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /^verify target$/i }));
+    fireEvent.click(button('Verify the target'));
 
     expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
     expect(mocks.toastError).not.toHaveBeenCalled();
@@ -403,19 +383,15 @@ describe('HeroWave mission modes', () => {
   });
 
   it('blocks chat mode too when the target is unverified', () => {
-    mocks.targetVerificationMessage = 'Target ownership must be verified before starting a run.';
+    mocks.targetVerificationMessage = 'Show that you control a target of this scope.';
     mocks.targetVerificationState = 'pending';
 
-    render(
-      <MemoryRouter initialEntries={['/chat']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome('/chat');
 
     expect(screen.getByTestId('chat-hero-submit')).toBeDisabled();
-    expect(screen.getByText('Verify the target before chatting.')).toBeInTheDocument();
+    expect(screen.getByText('No target of this scope is verified yet.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^verify target$/i }));
+    fireEvent.click(button('Verify the target'));
 
     expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
     expect(mocks.navigate).not.toHaveBeenCalledWith(expect.stringContaining('/chat?'));
@@ -425,13 +401,48 @@ describe('HeroWave mission modes', () => {
     mocks.targetVerificationMessage = null;
     mocks.targetVerificationState = 'verified';
 
-    render(
-      <MemoryRouter initialEntries={['/chat']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome('/chat');
 
-    expect(screen.queryByText(/before chatting/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('No target of this scope is verified yet.')).not.toBeInTheDocument();
+  });
+
+  it('opens the assessment it started', async () => {
+    mocks.createRun.mockResolvedValue({ run: { id: 'run-1' }, sessionId: 'session-1', warnings: [] });
+    renderHome();
+    fireEvent.click(button('Start the assessment'));
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-1'));
+    expect(mocks.createRun).toHaveBeenCalledWith(expect.objectContaining({ scopeId: 'scope-1', trigger: 'manual' }));
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Assessment started', {});
+  });
+
+  it('says what the assessment it started leaves out', async () => {
+    mocks.createRun.mockResolvedValue({
+      run: { id: 'run-1' },
+      sessionId: 'session-1',
+      warnings: [{ code: 'targets_left_out', message: 'Left out, because nobody has verified it: new.example.com.' }],
+    });
+    renderHome();
+    fireEvent.click(button('Start the assessment'));
+
+    await waitFor(() =>
+      expect(mocks.toastWarning).toHaveBeenCalledWith('Assessment started', {
+        description: 'Left out, because nobody has verified it: new.example.com.',
+      }),
+    );
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    expect(mocks.navigate).toHaveBeenCalledWith('/runs/run-1');
+  });
+
+  it('stays when an assessment could not start, and says why', async () => {
+    mocks.createRun.mockRejectedValue(new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Two are running already.'));
+    renderHome();
+    fireEvent.click(button('Start the assessment'));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('Could not start the assessment', 'Two are running already.'),
+    );
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   /**
@@ -442,11 +453,7 @@ describe('HeroWave mission modes', () => {
   it('says what it is doing while the assessment is being prepared', () => {
     mocks.createRunPending = true;
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <HeroWave />
-      </MemoryRouter>,
-    );
+    renderHome();
 
     expect(screen.getByText(/preparing your assessment/i)).toBeInTheDocument();
     // The first ambient caption. They cycle, and none of them claims a stage

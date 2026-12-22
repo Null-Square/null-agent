@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { buildQuickSuggestions, type QuickSuggestionContext } from './quickSuggestions';
 
 const baseContext: QuickSuggestionContext = {
-  scopeId: 'scope-1',
   hasScope: true,
+  nextStep: { label: 'Start an assessment', to: '/' },
   targetCount: 1,
   verifiedTargetCount: 1,
   assetsCount: 5,
@@ -32,5 +32,21 @@ describe('buildQuickSuggestions', () => {
     );
 
     expect(suggestions.map((suggestion) => suggestion.id)).not.toContain('setup_automations');
+  });
+
+  it('leads to the step that is missing, by the name it has everywhere else', () => {
+    const [withoutScope] = buildQuickSuggestions({
+      ...baseContext,
+      hasScope: false,
+      nextStep: { label: 'Continue setup', to: '/setup' },
+    });
+    expect(withoutScope).toMatchObject({ id: 'complete_setup', cta: 'Continue setup', to: '/setup' });
+
+    const [unverified] = buildQuickSuggestions({
+      ...baseContext,
+      verifiedTargetCount: 0,
+      nextStep: { label: 'Verify the target', to: '/scopes/scope-1' },
+    });
+    expect(unverified).toMatchObject({ id: 'verify_target', cta: 'Verify the target', to: '/scopes/scope-1' });
   });
 });

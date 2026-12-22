@@ -24,9 +24,9 @@ import { useNavigate } from 'react-router-dom';
 
 
 /**
- * Target ownership is a prerequisite for the assistant itself, so these two
- * actions must navigate to setup — sending them as chat prompts would land on
- * the ownership gate instead of doing anything.
+ * A verified target is a prerequisite for the assistant itself, so these two
+ * actions lead to the scope — sending them as chat prompts would land on the
+ * same gate instead of doing anything.
  */
 const NAVIGATION_ONLY_ACTIONS = new Set<SetupReadinessAction['id']>(['add_target', 'verify_target']);
 
@@ -254,11 +254,11 @@ export default function AssistantPanel() {
       clearLaunchTimer();
       setLaunching(false);
       setOpen(false);
-      navigate(action.href ?? '/setup');
+      navigate(action.href ?? paths.scopesList);
       return;
     }
     openChat(action.prompt);
-  }, [clearLaunchTimer, navigate, openChat]);
+  }, [clearLaunchTimer, navigate, openChat, paths.scopesList]);
 
   const resumeConversation = useCallback((sessionId: string) => {
     clearLaunchTimer();

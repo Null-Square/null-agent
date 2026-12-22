@@ -1,41 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Logo } from '@null-ai/design-tokens/ui';
+import { CopyRow } from '@shared/ui/CopyRow';
 
 export interface DoorCommand {
   /** Which way of running Null AI this command is for. */
   label: string;
   command: string;
-}
-
-function CommandRow({ label, command }: DoorCommand) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // No clipboard here: the command is on screen to select.
-    }
-  };
-
-  return (
-    <div className="flex items-center gap-4 border-b border-border py-4">
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-muted-foreground">{label}</div>
-        <code className="mt-1 block break-all font-mono text-[13px] text-foreground">{command}</code>
-      </div>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={`Copy: ${command}`}
-        className="flex-none border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-      >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  );
 }
 
 /** The screens before the app: one mark, one sentence, and the command that moves things on. */
@@ -65,8 +35,8 @@ export function DoorPage({
         ) : null}
         {commands.length > 0 ? (
           <div className="mt-8 border-t border-border">
-            {commands.map((row) => (
-              <CommandRow key={row.command} {...row} />
+            {commands.map(({ label, command }) => (
+              <CopyRow key={command} label={label} value={command} />
             ))}
           </div>
         ) : null}

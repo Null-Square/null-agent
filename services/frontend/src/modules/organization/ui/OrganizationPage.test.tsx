@@ -125,6 +125,37 @@ describe('OrganizationPage', () => {
     expect(mockUpdateMutate).not.toHaveBeenCalled();
   });
 
+  it('does not save an organization without a name, and says so', () => {
+    render(
+      <MemoryRouter>
+        <OrganizationPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: '  ' } });
+
+    expect(screen.getByText('Give the organization a name.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'HP' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(mockUpdateMutate).toHaveBeenCalledWith(expect.objectContaining({ name: 'HP' }), expect.anything());
+  });
+
+  it('says that the organization could not be read, instead of showing nothing', () => {
+    const refetch = vi.fn();
+    mockUseOrganizationQuery.mockReturnValue({ data: undefined, error: new Error('boom'), refetch } as never);
+    render(
+      <MemoryRouter>
+        <OrganizationPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByText('Could not load your organization.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
   it('has a Model tab beside Organization', () => {
     render(
       <MemoryRouter>

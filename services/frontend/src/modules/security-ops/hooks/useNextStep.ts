@@ -1,3 +1,4 @@
+import { useProfile } from '@modules/auth/api/useProfile';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 
@@ -14,10 +15,16 @@ export interface NextStep {
  */
 export function useNextStep(): NextStep {
   const paths = useAppPaths();
+  const { profile } = useProfile();
   const { activeScopeId, scopes } = useScope();
   const scope = scopes.find((candidate) => candidate.id === activeScopeId);
 
-  if (!scope) return { label: 'Add a scope', to: paths.scopesList };
+  if (!scope) {
+    // Setup that was put off goes on where it stopped.
+    return profile?.preferences?.onboardingPostponedAt && !profile.preferences.onboardingCompletedAt
+      ? { label: 'Continue setup', to: '/setup' }
+      : { label: 'Add a scope', to: paths.scopesList };
+  }
   if ((scope.verifiedTargetCount ?? 0) === 0) {
     return {
       label: (scope.targetCount ?? 0) > 0 ? 'Verify the target' : 'Add a target',

@@ -8,8 +8,9 @@ export type QuickSuggestion = {
 };
 
 export type QuickSuggestionContext = {
-  scopeId: string | null;
   hasScope: boolean;
+  /** What stands between this scope and its first result. */
+  nextStep: { label: string; to: string };
   targetCount: number;
   verifiedTargetCount: number;
   assetsCount: number;
@@ -35,11 +36,11 @@ const suggestionRules: SuggestionRule[] = [
   {
     id: 'complete_setup',
     when: (ctx) => !ctx.hasScope,
-    build: () => ({
-      title: 'Complete Setup',
-      description: 'Create your first scope and set its target before starting automated runs.',
-      cta: 'Open Setup',
-      to: '/setup',
+    build: ({ nextStep }) => ({
+      title: 'Say what may be tested',
+      description: 'Assessments start from a scope: the websites and networks they may touch.',
+      cta: nextStep.label,
+      to: nextStep.to,
       priority: 100,
     }),
   },
@@ -47,13 +48,13 @@ const suggestionRules: SuggestionRule[] = [
     id: 'verify_target',
     when: (ctx) => ctx.hasScope && (ctx.targetCount === 0 || ctx.verifiedTargetCount === 0),
     build: (ctx) => ({
-      title: ctx.targetCount === 0 ? 'Set Scope Target' : 'Verify Target Ownership',
+      title: ctx.targetCount === 0 ? 'Add a target' : 'Verify a target',
       description:
         ctx.targetCount === 0
-          ? 'Add a target to this scope before launching scoped runs.'
-          : 'DNS verification is required before the agent can start scoped runs.',
-      cta: 'Open Scope Verification',
-      to: ctx.scopeId ? `/scopes/${ctx.scopeId}` : '/scopes',
+          ? 'This scope has nothing to test yet.'
+          : 'Nothing is tested until you show that you control it.',
+      cta: ctx.nextStep.label,
+      to: ctx.nextStep.to,
       priority: 90,
     }),
   },
@@ -72,9 +73,9 @@ const suggestionRules: SuggestionRule[] = [
     id: 'review_high_risk_findings',
     when: (ctx) => ctx.openRisksCount > 0 && (ctx.criticalCount > 0 || ctx.highCount > 0),
     build: () => ({
-      title: 'Review High Risks',
-      description: 'Critical or high risks are open and need triage/remediation tracking.',
-      cta: 'Open Risks',
+      title: 'Look at the most serious risks',
+      description: 'Critical or high risks are open.',
+      cta: 'Open risks',
       to: '/risks',
       priority: 80,
     }),
@@ -88,9 +89,9 @@ const suggestionRules: SuggestionRule[] = [
       ctx.openRisksCount === 0 &&
       ctx.resolvedRisksCount === 0,
     build: () => ({
-      title: 'Run Vulnerability Assessment',
-      description: 'Assets are present but no risks are linked yet. Start an assessment now.',
-      cta: 'Generate Strategy',
+      title: 'Test what was found',
+      description: 'The assets are known, and no risk has been recorded on them yet.',
+      cta: 'Use this objective',
       to:
         '/?prompt=' +
         encodeURIComponent(
@@ -103,9 +104,9 @@ const suggestionRules: SuggestionRule[] = [
     id: 'start_discovery_session',
     when: (ctx) => ctx.hasScope && ctx.verifiedTargetCount > 0 && ctx.assetsCount === 0,
     build: () => ({
-      title: 'Start Discovery Session',
-      description: 'Verified target is ready. Discover assets and services before deeper testing.',
-      cta: 'Generate Strategy',
+      title: 'Map what is exposed',
+      description: 'The target is verified. Find its hosts and services before testing them.',
+      cta: 'Use this objective',
       to:
         '/?prompt=' +
         encodeURIComponent(
@@ -118,9 +119,9 @@ const suggestionRules: SuggestionRule[] = [
     id: 'review_open_findings',
     when: (ctx) => ctx.openRisksCount > 0,
     build: () => ({
-      title: 'Review Open Risks',
-      description: 'There are unresolved risks that may need follow-up assessments.',
-      cta: 'Open Risks',
+      title: 'Look at the open risks',
+      description: 'Some risks are not resolved yet.',
+      cta: 'Open risks',
       to: '/risks',
       priority: 60,
     }),
@@ -129,9 +130,9 @@ const suggestionRules: SuggestionRule[] = [
     id: 'default_next_step',
     when: (ctx) => ctx.activeRunsCount > 0,
     build: () => ({
-      title: 'Review Active Assessments',
-      description: 'Check the latest agent progress and approvals.',
-      cta: 'Open Assessments',
+      title: 'Follow the running assessment',
+      description: 'See how far it is, and whether it is waiting for you.',
+      cta: 'Open assessments',
       to: '/runs',
       priority: 10,
     }),

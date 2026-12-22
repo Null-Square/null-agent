@@ -754,13 +754,19 @@
   display: grid;
   align-items: center;
   column-gap: 24px;
-  grid-template-columns: var(--ns-rt-cols-sm);
+  grid-template-columns: var(--ns-rt-cols);
 }
 
-@media (min-width: 768px) {
-  .ns-record-table__row,
+/* A phone shows the title and what is stacked under it: no columns, so no
+   header. Said here and not with `hidden`, which loses to `display: grid`
+   above because these rules sit outside Tailwind's layers. */
+@media (max-width: 767.98px) {
+  .ns-record-table__row {
+    grid-template-columns: var(--ns-rt-cols-sm);
+  }
+
   .ns-record-table__head {
-    grid-template-columns: var(--ns-rt-cols);
+    display: none;
   }
 }
 

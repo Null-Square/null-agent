@@ -452,7 +452,7 @@ describe('DashboardPage', () => {
       render(<DashboardPage />, { wrapper: Wrapper });
 
       expect(screen.getByRole('heading', { name: /say what may be tested/i })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /add a target/i })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Add a target' })).toHaveAttribute('href', '/scopes/scope-1');
     });
 
     it('draws the board as soon as anything has landed', () => {

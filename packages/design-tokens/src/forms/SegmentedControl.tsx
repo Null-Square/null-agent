@@ -59,7 +59,7 @@ export function SegmentedControl<T extends string | number>({
     <div
       role="group"
       aria-label={label}
-      className={cn('inline-flex gap-px border border-border bg-border', className)}
+      className={cn('inline-flex w-fit gap-px border border-border bg-border', className)}
     >
       {items.map((item) => {
         const selected = item.value === value;

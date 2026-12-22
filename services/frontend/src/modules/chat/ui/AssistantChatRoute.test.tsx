@@ -276,8 +276,8 @@ describe('AssistantChatRoute', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Verify target ownership')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /verify target/i })).toHaveAttribute('href', '/setup');
+    expect(screen.getByText('Verify a target of this scope')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /verify/i })).toHaveAttribute('href', '/scopes/scope-1');
     expect(
       screen.queryByPlaceholderText(/ask a question or enter an operational directive/i),
     ).not.toBeInTheDocument();
@@ -305,7 +305,7 @@ describe('AssistantChatRoute', () => {
     );
 
     expect(screen.getByText('Add a target to this scope')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /add target/i })).toHaveAttribute('href', '/setup');
+    expect(screen.getByRole('link', { name: /add a target/i })).toHaveAttribute('href', '/scopes/scope-1');
   });
 
   it('does not bootstrap a queued hero prompt while the scope target is unverified', async () => {
@@ -330,7 +330,7 @@ describe('AssistantChatRoute', () => {
     );
 
     expect(mutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByText('Verify target ownership')).toBeInTheDocument();
+    expect(screen.getByText('Verify a target of this scope')).toBeInTheDocument();
   });
 
   it('closes an open session view when the scope loses its verified target', async () => {
@@ -354,7 +354,7 @@ describe('AssistantChatRoute', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Verify target ownership')).toBeInTheDocument();
+      expect(screen.getByText('Verify a target of this scope')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('assistant-composer')).not.toBeInTheDocument();
   });

@@ -999,6 +999,7 @@ export interface paths {
                                     language?: string;
                                     onboardingWelcomeSeenAt?: string;
                                     onboardingCompletedAt?: string;
+                                    onboardingPostponedAt?: string;
                                     onboardingProgress?: {
                                         /** @enum {number} */
                                         version: 1;
@@ -1008,7 +1009,6 @@ export interface paths {
                                         };
                                         scopeId: string | null;
                                         targetId: string | null;
-                                        targetSnapshot: string;
                                         updatedAt: string;
                                     };
                                 };
@@ -1058,6 +1058,7 @@ export interface paths {
                             language?: string;
                             onboardingWelcomeSeenAt?: string;
                             onboardingCompletedAt?: string;
+                            onboardingPostponedAt?: string;
                             onboardingProgress?: {
                                 /** @enum {number} */
                                 version: 1;
@@ -1067,7 +1068,6 @@ export interface paths {
                                 };
                                 scopeId: string | null;
                                 targetId: string | null;
-                                targetSnapshot: string;
                                 updatedAt: string;
                             };
                         };
@@ -1098,6 +1098,7 @@ export interface paths {
                                     language?: string;
                                     onboardingWelcomeSeenAt?: string;
                                     onboardingCompletedAt?: string;
+                                    onboardingPostponedAt?: string;
                                     onboardingProgress?: {
                                         /** @enum {number} */
                                         version: 1;
@@ -1107,7 +1108,6 @@ export interface paths {
                                         };
                                         scopeId: string | null;
                                         targetId: string | null;
-                                        targetSnapshot: string;
                                         updatedAt: string;
                                     };
                                 };
@@ -1144,6 +1144,7 @@ export interface paths {
                             language?: string;
                             onboardingWelcomeSeenAt?: string;
                             onboardingCompletedAt?: string;
+                            onboardingPostponedAt?: string;
                             onboardingProgress?: {
                                 /** @enum {number} */
                                 version: 1;
@@ -1153,7 +1154,6 @@ export interface paths {
                                 };
                                 scopeId: string | null;
                                 targetId: string | null;
-                                targetSnapshot: string;
                                 updatedAt: string;
                             };
                         };
@@ -1184,6 +1184,7 @@ export interface paths {
                                     language?: string;
                                     onboardingWelcomeSeenAt?: string;
                                     onboardingCompletedAt?: string;
+                                    onboardingPostponedAt?: string;
                                     onboardingProgress?: {
                                         /** @enum {number} */
                                         version: 1;
@@ -1193,7 +1194,6 @@ export interface paths {
                                         };
                                         scopeId: string | null;
                                         targetId: string | null;
-                                        targetSnapshot: string;
                                         updatedAt: string;
                                     };
                                 };
@@ -1254,6 +1254,7 @@ export interface paths {
                                         language?: string;
                                         onboardingWelcomeSeenAt?: string;
                                         onboardingCompletedAt?: string;
+                                        onboardingPostponedAt?: string;
                                         onboardingProgress?: {
                                             /** @enum {number} */
                                             version: 1;
@@ -1263,7 +1264,6 @@ export interface paths {
                                             };
                                             scopeId: string | null;
                                             targetId: string | null;
-                                            targetSnapshot: string;
                                             updatedAt: string;
                                         };
                                     };

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
         reason: 'Ownership still needs verification before assessments can run.',
         status: 'required',
         prompt: 'Explain the fastest safe way to verify this target.',
-        href: '/setup',
+        href: '/scopes/scope-1',
         dismissible: true,
         stateSignature: 'sig-verify-target',
         priority: 90,
@@ -67,7 +67,7 @@ describe('AssistantPanel', () => {
           reason: 'Ownership still needs verification before assessments can run.',
           status: 'required',
           prompt: 'Explain the fastest safe way to verify this target.',
-          href: '/setup',
+          href: '/scopes/scope-1',
           dismissible: true,
           stateSignature: 'sig-verify-target',
           priority: 90,
@@ -116,7 +116,7 @@ describe('AssistantPanel', () => {
     expect(screen.getAllByRole('button', { name: /send/i })).toHaveLength(1);
   });
 
-  it('routes ownership setup actions to the setup wizard instead of the assistant chat', () => {
+  it('leads target actions to the scope instead of the assistant chat', () => {
     render(
       <MemoryRouter>
         <AssistantPanel />
@@ -124,11 +124,10 @@ describe('AssistantPanel', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /open security assistant/i }));
-    // One click on the row: ownership actions navigate to setup rather than
-    // sending a chat prompt.
+    // One click on the row: these navigate rather than sending a chat prompt.
     fireEvent.click(screen.getByText('Verify target ownership'));
 
-    expect(mocks.navigate).toHaveBeenCalledWith('/setup');
+    expect(mocks.navigate).toHaveBeenCalledWith('/scopes/scope-1');
     expect(mocks.navigate).not.toHaveBeenCalledWith(expect.stringContaining('prompt='));
   });
 

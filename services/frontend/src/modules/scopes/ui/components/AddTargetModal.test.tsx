@@ -2,101 +2,121 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import AddTargetModal from './AddTargetModal';
 
-// Spread the real kit rather than listing what this file happens to use: a
-// hand-written stub breaks the day the component imports one more thing from
-// it, which is a test failure that says nothing about the component.
-vi.mock('@null-ai/design-tokens/ui', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>('@null-ai/design-tokens/ui')),
-}));
+const openWith = (existingTargets: Array<{ type: string; value: string; verified?: boolean; verificationMethod?: string }> = []) => {
+  const onAdd = vi.fn();
+  const onClose = vi.fn();
+  render(<AddTargetModal open existingTargets={existingTargets} onAdd={onAdd} onClose={onClose} />);
+  return {
+    onAdd,
+    onClose,
+    type: (value: string) =>
+      fireEvent.change(screen.getByLabelText('Domain or IP address'), { target: { value } }),
+    submit: () => fireEvent.click(screen.getByRole('button', { name: 'Add target' })),
+  };
+};
+
+const root = { type: 'domain', value: 'example.com', verified: true, verificationMethod: 'dns_txt' };
 
 describe('AddTargetModal', () => {
-  const getTargetInput = () => screen.getByRole('textbox');
-
-  it('shows domain verification method options', () => {
-    render(<AddTargetModal open onAdd={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(getTargetInput(), { target: { value: 'example.com' } });
-
-    expect(screen.getByText(/validation protocol/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /dns txt/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /web path/i })).toBeInTheDocument();
-  });
-
-  it('explains the existing domain boundary when adding another domain target', () => {
-    render(
-      <AddTargetModal
-        open
-        existingTargets={[{ type: 'domain', value: 'example.com', verified: true }]}
-        onAdd={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-
-    fireEvent.change(getTargetInput(), { target: { value: 'api.example.com' } });
-
-    expect(screen.getByText(/domain boundary: example\.com/i)).toBeInTheDocument();
-    expect(screen.getByText(/this will add api\.example\.com/i)).toBeInTheDocument();
-    expect(screen.getByText(/separate scope for another company/i)).toBeInTheDocument();
+  it('has nothing to add until something is typed', () => {
+    openWith();
+    expect(screen.getByRole('button', { name: 'Add target' })).toBeDisabled();
   });
 
   /* The modal stages, it does not write. The statement belongs to the page's
      Save, which is the one place the boundary actually changes. */
-  it('stages a typed subdomain prefix under the existing domain boundary', () => {
-    const onAdd = vi.fn();
-    const onClose = vi.fn();
+  it('says what it adds and what comes next, then hands it over', () => {
+    const { type, submit, onAdd, onClose } = openWith();
+    type('https://www.Example.com/shop');
 
-    render(
-      <AddTargetModal
-        open
-        existingTargets={[{ type: 'domain', value: 'example.com', verified: true }]}
-        onAdd={onAdd}
-        onClose={onClose}
-      />,
-    );
-
-    fireEvent.change(getTargetInput(), { target: { value: 'api' } });
-    fireEvent.click(screen.getByRole('button', { name: /add target/i }));
-
-    expect(onAdd).toHaveBeenCalledWith({
-      type: 'domain',
-      value: 'api.example.com',
-      verificationMethod: 'dns_txt',
-    });
+    expect(screen.getByRole('status')).toHaveTextContent('This adds example.com. You verify it after saving');
+    submit();
+    expect(onAdd).toHaveBeenCalledWith({ type: 'domain', value: 'example.com' });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('carries no authorization control of its own', () => {
-    render(<AddTargetModal open onAdd={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(getTargetInput(), { target: { value: 'example.com' } });
-
-    expect(screen.queryByTestId('scope-authorization-checkbox')).toBeNull();
     expect(screen.queryByText(/I confirm that my organization owns/i)).toBeNull();
   });
 
-  it('blocks adding subdomain prefixes until the parent domain is verified', () => {
-    const onAdd = vi.fn();
+  it('reads a short name as a subdomain of the domain the scope holds', () => {
+    const { type, submit, onAdd } = openWith([root]);
 
-    render(
-      <AddTargetModal
-        open
-        existingTargets={[{ type: 'domain', value: 'example.com', verified: false }]}
-        onAdd={onAdd}
-        onClose={vi.fn()}
-      />,
-    );
-
-    fireEvent.change(getTargetInput(), { target: { value: 'api' } });
-
-    expect(screen.getByText(/verify example\.com before adding subdomains/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /add target/i })).toBeDisabled();
+    expect(screen.getByText(/give another domain a scope of its own/i)).toBeInTheDocument();
+    type('api');
+    expect(screen.getByRole('status')).toHaveTextContent('This adds api.example.com. The DNS record of example.com covers it');
+    submit();
+    expect(onAdd).toHaveBeenCalledWith({ type: 'domain', value: 'api.example.com' });
   });
 
-  it('switches private CIDR targets to private-runner guidance', () => {
-    render(<AddTargetModal open onAdd={vi.fn()} onClose={vi.fn()} />);
+  it.each([
+    ['shop.example.com', [{ ...root, value: 'app.example.com' }]],
+    ['example.com', [{ ...root, value: 'app.example.com' }]],
+    ['v2.api.example.com', [root]],
+  ])('takes %s as it is written', (typed, existing) => {
+    const { type, submit, onAdd } = openWith(existing);
+    type(typed);
+    submit();
 
-    fireEvent.change(getTargetInput(), { target: { value: '192.168.1.0/24' } });
+    expect(onAdd).toHaveBeenCalledWith({ type: 'domain', value: typed });
+  });
 
-    expect(screen.queryByText(/validation protocol/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/private runner required/i)).toBeInTheDocument();
-    expect(screen.getByText(/private ranges do not use internet ownership proof/i)).toBeInTheDocument();
+  it('does not turn another domain into a subdomain', () => {
+    const { type, submit, onAdd } = openWith([root]);
+    type('other.org');
+    expect(screen.queryByRole('status')).toBeNull();
+
+    submit();
+    expect(screen.getByRole('alert')).toHaveTextContent('other.org is not part of example.com. Give it a scope of its own');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('does not claim that a file on the site covers its subdomains', () => {
+    const { type } = openWith([{ ...root, verificationMethod: 'http_well_known' }]);
+    type('api');
+
+    expect(screen.getByRole('status')).toHaveTextContent('You verify it after saving');
+  });
+
+  it('takes a private network, and says where it is tested from', () => {
+    const { type, submit, onAdd } = openWith();
+    type('192.168.1.0/24');
+
+    expect(screen.getByRole('status')).toHaveTextContent(/needs no proof.*private runner/i);
+    submit();
+    expect(onAdd).toHaveBeenCalledWith({ type: 'cidr', value: '192.168.1.0/24' });
+  });
+
+  it('takes one public address', () => {
+    const { type, submit, onAdd } = openWith();
+    type('203.0.113.7');
+
+    expect(screen.getByRole('status')).toHaveTextContent('with a file the address serves');
+    submit();
+    expect(onAdd).toHaveBeenCalledWith({ type: 'cidr', value: '203.0.113.7' });
+  });
+
+  it.each([
+    ['203.0.113.0/24', /whole range of public addresses/i],
+    ['169.254.169.254', /reserved for special use/i],
+    ['10.0.0', /not a complete IPv4 address/i],
+    ['not a domain!', /enter a domain like example\.com/i],
+  ])('refuses %s when it is submitted, and says why', (typed, reason) => {
+    const { type, submit, onAdd } = openWith();
+    type(typed);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    submit();
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['example.com', [root]],
+    ['203.0.113.7', [{ type: 'cidr', value: '203.0.113.7/32' }]],
+  ])('does not add %s twice', (typed, existing) => {
+    const { type, submit, onAdd } = openWith(existing);
+    type(typed);
+    submit();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('already a target of this scope');
+    expect(onAdd).not.toHaveBeenCalled();
   });
 });

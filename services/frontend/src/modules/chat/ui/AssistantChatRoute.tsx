@@ -138,16 +138,17 @@ type TargetOwnershipBlockReason = 'no_target' | 'unverified';
 
 /**
  * Shown instead of the composer when the selected scope has no verified target.
- * Ownership is an authorization boundary: the assistant answers using this
- * scope's targets, findings, assets, and RoE, so it stays closed until the
- * domain is proven. Verification itself is deterministic and lives in /setup —
- * no assistant turn is needed to complete it.
+ * The assistant answers using this scope's targets, findings, assets and rules,
+ * so it stays closed until one target is verified. That happens on the scope's
+ * own page; no assistant turn is needed for it.
  */
 const AssistantVerificationGate = ({
   scopeLabel,
+  scopePath,
   reason,
 }: {
   scopeLabel: string | null;
+  scopePath: string;
   reason: TargetOwnershipBlockReason;
 }) => (
   <div className="flex min-h-0 flex-1 flex-col">
@@ -158,22 +159,22 @@ const AssistantVerificationGate = ({
         </div>
         <div className="mt-5 flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-muted-foreground/50">
           <Activity className="h-3.5 w-3.5" />
-          <span>Operational Context: {scopeLabel ?? 'All Scopes'}</span>
+          <span>{scopeLabel ?? 'No scope selected'}</span>
         </div>
         <h1 className="mt-4 font-sans text-2xl font-bold tracking-tight text-foreground">
-          {reason === 'no_target' ? 'Add a target to this scope' : 'Verify target ownership'}
+          {reason === 'no_target' ? 'Add a target to this scope' : 'Verify a target of this scope'}
         </h1>
         <p className="mt-3 font-sans text-[13px] leading-relaxed text-muted-foreground/75">
           {reason === 'no_target'
-            ? 'The assistant answers using this scope’s targets, risks, and rules of engagement. Add the domain you are authorized to test and prove ownership before starting a conversation.'
-            : 'The assistant answers using this scope’s targets, risks, and rules of engagement, so ownership has to be proven first. Setup detects your website platform and shows the fastest method — usually a provider connection, otherwise a DNS record or a file upload.'}
+            ? 'The assistant works on this scope’s targets and risks, and there is nothing in it yet. Add what you are allowed to test, and show that you control it.'
+            : 'The assistant works on this scope’s targets and risks, so it opens once you have shown that you control one of them. It takes one DNS record or one small file.'}
         </p>
         <Link
-          to="/setup"
+          to={scopePath}
           className="mt-7 inline-flex h-9 items-center gap-2 rounded-none border border-primary/30 bg-primary/10 px-4 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-primary transition-colors hover:bg-primary/15"
         >
           <ShieldCheck className="h-3.5 w-3.5" />
-          {reason === 'no_target' ? 'Add target' : 'Verify target'}
+          {reason === 'no_target' ? 'Add a target' : 'Verify the target'}
         </Link>
       </div>
     </div>
@@ -426,6 +427,7 @@ export default function AssistantChatRoute() {
   ) : ownershipBlocked ? (
     <AssistantVerificationGate
       scopeLabel={activeScope?.name ?? null}
+      scopePath={activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList}
       reason={targetOwnership.reason ?? 'unverified'}
     />
   ) : sessionId ? (

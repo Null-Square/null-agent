@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
+import { targetName, targetStateOf } from '@/modules/scopes/model/targetState';
 import type { ScopeTarget } from '@/modules/security-ops/types';
+import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
 import { Button, CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
 
 import { DashboardGate } from './DashboardGate';
@@ -60,11 +62,11 @@ function WhatArrives({ label }: { label: string }) {
 export function DashboardVerificationGate({
   target,
   onVerify,
-  onAddTarget,
+  onChangeTargets,
 }: {
   target: ScopeTarget | null;
   onVerify: () => void;
-  onAddTarget: () => void;
+  onChangeTargets: () => void;
 }) {
   if (!target) {
     return (
@@ -73,26 +75,37 @@ export function DashboardVerificationGate({
         kicker="No target yet"
         headline="Say what may be tested"
         description="Assessments only touch what you list as a target. Start with a website or network you own, or have written permission to test."
-        action={<Button onClick={onAddTarget}>Add a target</Button>}
+        action={<NextStepButton />}
         footer={<WhatArrives label="What this page becomes" />}
       />
     );
   }
+
+  const name = targetName(target);
+  const { next, detail } = targetStateOf(target);
 
   return (
     <DashboardGate
       icon="website-watch"
       kicker="Verification required"
       headline={
-        <span className="break-all font-mono tracking-[-0.02em]" title={target.value}>
-          {target.value}
+        <span className="break-all font-mono tracking-[-0.02em]" title={name}>
+          {name}
         </span>
       }
-      description="Nothing is tested until you show that you control this target. It takes one DNS record or one small file, and then you can start the first assessment."
+      description={
+        next
+          ? 'Nothing is tested until you show that you control this target. It takes one DNS record or one small file, and then you can start the first assessment.'
+          : `Nobody can show control of a whole range of public addresses. ${detail}.`
+      }
       action={
-        <Button aria-label={`Verify target ${target.value}`} onClick={onVerify}>
-          Verify this target
-        </Button>
+        next ? (
+          <Button aria-label={`Verify target ${name}`} onClick={onVerify}>
+            Verify this target
+          </Button>
+        ) : (
+          <Button onClick={onChangeTargets}>Change the targets</Button>
+        )
       }
       footer={<WhatArrives label="What assessments put here" />}
     />
@@ -111,7 +124,7 @@ export function DashboardFirstRun({
   onStart: () => void;
   onWatch: () => void;
 }) {
-  const name: ReactNode = <span className="font-mono font-bold text-foreground">{target.value}</span>;
+  const name: ReactNode = <span className="font-mono font-bold text-foreground">{targetName(target)}</span>;
 
   if (running) {
     return (

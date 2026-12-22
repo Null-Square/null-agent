@@ -1,124 +1,118 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import SetupWizard from './SetupWizard';
-import type { SetupFormData } from './types';
+import type { OnboardingProgress } from './types';
 
-const {
-  mockNavigate,
-  mockSetActiveScopeId,
-  mockToastError,
-  mockUpdateOrganization,
-  mockCreateScope,
-  mockUpdateScope,
-  mockAddTarget,
-  mockRemoveTarget,
-  mockVerifyTarget,
-  mockOrganizationQuery,
-  mockScopesState,
-  mockGetProfile,
-  mockUpdateProfile,
-  mockModelOverview,
-  CONNECTED,
-} = vi.hoisted(() => ({
-  mockNavigate: vi.fn(),
-  mockSetActiveScopeId: vi.fn(),
-  mockToastError: vi.fn(),
-  mockUpdateOrganization: vi.fn(),
-  mockCreateScope: vi.fn(),
-  mockUpdateScope: vi.fn(),
-  mockAddTarget: vi.fn(),
-  mockRemoveTarget: vi.fn(),
-  mockVerifyTarget: vi.fn(),
-  mockOrganizationQuery: vi.fn(),
-  mockScopesState: [] as Array<{
-    id: string;
-    status?: string;
-    name?: string;
-    targetCount?: number;
-  }>,
-  mockGetProfile: vi.fn(),
-  mockUpdateProfile: vi.fn(),
-  mockModelOverview: vi.fn(),
-  CONNECTED: {
-    connection: {
-      method: 'api_key',
-      provider: 'ANTHROPIC',
-      model: 'claude-opus-5-5',
-      label: 'Claude Opus 5.5',
-      account: null,
-      server: null,
+/**
+ * Setup against a server that keeps what it is told, so these tests see what a person would after
+ * a reload or in a second tab. Only the requests are made up; the queries and mutations are real.
+ */
+const { server, navigate, setActiveScopeId, toastSuccess, toastError, CONNECTED } = vi.hoisted(() => {
+  type Target = { id: string; type: string; value: string; verified: boolean; verificationToken: string };
+  type Scope = { id: string; name: string; status: string; targets: Target[]; authorized: boolean };
+  type Json = Record<string, any>;
+
+  const server = {
+    organization: { name: '', operationalContext: 'We run a bank.' } as Json,
+    scopes: [] as Scope[],
+    preferences: {} as Json,
+    model: null as unknown,
+    /** Hosts whose proof is published. */
+    published: new Set<string>(),
+    requests: [] as Array<{ method: string; path: string; body?: Json }>,
+    /** Answers instead of the server, for one path. */
+    failures: new Map<string, unknown>(),
+    ids: 0,
+
+    addTargets(scope: Scope, targets: Json[] = []) {
+      for (const { type, value } of targets) {
+        server.ids += 1;
+        scope.targets.push({
+          id: `target-${server.ids}`,
+          type,
+          value,
+          verified: false,
+          verificationToken: `token-${server.ids}`,
+        });
+      }
     },
-    providers: [],
-  },
-}));
 
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
-  return { ...actual, useNavigate: () => mockNavigate };
+    answer(method: string, path: string, body: Json = {}): unknown {
+      server.requests.push({ method, path, ...(method === 'GET' ? {} : { body }) });
+      const failure = server.failures.get(`${method} ${path}`);
+      if (failure) throw failure;
+
+      if (path === '/organization') return method === 'PUT' ? Object.assign(server.organization, body) : server.organization;
+      if (path === '/profile') {
+        if (method === 'PUT') Object.assign(server.preferences, body.preferences);
+        return { profile: { user_id: 'owner', preferences: structuredClone(server.preferences) } };
+      }
+      if (path === '/scopes' && method === 'GET') {
+        return server.scopes.map(({ targets, ...scope }) => ({ ...scope, targetCount: targets.length }));
+      }
+      if (path === '/scopes') {
+        server.ids += 1;
+        const scope: Scope = { id: `scope-${server.ids}`, name: body.name, status: 'active', targets: [], authorized: false };
+        server.addTargets(scope, body.targets);
+        server.scopes.push(scope);
+        return structuredClone(scope);
+      }
+
+      const [, , scopeId, part] = path.split('/');
+      const scope = server.scopes.find(({ id }) => id === scopeId);
+      if (!scope) throw new Error(`No scope for ${method} ${path}`);
+      if (part === 'targets') return structuredClone(scope.targets);
+      if (part === 'verify') {
+        const target = scope.targets.find(({ id }) => id === body.targetId);
+        if (!target) throw new Error('No such target');
+        target.verified = server.published.has(target.value);
+        return { verified: target.verified, message: target.verified ? 'Verified.' : 'The record is not there yet.' };
+      }
+      scope.name = body.name ?? scope.name;
+      scope.authorized ||= Boolean(body.authorization?.accepted);
+      scope.targets = scope.targets.filter(({ id }) => !(body.targets?.remove ?? []).includes(id));
+      server.addTargets(scope, body.targets?.add);
+      return structuredClone(scope);
+    },
+  };
+
+  return {
+    server,
+    navigate: vi.fn(),
+    setActiveScopeId: vi.fn(),
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+    CONNECTED: { connection: { method: 'api_key', provider: 'ACME', model: 'acme-1', label: 'Acme One' }, providers: [] },
+  };
 });
 
-vi.mock('@shared/contexts/ScopeContext', () => ({
-  useScope: () => ({ setActiveScopeId: mockSetActiveScopeId }),
+vi.mock('@shared/api', () => {
+  const send = (method: string) => async (path: string, body?: Record<string, unknown>) => ({
+    data: server.answer(method, path.replace(/^\/app/, ''), body),
+  });
+  return {
+    api: {},
+    fetchApi: { get: send('GET'), post: send('POST'), put: send('PUT') },
+    authenticatedFetch: async (path: string, init: { method?: string; body?: string } = {}) =>
+      server.answer(init.method ?? 'GET', path.replace(/^\/api/, ''), init.body ? JSON.parse(init.body) : undefined),
+  };
+});
+
+vi.mock('react-router-dom', async () => ({
+  ...(await vi.importActual<typeof import('react-router-dom')>('react-router-dom')),
+  useNavigate: () => navigate,
 }));
 
-vi.mock('@modules/auth', () => ({
-  useAuth: () => ({
-    user: { id: 'user-1', email: 'operator@example.com' },
-    loading: false,
-  }),
-}));
+vi.mock('@shared/contexts/ScopeContext', () => ({ useScope: () => ({ setActiveScopeId }) }));
 
-vi.mock('@modules/auth/api/authClient', () => ({
-  authClient: {
-    getProfile: (...args: unknown[]) => mockGetProfile(...args),
-    updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
-  },
-}));
+vi.mock('@shared/services/toastService', () => ({ toastService: { success: toastSuccess, error: toastError } }));
 
 vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: any) => <>{children}</>,
-  motion: {
-    div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-    section: ({ children, ...props }: any) => <section {...props}>{children}</section>,
-    span: ({ children, ...props }: any) => <span {...props}>{children}</span>,
-  },
-}));
-
-// Spread the real kit rather than listing what this file happens to use: a
-// hand-written stub breaks the day the component imports one more thing from
-// it, which is a test failure that says nothing about the component.
-vi.mock('@null-ai/design-tokens/ui', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>('@null-ai/design-tokens/ui')),
-}));
-
-vi.mock('@shared/services/toastService', () => ({
-  toastService: { success: vi.fn(), error: mockToastError },
-}));
-
-vi.mock('lucide-react', () => ({
-  ChevronRight: () => <span data-testid="icon-chevron-right" />,
-  ChevronLeft: () => <span data-testid="icon-chevron-left" />,
-  LogOut: () => <span data-testid="icon-log-out" />,
-  ArrowUpRight: () => <span data-testid="icon-arrow-up-right" />,
-  Loader2: () => <span data-testid="icon-loader" />,
-  Copy: () => <span data-testid="icon-copy" />,
-  CheckCircle: () => <span data-testid="icon-check-circle" />,
-  Cable: () => <span data-testid="icon-cable" />,
-  Search: () => <span data-testid="icon-search" />,
-  Check: () => <span data-testid="icon-check" />,
-}));
-
-vi.mock('@modules/security-ops/api', () => ({
-  useOrganizationQuery: () => ({ data: mockOrganizationQuery() }),
-  useUpdateOrganizationMutation: () => ({ mutateAsync: (...args: unknown[]) => mockUpdateOrganization(...args) }),
-  useCreateScopeMutation: () => ({ mutateAsync: (...args: unknown[]) => mockCreateScope(...args) }),
-  useUpdateScopeMutation: () => ({ mutateAsync: (...args: unknown[]) => mockUpdateScope(...args) }),
-  useAddTargetMutation: () => ({ mutateAsync: (...args: unknown[]) => mockAddTarget(...args) }),
-  useRemoveTargetMutation: () => ({ mutateAsync: (...args: unknown[]) => mockRemoveTarget(...args) }),
-  useVerifyTargetMutation: () => ({ mutateAsync: (...args: unknown[]) => mockVerifyTarget(...args) }),
-  useScopesQuery: () => ({ data: mockScopesState, isLoading: false }),
+  motion: { section: ({ children }: any) => <section>{children}</section> },
 }));
 
 /* The model is the server's: the step reads the connection, and the choices
@@ -128,7 +122,7 @@ vi.mock('@modules/model', async () => {
     '@tanstack/react-query',
   );
   const key = ['model-connection'];
-  const fetchModelOverview = () => Promise.resolve(mockModelOverview());
+  const fetchModelOverview = async () => server.model;
   return {
     modelConnectionQueryKey: key,
     fetchModelOverview,
@@ -148,321 +142,347 @@ vi.mock('@modules/model', async () => {
   };
 });
 
-vi.mock('@modules/chat/api', () => ({
-  useWebsiteVerificationRecommendationQuery: () => ({ data: undefined, isFetching: false }),
-}));
-
-const baseFormData: SetupFormData = {
-  orgName: 'TestOrg',
-  operationalContext: '',
-  scopeName: '',
-  mission: '',
-  impactTolerance: 'non_destructive',
-  complianceFrameworks: [],
-  targetType: 'domain',
-  targetValue: '',
-  domainVerificationMethod: 'dns_txt',
-  isTargetVerified: false,
+const openSetup = async (address = '/setup') => {
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[address]}>
+        <SetupWizard />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.queryByText('Opening your setup')).toBeNull());
+  return view;
 };
 
+const button = (name: string) => screen.getByRole('button', { name });
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const goOn = async () => {
+  await waitFor(() => expect(button('Continue')).toBeEnabled());
+  fireEvent.click(button('Continue'));
+};
+
+const reachOrganization = async () => {
+  await goOn();
+  return screen.findByLabelText('Organization name');
+};
+
+const reachWebsite = async (website = '') => {
+  await reachOrganization();
+  type('Organization name', 'Acme');
+  await goOn();
+  await screen.findByLabelText('Website');
+  if (website) type('Website', website);
+};
+
+const showInstructions = async () => {
+  fireEvent.click(button('Show how to verify it'));
+  await screen.findByRole('button', { name: 'Verify target' });
+};
+
+const authorize = async () => {
+  await goOn();
+  fireEvent.click(await screen.findByRole('button', { name: 'I authorize' }));
+};
+
+const sent = (method: string, path: RegExp) =>
+  server.requests.filter((request) => request.method === method && path.test(request.path)).map(({ body }) => body);
+
+const saved = (overrides: Partial<OnboardingProgress> = {}): OnboardingProgress => ({
+  version: 1,
+  lastCompletedStep: 1,
+  formData: { orgName: 'Acme', targetValue: '', domainVerificationMethod: 'dns_txt' },
+  scopeId: null,
+  targetId: null,
+  updatedAt: '2026-08-11T00:00:00.000Z',
+  ...overrides,
+});
+
 describe('SetupWizard', () => {
-  const renderWizard = async (initialEntries: string[] = ['/setup']) => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={initialEntries}>
-          <SetupWizard />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    await waitFor(() => {
-      expect(screen.queryByText(/restoring your setup/i)).not.toBeInTheDocument();
-    });
-  };
-
-  /* The model comes first; with one connected, Continue opens the organization. */
-  const passModelStep = async () => {
-    expect(screen.getByText('Connected: Claude Opus 5.5')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-    return screen.findByLabelText(/organization name/i);
-  };
-
-  const advanceToWebsiteStep = async () => {
-    await passModelStep();
-    fireEvent.change(screen.getByLabelText(/organization name/i), { target: { value: 'TestOrg' } });
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-    return screen.findByLabelText(/target value/i);
-  };
-
-  /* The website step owns proving control of the domain; the step after it is
-     the statement. Both are needed to finish, so tests walk through both. */
-  const advanceToAuthorizeStep = async (website: string) => {
-    const websiteInput = await advanceToWebsiteStep();
-    fireEvent.change(websiteInput, { target: { value: website } });
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-    return screen.findByRole('button', { name: /^i authorize$/i });
-  };
-
-  const authorize = async (website: string) => {
-    const authorizeButton = await advanceToAuthorizeStep(website);
-    fireEvent.click(authorizeButton);
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
-    window.sessionStorage.clear();
-    mockScopesState.length = 0;
-    mockOrganizationQuery.mockReturnValue({});
-    mockGetProfile.mockResolvedValue({ error: null, data: { preferences: {} } });
-    mockModelOverview.mockReturnValue(CONNECTED);
-    mockUpdateProfile.mockResolvedValue({ error: null, data: { preferences: {} } });
-    mockUpdateOrganization.mockResolvedValue({});
-    mockCreateScope.mockResolvedValue({ id: 'scope-1', name: 'example.com Website', status: 'active' });
-    mockUpdateScope.mockResolvedValue({ id: 'scope-1', name: 'example.com Website', status: 'active' });
-    mockAddTarget.mockResolvedValue({ id: 'target-1', verificationToken: 'tok-123' });
-    mockRemoveTarget.mockResolvedValue(undefined);
-    mockVerifyTarget.mockResolvedValue({ verified: false, message: 'Pending verification' });
+    Object.assign(server, {
+      organization: { name: '', operationalContext: 'We run a bank.' },
+      scopes: [],
+      preferences: {},
+      model: CONNECTED,
+      published: new Set(),
+      requests: [],
+      failures: new Map(),
+      ids: 0,
+    });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('asks for a model first, then the organization, website and authorization', async () => {
-    await renderWizard();
+  describe('the model', () => {
+    it('comes first', async () => {
+      await openSetup();
 
-    expect(screen.getByLabelText('Step 1 of 4')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /connect a model/i })).toBeInTheDocument();
-    expect(screen.getByText('Model')).toBeInTheDocument();
-    expect(
-      screen.getByText('Null thinks with a model you choose. You can change it later in Settings.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText(/scope name/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^GitHub$/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Compliance$/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Review$/i)).not.toBeInTheDocument();
-  });
-
-  it('shows a model that is already connected, with a way to change it', async () => {
-    await renderWizard();
-
-    expect(screen.getByText('Connected: Claude Opus 5.5')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /continue/i })).toBeEnabled();
-    expect(screen.queryByTestId('model-connect')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: /^change$/i }));
-    expect(screen.getByTestId('model-connect')).toHaveTextContent('/setup');
-  });
-
-  it('keeps Continue off until a model is connected', async () => {
-    mockModelOverview.mockReturnValue({ connection: null, providers: [] });
-    await renderWizard();
-
-    expect(screen.getByTestId('model-connect')).toHaveTextContent('/setup');
-    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-  });
-
-  it('opens the organization step empty even when an organization already exists', async () => {
-    await renderWizard();
-    const orgInput = await passModelStep();
-    // The field the wizard exists to ask about must not arrive pre-answered.
-    expect((orgInput as HTMLInputElement).value).toBe('');
-  });
-
-  it('blocks navigation if organization is missing', async () => {
-    await renderWizard();
-    await passModelStep();
-    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-    expect(screen.queryByLabelText(/target value/i)).not.toBeInTheDocument();
-  });
-
-  it('saves the organization before opening the website step', async () => {
-    await renderWizard();
-    await advanceToWebsiteStep();
-
-    expect(mockUpdateOrganization).toHaveBeenCalledWith({ name: 'TestOrg', operationalContext: null });
-    expect(screen.getByLabelText('Step 3 of 4')).toBeInTheDocument();
-  });
-
-  it('resumes directly at the website from valid server progress', async () => {
-    mockGetProfile.mockResolvedValue({
-      error: null,
-      data: {
-        preferences: {
-          onboardingProgress: {
-            version: 1,
-            lastCompletedStep: 1,
-            formData: baseFormData,
-            scopeId: null,
-            targetId: null,
-            targetSnapshot: '',
-            updatedAt: '2026-08-11T00:00:00.000Z',
-          },
-        },
-      },
+      expect(screen.getByLabelText('Step 1 of 4')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Connect a model' })).toBeInTheDocument();
     });
 
-    await renderWizard();
-    expect(screen.getByRole('heading', { name: /add your website/i })).toBeInTheDocument();
-  });
+    it('shows one that is already connected, with a way to change it', async () => {
+      await openSetup();
 
-  /* Progress saved before the model step existed: without a model the step
-     comes first, and Continue then goes on to where the person had got to. */
-  it('asks for a model before resuming progress saved without one', async () => {
-    mockModelOverview.mockReturnValue({ connection: null, providers: [] });
-    mockGetProfile.mockResolvedValue({
-      error: null,
-      data: {
-        preferences: {
-          onboardingProgress: {
-            version: 1,
-            lastCompletedStep: 1,
-            formData: baseFormData,
-            scopeId: null,
-            targetId: null,
-            targetSnapshot: '',
-            updatedAt: '2026-08-11T00:00:00.000Z',
-          },
-        },
-      },
+      expect(await screen.findByText('Connected: Acme One')).toBeInTheDocument();
+      expect(screen.queryByTestId('model-connect')).toBeNull();
+      fireEvent.click(button('Change'));
+      expect(screen.getByTestId('model-connect')).toHaveTextContent('/setup');
     });
 
-    await renderWizard();
-    expect(screen.getByRole('heading', { name: /connect a model/i })).toBeInTheDocument();
+    it('keeps Continue off until one is connected', async () => {
+      server.model = { connection: null, providers: [] };
+      await openSetup();
 
-    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Connect test model' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /continue/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-    expect(await screen.findByRole('heading', { name: /add your website/i })).toBeInTheDocument();
-  });
-
-  it('opens the model step when ChatGPT sends the browser back', async () => {
-    mockGetProfile.mockResolvedValue({
-      error: null,
-      data: {
-        preferences: {
-          onboardingProgress: {
-            version: 1,
-            lastCompletedStep: 1,
-            formData: baseFormData,
-            scopeId: null,
-            targetId: null,
-            targetSnapshot: '',
-            updatedAt: '2026-08-11T00:00:00.000Z',
-          },
-        },
-      },
+      expect(await screen.findByTestId('model-connect')).toBeInTheDocument();
+      expect(button('Continue')).toBeDisabled();
     });
 
-    await renderWizard(['/setup?chatgpt=connected']);
-    expect(screen.getByRole('heading', { name: /connect a model/i })).toBeInTheDocument();
-    expect(screen.getByTestId('model-connect')).toBeInTheDocument();
+    it('opens again when ChatGPT sends the browser back', async () => {
+      server.preferences = { onboardingProgress: saved() };
+      await openSetup('/setup?chatgpt=connected');
+
+      expect(screen.getByRole('heading', { name: 'Connect a model' })).toBeInTheDocument();
+      expect(await screen.findByTestId('model-connect')).toBeInTheDocument();
+    });
   });
 
-  it('returns edited progress with no organization to the first step', async () => {
-    mockGetProfile.mockResolvedValue({
-      error: null,
-      data: {
-        preferences: {
-          onboardingProgress: {
-            version: 1,
-            lastCompletedStep: 2,
-            formData: { ...baseFormData, orgName: '', targetValue: 'example.com', scopeName: 'example.com Website' },
-            scopeId: 'scope-1',
-            targetId: 'target-1',
-            targetSnapshot: 'domain:example.com:dns_txt',
-            updatedAt: '2026-08-11T00:00:00.000Z',
-          },
-        },
-      },
+  describe('the organization', () => {
+    it('asks for its name, and does not go on without one', async () => {
+      await openSetup();
+
+      // The field the wizard exists to ask about must not arrive pre-answered.
+      expect(await reachOrganization()).toHaveValue('');
+      expect(button('Continue')).toBeDisabled();
     });
 
-    await renderWizard();
-    expect(screen.getByRole('heading', { name: /connect a model/i })).toBeInTheDocument();
-    await passModelStep();
-    expect(screen.getByRole('heading', { name: /create your organization/i })).toBeInTheDocument();
+    it('saves the name and leaves the rest of the organization alone', async () => {
+      await openSetup();
+      await reachWebsite();
+
+      expect(server.organization).toEqual({ name: 'Acme', operationalContext: 'We run a bank.' });
+      expect(screen.getByLabelText('Step 3 of 4')).toBeInTheDocument();
+    });
+
+    it('stays when it could not be saved, and says why', async () => {
+      server.failures.set('PUT /organization', new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'That name is taken.'));
+      await openSetup();
+      await reachOrganization();
+      type('Organization name', 'Acme');
+      await goOn();
+
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith('Could not save your organization', 'That name is taken.'));
+      expect(screen.getByLabelText('Organization name')).toHaveValue('Acme');
+    });
   });
 
-  it('creates the initial pending target on the inactive plan and lets verification happen later', async () => {
-    await renderWizard();
-    await authorize('https://Example.COM/login?from=setup');
+  describe('the website', () => {
+    it('becomes the target of a new scope in one request, however it was typed', async () => {
+      await openSetup();
+      await reachWebsite('https://Example.COM/login?from=setup');
+      await showInstructions();
 
-    expect(mockCreateScope).toHaveBeenCalledWith(expect.objectContaining({ name: 'example.com Website' }));
-    expect(mockAddTarget).toHaveBeenCalledWith(expect.objectContaining({
-      scopeId: 'scope-1',
-      type: 'domain',
-      value: 'example.com',
-    }));
-    expect(mockUpdateProfile).toHaveBeenCalledWith({
-      preferences: expect.objectContaining({
+      expect(sent('POST', /^\/scopes$/)).toEqual([
+        { name: 'example.com Website', targets: [{ type: 'domain', value: 'example.com' }] },
+      ]);
+      expect(screen.getByText('_nullsquare-verify.example.com')).toBeInTheDocument();
+    });
+
+    it('goes into a scope that is still empty instead of a second one', async () => {
+      server.scopes = [{ id: 'scope-empty', name: 'Old', status: 'active', targets: [], authorized: false }];
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+
+      expect(server.scopes).toHaveLength(1);
+      expect(server.scopes[0]).toMatchObject({
+        id: 'scope-empty',
+        name: 'example.com Website',
+        targets: [{ value: 'example.com' }],
+      });
+    });
+
+    it('takes the place of one typed before it', async () => {
+      await openSetup();
+      await reachWebsite('exmaple.com');
+      await showInstructions();
+      type('Website', 'example.com');
+      await showInstructions();
+
+      expect(server.scopes).toHaveLength(1);
+      expect(server.scopes[0]!.targets.map(({ value }) => value)).toEqual(['example.com']);
+      expect(screen.getByText(`ns-verify=${server.scopes[0]!.targets[0]!.verificationToken}`)).toBeInTheDocument();
+    });
+
+    it('only shows the instructions first: nobody has published anything yet', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+
+      expect(sent('POST', /\/verify$/)).toEqual([]);
+    });
+
+    it('asks for the same value as a record or as a file', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+      const value = screen.getByText(/^ns-verify=/).textContent;
+      fireEvent.click(within(screen.getByRole('group', { name: /how/i })).getByText(/file/i));
+
+      expect(screen.getByText('https://example.com/.well-known/null-ai-verification.txt')).toBeInTheDocument();
+      expect(screen.getByText(/^ns-verify=/).textContent).toBe(value);
+    });
+
+    it('looks when asked, then by itself until the proof is there', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      fireEvent.click(button('Verify target'));
+      expect(await screen.findByText('The record is not there yet.')).toBeInTheDocument();
+      expect(screen.getByText('Looking again every few seconds')).toBeInTheDocument();
+
+      server.published.add('example.com');
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(await screen.findByText(/is verified\./)).toBeInTheDocument();
+      const looks = sent('POST', /\/verify$/).length;
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(sent('POST', /\/verify$/)).toHaveLength(looks);
+      expect(looks).toBe(2);
+    });
+
+    it('stops looking for one website when another is typed', async () => {
+      await openSetup();
+      await reachWebsite('exmaple.com');
+      await showInstructions();
+
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      fireEvent.click(button('Verify target'));
+      await screen.findByText('Looking again every few seconds');
+      type('Website', 'example.com');
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+      expect(sent('POST', /\/verify$/)).toHaveLength(1);
+      expect(screen.queryByText('The record is not there yet.')).toBeNull();
+    });
+
+    it('shows the same instructions after a reload', async () => {
+      const first = await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+      const value = screen.getByText(/^ns-verify=/).textContent;
+      first.unmount();
+
+      await openSetup();
+      expect(screen.getByLabelText('Website')).toHaveValue('example.com');
+      expect((await screen.findByText(/^ns-verify=/)).textContent).toBe(value);
+    });
+
+    it('says why it could not be added, where the instructions would be', async () => {
+      server.failures.set('POST /scopes', new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'That scope exists.'));
+      await openSetup();
+      await reachWebsite('example.com');
+      fireEvent.click(button('Show how to verify it'));
+
+      expect(await screen.findByText('That scope exists.')).toBeInTheDocument();
+      expect(button('Show how to verify it')).toBeEnabled();
+    });
+  });
+
+  describe('the authorization', () => {
+    it('finishes setup without a verified website, and says that it still has to be verified', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await authorize();
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+
+      const scope = server.scopes[0]!;
+      expect(scope).toMatchObject({ authorized: true, targets: [{ value: 'example.com', verified: false }] });
+      expect(sent('POST', /\/verify$/)).toEqual([]);
+      expect(setActiveScopeId).toHaveBeenCalledWith(scope.id);
+      expect(server.preferences).toMatchObject({
         onboardingCompletedAt: expect.any(String),
-        onboardingProgress: expect.objectContaining({
-          lastCompletedStep: 2,
-          scopeId: 'scope-1',
-          targetId: 'target-1',
-          formData: expect.objectContaining({ scopeName: 'example.com Website' }),
-        }),
-      }),
+        onboardingProgress: { lastCompletedStep: 2, scopeId: scope.id, targetId: scope.targets[0]!.id },
+      });
+      expect(toastSuccess).toHaveBeenCalledWith('Setup complete', expect.stringMatching(/verify it from the dashboard/i));
     });
-    expect(mockSetActiveScopeId).toHaveBeenCalledWith('scope-1');
-    expect(mockVerifyTarget).not.toHaveBeenCalled();
+
+    it('is recorded only when the person authorizes', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+      await goOn();
+      await screen.findByRole('button', { name: 'I authorize' });
+      expect(server.scopes[0]!.authorized).toBe(false);
+
+      fireEvent.click(button('I authorize'));
+      await waitFor(() => expect(server.scopes[0]!.authorized).toBe(true));
+    });
+
+    it('stays when it could not be recorded, and says why', async () => {
+      await openSetup();
+      await reachWebsite('example.com');
+      await showInstructions();
+      server.failures.set(
+        `PUT /scopes/${server.scopes[0]!.id}`,
+        new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This scope is archived.'),
+      );
+      await authorize();
+
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith('Could not finish the setup', 'This scope is archived.'));
+      expect(server.preferences.onboardingCompletedAt).toBeUndefined();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(button('I authorize')).toBeEnabled();
+    });
   });
 
-  it('reuses an existing empty scope instead of creating another one', async () => {
-    mockScopesState.push({ id: 'scope-existing', name: 'Old scope', status: 'active', targetCount: 0 });
-    await renderWizard();
-    await authorize('example.com');
+  describe('leaving and coming back', () => {
+    it('can be put off at any step, and keeps what was typed', async () => {
+      await openSetup();
+      await reachOrganization();
+      type('Organization name', 'Acme');
+      fireEvent.click(button('Set up later'));
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
 
-    expect(mockCreateScope).not.toHaveBeenCalled();
-    expect(mockUpdateScope).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'scope-existing',
-      name: 'example.com Website',
-    }));
-  });
+      expect(server.preferences).toMatchObject({
+        onboardingPostponedAt: expect.any(String),
+        onboardingProgress: { lastCompletedStep: 0, formData: { orgName: 'Acme' } },
+      });
+      expect(server.preferences.onboardingCompletedAt).toBeUndefined();
+      expect(server.scopes).toEqual([]);
+    });
 
-  /* Proving control of the domain stays on the website step, where the record
-     it asks you to publish is shown. */
-  it('keeps ownership verification on the website step', async () => {
-    await renderWizard();
-    const websiteInput = await advanceToWebsiteStep();
-    vi.useFakeTimers();
-    fireEvent.change(websiteInput, { target: { value: 'example.com' } });
-    await act(async () => vi.advanceTimersByTime(3000));
-    vi.useRealTimers();
+    it('goes on at the website', async () => {
+      server.preferences = { onboardingProgress: saved() };
+      await openSetup();
 
-    fireEvent.click(screen.getByRole('button', { name: /show dns record instructions/i }));
-    await waitFor(() => expect(mockVerifyTarget).toHaveBeenCalled());
-    expect(await screen.findByText('ns-verify=tok-123')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^verify target$/i })).toBeInTheDocument();
-  });
+      expect(screen.getByRole('heading', { name: 'Add your website' })).toBeInTheDocument();
+    });
 
-  /* The statement is a separate claim from proving control, made on the step
-     after, and it is what finishes setup. */
-  it('records the statement when the customer authorizes', async () => {
-    await renderWizard();
-    await authorize('example.com');
+    it('asks for a model before it goes on without one', async () => {
+      server.model = { connection: null, providers: [] };
+      server.preferences = { onboardingProgress: saved() };
+      await openSetup();
+      expect(screen.getByRole('heading', { name: 'Connect a model' })).toBeInTheDocument();
 
-    expect(mockUpdateScope).toHaveBeenCalledWith(
-      expect.objectContaining({ authorization: { accepted: true } }),
-    );
-  });
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect test model' }));
+      await goOn();
+      expect(await screen.findByRole('heading', { name: 'Add your website' })).toBeInTheDocument();
+    });
 
-  it('does not record a statement before the last step', async () => {
-    await renderWizard();
-    await advanceToAuthorizeStep('example.com');
+    it('says so when what was saved cannot be read, and tries again', async () => {
+      server.failures.set('GET /profile', new ApiError(ERROR_CODES.INTERNAL_UNEXPECTED, 'down'));
+      server.preferences = { onboardingProgress: saved() };
+      await openSetup();
+      expect(screen.getByText('Could not load your setup.')).toBeInTheDocument();
 
-    expect(mockUpdateScope).not.toHaveBeenCalledWith(
-      expect.objectContaining({ authorization: expect.anything() }),
-    );
-    expect(mockCreateScope).not.toHaveBeenCalledWith(
-      expect.objectContaining({ authorization: expect.anything() }),
-    );
-  });
-
-  it('offers no way to log out: the local owner is always signed in', async () => {
-    await renderWizard();
-    expect(screen.queryByRole('button', { name: /log out/i })).toBeNull();
+      server.failures.clear();
+      fireEvent.click(button('Try again'));
+      expect(await screen.findByRole('heading', { name: 'Add your website' })).toBeInTheDocument();
+    });
   });
 });

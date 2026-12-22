@@ -39,6 +39,7 @@ import { describeError } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { useScope } from '@shared/contexts/ScopeContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { useOrgPermissions } from '@modules/permissions';
@@ -65,6 +66,7 @@ import { useOrgPermissions } from '@modules/permissions';
 export default function ScopeDetailPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
+  const { activeScopeId, setActiveScopeId } = useScope();
   const [selectedRunnerId, setSelectedRunnerId] = useState('');
   const { id } = useParams<{ id: string }>();
   const scopeQuery = useScopeDetailQuery(id ?? '');
@@ -123,13 +125,7 @@ export default function ScopeDetailPage() {
         ...(draft.targetsToAdd.length > 0 || draft.targetIdsToRemove.length > 0
           ? {
               targets: {
-                add: draft.targetsToAdd.map((target) => ({
-                  type: target.type,
-                  value: target.value,
-                  ...(target.verificationMethod
-                    ? { verificationMethod: target.verificationMethod }
-                    : {}),
-                })),
+                add: draft.targetsToAdd.map(({ type, value }) => ({ type, value })),
                 remove: draft.targetIdsToRemove,
               },
             }
@@ -232,8 +228,15 @@ export default function ScopeDetailPage() {
           </>
         }
         subline={[
-          <span key="runner">{attachedRunner ? `this computer + ${attachedRunner.name}` : 'this computer'}</span>,
+          attachedRunner ? `Tested from this computer and ${attachedRunner.name}` : 'Tested from this computer',
         ]}
+        actions={
+          isArchived || scopeId === activeScopeId ? null : (
+            <Button variant="outline" onClick={() => setActiveScopeId(scopeId)}>
+              Work in this scope
+            </Button>
+          )
+        }
       />
 
       {isArchived ? (
@@ -265,7 +268,7 @@ export default function ScopeDetailPage() {
             what gets tested and from where, not a target list plus a sidebar. */}
         <DisclosurePanel
           title="Targets & execution"
-          description="What this scope authorises testing against, and where those tests run from."
+          description="What may be tested, and where the tests run from."
           defaultOpen={!hasVerifiedTarget}
           state={
             <StatusPill tone={runnerOffline || !hasVerifiedTarget ? 'warning' : 'success'}>

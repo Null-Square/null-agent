@@ -215,6 +215,7 @@ export default function AutomationsPage() {
                 render: (automation) => <TimeAgo date={automation.lastRunAt} />,
               },
             ]}
+            stackActions
             actions={(automation) =>
               !canManageAutomations ? (
                 <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Read only</span>

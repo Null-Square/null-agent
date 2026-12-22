@@ -1,38 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { TARGET_VERIFICATION_STATEMENT } from '@null-ai/contracts';
+
+import { useVerifyTargetMutation } from '@/modules/security-ops/api';
+import type { ScopeTarget } from '@/modules/security-ops/types';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import TargetVerificationModal from './TargetVerificationModal';
-import {
-  useAutoVerifyTargetMutation,
-  useVerifyTargetMutation,
-} from '@/modules/security-ops/api';
 
-vi.mock('@/modules/security-ops/api', () => ({
-  useAutoVerifyTargetMutation: vi.fn(),
-  useVerifyTargetMutation: vi.fn(),
-}));
+vi.mock('@/modules/security-ops/api', () => ({ useVerifyTargetMutation: vi.fn() }));
 
-const mockAutoVerifyEnabled = vi.fn(() => false);
-vi.mock('@/modules/scopes/lib/autoVerify', () => ({
-  isScopeAutoVerifyEnabled: () => mockAutoVerifyEnabled(),
-}));
+const { celebrated, toastSuccess } = vi.hoisted(() => ({ celebrated: [] as string[], toastSuccess: vi.fn() }));
+vi.mock('@shared/services/toastService', () => ({ toastService: { success: toastSuccess } }));
 
 /* The celebration is announced to the app, not rendered here. */
-const celebrated: string[] = [];
 vi.mock('@/modules/scopes/model/verificationCelebration', () => ({
   celebrateTargetVerified: (domain: string) => celebrated.push(domain),
 }));
 
-// Spread the real kit rather than listing what this file happens to use: a
-// hand-written stub breaks the day the component imports one more thing from
-// it, which is a test failure that says nothing about the component.
-vi.mock('@null-ai/design-tokens/ui', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>('@null-ai/design-tokens/ui')),
-}));
-
-const mockUseVerifyTargetMutation = vi.mocked(useVerifyTargetMutation);
-const mockUseAutoVerifyTargetMutation = vi.mocked(useAutoVerifyTargetMutation);
-
-const target = {
+const unverified = {
   id: 'target-1',
   scopeId: 'scope-1',
   type: 'domain',
@@ -41,118 +26,123 @@ const target = {
   verificationMethod: 'dns_txt',
   verificationToken: 'abc123',
   verifiedAt: null,
+  proofDomain: null,
+  proofCheckedAt: null,
+  proofMissingSince: null,
+} as ScopeTarget;
+
+type Answer = { verified: boolean; message: string } | ApiError;
+
+const open = (target: Partial<ScopeTarget> = {}, answer: Answer = { verified: true, message: 'Verified.' }) => {
+  const mutate = vi.fn((_request: unknown, on: { onSuccess: (answer: Answer) => void; onError: (error: Answer) => void }) =>
+    answer instanceof ApiError ? on.onError(answer) : on.onSuccess(answer));
+  vi.mocked(useVerifyTargetMutation).mockReturnValue({ isPending: false, mutate } as never);
+  const onClose = vi.fn();
+  render(<TargetVerificationModal open target={{ ...unverified, ...target }} scopeId="scope-1" onClose={onClose} />);
+  return { mutate, onClose, submit: () => fireEvent.click(screen.getByTestId('target-verify-submit')) };
 };
+
+const lookedFor = (mutate: ReturnType<typeof open>['mutate']) => mutate.mock.calls[0]?.[0];
 
 describe('TargetVerificationModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     celebrated.length = 0;
-    mockUseVerifyTargetMutation.mockReturnValue({
-      isPending: false,
-      mutate: vi.fn(),
-    } as any);
-    mockUseAutoVerifyTargetMutation.mockReturnValue({
-      isPending: false,
-      mutate: vi.fn(),
-    } as any);
-    mockAutoVerifyEnabled.mockReturnValue(false);
   });
 
-  it('offers only DNS TXT and HTTPS file verification, with no hosted-provider path', () => {
-    render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={vi.fn()} />);
+  it('shows one value to publish, as a DNS record or as a file', () => {
+    const { mutate, submit } = open();
 
-    expect(screen.queryByText(/detected|wordpress|squarespace|shopify|wix/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/dns host/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Verify example.com' })).toBeInTheDocument();
+    expect(screen.getByText('_nullsquare-verify.example.com')).toBeInTheDocument();
+    expect(screen.getByText('ns-verify=abc123')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^https file$/i }));
+    fireEvent.click(screen.getByText(/file/i, { selector: 'button, button *' }));
+    expect(screen.getByText('https://example.com/.well-known/null-ai-verification.txt')).toBeInTheDocument();
+    expect(screen.getByText('ns-verify=abc123')).toBeInTheDocument();
 
-    expect(screen.getAllByText(/verification url/i).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /verify and authorize \(https file\)/i })).toBeInTheDocument();
+    submit();
+    expect(lookedFor(mutate)).toEqual({ scopeId: 'scope-1', targetId: 'target-1', method: 'http_well_known' });
   });
 
-  it('offers the development auto-verify shortcut only when the dev gate is enabled', () => {
-    const mutate = vi.fn();
-    mockAutoVerifyEnabled.mockReturnValue(true);
-    mockUseAutoVerifyTargetMutation.mockReturnValue({ isPending: false, mutate } as any);
+  it('asks for a file on a single public address, which has no DNS of its own', () => {
+    const { mutate, submit } = open({ type: 'cidr', value: '203.0.113.7/32', verificationMethod: 'http_well_known' });
 
-    render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Verify 203.0.113.7' })).toBeInTheDocument();
+    expect(screen.getByText('http://203.0.113.7/.well-known/null-ai-verification.txt')).toBeInTheDocument();
+    expect(screen.queryByText(/_nullsquare-verify/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /dev auto-verify/i }));
-    expect(mutate).toHaveBeenCalledWith(
-      { scopeId: 'scope-1', targetId: 'target-1' },
-      expect.objectContaining({ onSuccess: expect.any(Function) }),
-    );
+    submit();
+    expect(lookedFor(mutate)).toMatchObject({ method: 'http_well_known' });
   });
 
-  it('hides the development auto-verify shortcut when the dev gate is disabled', () => {
-    render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={vi.fn()} />);
+  /* The server keeps this sentence with the audit line of every verification,
+     so it has to be on the screen when the button is pressed. */
+  it('states what verifying confirms, without gating on a second step', () => {
+    open();
 
-    expect(screen.queryByRole('button', { name: /dev auto-verify/i })).toBeNull();
+    expect(screen.getByTestId('target-authorization-statement')).toHaveTextContent(TARGET_VERIFICATION_STATEMENT);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByTestId('target-verify-submit')).toBeEnabled();
   });
 
-  /**
-   * What happens AFTER the button is pressed had no coverage at all, which is
-   * how both of these survived: the modal called `onClose()` from `onSuccess`
-   * and never read the response, so a failed lookup looked identical to a
-   * successful one, and a successful one never mentioned that verifying had
-   * just bought the customer a free first assessment.
-   *
-   * The celebration itself is deliberately NOT asserted here, because it is
-   * deliberately not rendered here — this modal is unmounted by the refetch
-   * that its own success triggers. See `verificationCelebration.test.tsx`.
-   */
-  describe('after verifying', () => {
-    /** Runs `onSuccess` with whatever the route would have answered. */
-    const verifyAnswering = (response: { verified: boolean; message?: string }) => {
-      const mutate = vi.fn((_vars, opts) => opts?.onSuccess?.(response));
-      mockUseVerifyTargetMutation.mockReturnValue({ isPending: false, mutate } as any);
-      return mutate;
-    };
+  it('hands the celebration to the app and closes', () => {
+    const { onClose, submit } = open();
+    submit();
 
-    it('hands the celebration to the app and closes', () => {
-      verifyAnswering({ verified: true, message: 'Verified' });
-      const onClose = vi.fn();
-      render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={onClose} />);
+    // The domain travels with it: the overlay names the target back.
+    expect(celebrated).toEqual(['example.com']);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
-      fireEvent.click(screen.getByTestId('target-verify-submit'));
+  it('stays open and says why when the record is not there yet', () => {
+    const { onClose, submit } = open({}, { verified: false, message: 'No TXT record found.' });
+    submit();
 
-      // The domain travels with it — the overlay names the target back.
-      expect(celebrated).toEqual(['example.com']);
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
+    expect(screen.getByRole('alert')).toHaveTextContent('No TXT record found.');
+    expect(celebrated).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
-    it('keeps the modal open and shows why when the record is not visible yet', () => {
-      // A 200 that reports `verified: false` is the ordinary first attempt —
-      // DNS has not propagated. It used to close the modal as a success.
-      verifyAnswering({ verified: false, message: 'No TXT record found for _nullsquare.example.com.' });
-      const onClose = vi.fn();
-      render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={onClose} />);
+  it('stays open and says why when the server could not look', () => {
+    const { submit } = open({}, new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This scope is archived.'));
+    submit();
 
-      fireEvent.click(screen.getByTestId('target-verify-submit'));
+    expect(screen.getByRole('alert')).toHaveTextContent('This scope is archived.');
+  });
 
-      expect(screen.getByText(/no txt record found/i)).toBeTruthy();
-      // Nothing to celebrate, and the modal stays put so the reason is read.
+  describe('a target that is verified already', () => {
+    const verified = { verified: true, verifiedAt: '2026-08-01T00:00:00.000Z' };
+
+    it('can have its subdomains covered with a DNS record', () => {
+      const { mutate, submit } = open({ ...verified, verificationMethod: 'http_well_known' });
+
+      expect(screen.getByRole('heading', { name: 'Cover the subdomains of example.com' })).toBeInTheDocument();
+      expect(screen.getByText('_nullsquare-verify.example.com')).toBeInTheDocument();
+      expect(screen.queryByText(/null-ai-verification\.txt/)).toBeNull();
+
+      submit();
+      expect(lookedFor(mutate)).toMatchObject({ method: 'dns_txt' });
+      expect(toastSuccess).toHaveBeenCalledWith('Subdomains covered', expect.stringContaining('example.com'));
       expect(celebrated).toEqual([]);
-      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('is checked where its proof was, when that has gone missing', () => {
+      const { submit } = open({
+        ...verified,
+        value: 'api.example.com',
+        proofDomain: 'example.com',
+        proofMissingSince: '2026-08-01T12:00:00.000Z',
+      });
+
+      expect(screen.getByRole('heading', { name: 'Check example.com again' })).toBeInTheDocument();
+      expect(screen.getByText('_nullsquare-verify.example.com')).toBeInTheDocument();
+      expect(screen.getByText(/testing stops on .*15/i)).toBeInTheDocument();
+      // Nothing new is claimed by looking again, so nothing new is stated.
+      expect(screen.queryByTestId('target-authorization-statement')).toBeNull();
+
+      submit();
+      expect(toastSuccess).toHaveBeenCalledWith('The proof is back', expect.stringContaining('example.com'));
     });
   });
-
-  /**
-   * Verifying is the authorization.
-   *
-   * Publishing the token proves control of the zone, and control is what
-   * NullSquare acts on — so the dialog states what completing it means, in the
-   * words the action is taken under, rather than deferring to a second
-   * confirmation elsewhere. One system, said out loud.
-   */
-  it('states what verifying authorizes, without gating on a second step', () => {
-    render(<TargetVerificationModal open target={target as any} scopeId="scope-1" onClose={vi.fn()} />);
-
-    const statement = screen.getByTestId('target-authorization-statement');
-    expect(statement.textContent).toMatch(/its owner has authorized you/i);
-    expect(statement.textContent).toMatch(/does not replace that permission/i);
-
-    expect((screen.getByTestId('target-verify-submit') as HTMLButtonElement).disabled).toBe(false);
-  });
-
 });

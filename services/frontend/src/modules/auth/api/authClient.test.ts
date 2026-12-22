@@ -16,7 +16,7 @@ type ApiGetResult = Awaited<ReturnType<typeof mockApi.GET>>;
 
 describe('authClient', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     localStorage.clear();
   });
 
@@ -65,7 +65,7 @@ describe('authClient', () => {
     const result = await authClient.getSetupStatus();
 
     expect(result.error).toBeNull();
-    expect(result.data).toEqual({ setup_required: true });
+    expect(result.data).toBe('pending');
   });
 
   it('treats a usable scope as finished setup, with no welcome step after it', async () => {
@@ -76,31 +76,27 @@ describe('authClient', () => {
     const result = await authClient.getSetupStatus();
 
     expect(result.error).toBeNull();
-    expect(result.data).toEqual({ setup_required: false });
+    expect(result.data).toBe('done');
   });
 
-  it('keeps setup pending when a checkpoint exists even after a scope was created', async () => {
-    mockAuthenticatedFetch
-      .mockResolvedValueOnce({
-        profile: {
-          preferences: {
-            onboardingProgress: {
-              version: 1,
-              lastCompletedStep: 3,
-              formData: {},
-              scopeId: 'scope-1',
-              targetId: 'target-1',
-              targetSnapshot: 'domain:example.com:dns_txt',
-              updatedAt: '2026-07-26T00:00:00.000Z',
-            },
-          },
-        },
-      })
-      .mockResolvedValueOnce([{ id: 'scope-1', targetCount: 1 }]);
+  it('keeps setup pending while it is under way, whatever scopes exist by then', async () => {
+    mockAuthenticatedFetch.mockResolvedValueOnce({
+      profile: { preferences: { onboardingProgress: { checkpoint: 2, scopeId: 'scope-1' } } },
+    });
 
     const result = await authClient.getSetupStatus();
 
-    expect(result.data).toEqual({ setup_required: true });
+    expect(result.data).toBe('pending');
+    expect(mockAuthenticatedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that nobody could tell when the answer does not arrive', async () => {
+    mockAuthenticatedFetch.mockRejectedValueOnce(new Error('boom'));
+
+    const result = await authClient.getSetupStatus();
+
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toBeTruthy();
   });
 
   it('requires setup for a legacy empty scope', async () => {
@@ -110,7 +106,17 @@ describe('authClient', () => {
 
     const result = await authClient.getSetupStatus();
 
-    expect(result.data).toEqual({ setup_required: true });
+    expect(result.data).toBe('pending');
+  });
+
+  it('counts setup that was put off as open, but not in the way', async () => {
+    mockAuthenticatedFetch
+      .mockResolvedValueOnce({ profile: { preferences: { onboardingPostponedAt: '2026-08-11T00:00:00.000Z' } } })
+      .mockResolvedValueOnce([]);
+
+    const result = await authClient.getSetupStatus();
+
+    expect(result.data).toBe('postponed');
   });
 
   it('does not refetch the guarded scope surface after explicit completion', async () => {
@@ -125,7 +131,7 @@ describe('authClient', () => {
 
     const result = await authClient.getSetupStatus();
 
-    expect(result.data).toEqual({ setup_required: false });
+    expect(result.data).toBe('done');
     expect(mockAuthenticatedFetch).toHaveBeenCalledTimes(1);
   });
 });

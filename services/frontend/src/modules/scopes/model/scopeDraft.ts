@@ -10,6 +10,7 @@ import type {
   ImpactTolerance,
   Scope,
   ScopeExclusion,
+  ScopeTargetType,
 } from '@/modules/security-ops/types';
 
 /**
@@ -28,9 +29,8 @@ import type {
 export interface PendingTarget {
   /** Local identity; the row has no server id until Save. */
   key: string;
-  type: 'domain' | 'ip' | 'cidr' | 'url';
+  type: ScopeTargetType;
   value: string;
-  verificationMethod?: string;
 }
 
 export interface PendingExclusion {
@@ -119,24 +119,10 @@ export const FULL_EXPLOITATION_CONDITIONS = [
  * a separate decision about where tests run from, and the scope column this
  * compares is not what that binding writes.
  */
-const buildContract = (input: {
-  roots: Array<{ type: string; value: string }>;
-  exclusions: Array<{ type: string; value: string }>;
-  impactTolerance: ImpactTolerance;
-  executionNetwork: string;
-}): ScopeContract => ({
-  /* The contract speaks in domains and CIDRs. A url or ip target still names a
-     host, so it is compared as one rather than dropped from the comparison. */
-  roots: input.roots.map((root) => ({
-    type: root.type === 'cidr' ? ('cidr' as const) : ('domain' as const),
-    value: root.value,
-  })),
-  exclusions: input.exclusions.map((exclusion) => ({
-    type: exclusion.type === 'cidr' ? ('cidr' as const) : ('domain' as const),
-    value: exclusion.value,
-  })),
-  impactTolerance: input.impactTolerance,
-  executionNetwork: input.executionNetwork,
+const buildContract = ({ roots, exclusions, ...rest }: ScopeContract): ScopeContract => ({
+  roots: roots.map(({ type, value }) => ({ type, value })),
+  exclusions: exclusions.map(({ type, value }) => ({ type, value })),
+  ...rest,
 });
 
 export interface ScopeDraftView {

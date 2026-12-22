@@ -14,10 +14,6 @@ import {
   useUpdateScopeMutation,
   useScopePlanQuery,
   useCreateRunMutation,
-  useAddTargetMutation,
-  useAutoVerifyTargetMutation,
-  useVerifyTargetMutation,
-  useRemoveTargetMutation,
 } from '@/modules/security-ops/api';
 import { confirmAction } from '@shared/services/confirmAction';
 
@@ -39,10 +35,6 @@ vi.mock('@/modules/security-ops/api', () => ({
   useUpdateScopeMutation: vi.fn(),
   useScopePlanQuery: vi.fn(),
   useCreateRunMutation: vi.fn(),
-  useAddTargetMutation: vi.fn(),
-  useAutoVerifyTargetMutation: vi.fn(),
-  useVerifyTargetMutation: vi.fn(),
-  useRemoveTargetMutation: vi.fn(),
 }));
 
 vi.mock('@modules/permissions', () => ({
@@ -94,19 +86,12 @@ describe('ScopeDetailPage', () => {
     } as any);
     
     vi.mocked(useScopeTargetsQuery).mockReturnValue({ data: [], isLoading: false } as any);
-
-    
-    vi.mocked(useScopeTargetsQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useRunsQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useRunnersQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useAssetsQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useUpdateScopeMutation).mockReturnValue(mockMutation);
     vi.mocked(useScopePlanQuery).mockReturnValue({ data: null, isLoading: false } as any);
     vi.mocked(useCreateRunMutation).mockReturnValue(mockMutation);
-    vi.mocked(useAddTargetMutation).mockReturnValue(mockMutation);
-    vi.mocked(useAutoVerifyTargetMutation).mockReturnValue(mockMutation);
-    vi.mocked(useVerifyTargetMutation).mockReturnValue(mockMutation);
-    vi.mocked(useRemoveTargetMutation).mockReturnValue(mockMutation);
   });
 
   it('renders scope details', async () => {

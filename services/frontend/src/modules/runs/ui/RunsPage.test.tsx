@@ -14,6 +14,9 @@ vi.mock('@shared/contexts/ScopeContext', () => ({
   useScope: () => ({ activeScopeId: 'scope-demo-acme', scopes: [], isLoading: false }),
 }));
 
+vi.mock('@modules/auth/api/useProfile', () => ({
+  useProfile: () => ({ profile: null }),
+}));
 
 vi.mock('@shared/ui/TimeAgo', () => ({
   TimeAgo: ({ date }: { date: string }) => <span>{date}</span>,

@@ -4,6 +4,7 @@ import {
   useRunAutomationNowMutation,
   useToggleAutomationMutation,
 } from '@/modules/security-ops/api';
+import { announceStart } from '@/modules/security-ops/lib/announceStart';
 import type { Automation } from '@/modules/security-ops/types';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { describeError } from '@shared/lib/apiError';
@@ -22,8 +23,8 @@ export const useAutomationActions = () => {
     isStarting: (id: string) => runNow.isPending && runNow.variables === id,
     start: ({ id }: Automation) =>
       runNow.mutate(id, {
-        onSuccess: ({ run }) =>
-          toastService.success('Assessment started', {
+        onSuccess: ({ run, warnings }) =>
+          announceStart('Assessment started', warnings, {
             action: { label: 'Open', onClick: () => navigate(paths.runDetail(run.id)) },
           }),
         onError: (error) => toastService.error('Could not start the assessment', describeError(error)),

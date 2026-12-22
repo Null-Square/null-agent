@@ -653,6 +653,12 @@ export interface RunUsageSummary {
   executor: RunUsagePhaseSummary | null;
 }
 
+/** Something an assessment that did start leaves out, or may not find. */
+export interface StartWarning {
+  code: string;
+  message: string;
+}
+
 export interface Run {
   id: string;
   displayId?: string;
@@ -1127,6 +1133,7 @@ export type ScopeTargetType = 'domain' | 'cidr';
 export type ScopeTargetVerificationMethod =
   | 'dns_txt'
   | 'http_well_known'
+  | 'lab'
   | 'manual_review'
   | 'none'
   | 'legacy_auto'
@@ -1136,12 +1143,17 @@ export type ScopeTargetVerificationMethod =
 export interface ScopeTarget {
   id: string;
   scopeId: string;
-  type: string;
+  type: ScopeTargetType;
   value: string;
   verified: boolean;
-  verificationMethod?: ScopeTargetVerificationMethod | null;
-  verificationToken?: string | null;
+  verificationMethod: ScopeTargetVerificationMethod | null;
+  verificationToken: string | null;
   verifiedAt: string | null;
+  /** The domain whose DNS record proves this target, when it is not the target itself. */
+  proofDomain: string | null;
+  proofCheckedAt: string | null;
+  /** Since when the proof has been missing. The target stays verified for a while. */
+  proofMissingSince: string | null;
 }
 
 // --- Organization ---

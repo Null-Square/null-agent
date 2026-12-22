@@ -11,6 +11,7 @@ import type {
 } from '@/modules/security-ops/types';
 import { COMPLIANCE_FRAMEWORK_SHORT_LABELS, type ComplianceFrameworkKey } from '@/modules/security-ops/complianceFrameworks';
 import { useProfile } from '@modules/auth/api/useProfile';
+import { targetName, targetStateOf } from '@modules/scopes/model/targetState';
 import TargetVerificationModal from '@modules/scopes/ui/components/TargetVerificationModal';
 import { DashboardFirstRun, DashboardVerificationGate } from './DashboardFirstRun';
 import {
@@ -28,6 +29,7 @@ import {
   RankedBars,
   Sparkline,
   StackedBars,
+  StatusPill,
   DonutChart,
   Tooltip,
   TooltipContent,
@@ -64,17 +66,26 @@ const greetingForHour = (hour: number): string => {
  * instead of part of the title. The host is real data, so it sets in mono;
  * everything around it is chrome and does not.
  */
+/** A verified target first, a domain before a network. */
+const rankTarget = (target: ScopeTarget): number =>
+  (target.verified ? 2 : 0) + (target.type === 'domain' ? 1 : 0);
+
 function PrimaryTargetStatus({ target }: { target: ScopeTarget }) {
-  // Only ever the verified case: an unverified domain never reaches this page,
-  // because `DashboardVerificationGate` replaces it.
+  // Only ever a verified one: until there is one, `DashboardVerificationGate`
+  // stands in for this page. Its proof can still have gone missing since.
+  const { label, tone, detail } = targetStateOf(target);
   return (
     <span
-      aria-label={`Primary target ${target.value}, verified`}
+      aria-label={`Primary target ${targetName(target)}, ${label.toLowerCase()}`}
       className="flex min-w-0 max-w-full items-center gap-3"
     >
       <CellIcon name="website-watch" size={18} className="text-muted-foreground" />
-      <span className="truncate font-mono text-sm font-bold text-foreground">{target.value}</span>
-      <ShieldCheck aria-label="Verified" className="h-3.5 w-3.5 flex-none text-success" />
+      <span className="truncate font-mono text-sm font-bold text-foreground">{targetName(target)}</span>
+      {tone === 'success' ? (
+        <ShieldCheck aria-label={label} className="h-3.5 w-3.5 flex-none text-success" />
+      ) : (
+        <StatusPill tone={tone}>{`${label}. ${detail}`}</StatusPill>
+      )}
     </span>
   );
 }
@@ -267,7 +278,9 @@ export default function DashboardPage() {
   const { profile } = useProfile();
   const ownerName = profile?.full_name?.trim();
   const greeting = `${greetingForHour(new Date().getHours())}${ownerName ? `, ${ownerName}` : ''}.`;
-  const primaryTarget = scopeTargets.find((target) => target.type === 'domain') ?? scopeTargets[0] ?? null;
+  // One verified target opens the page, whatever still waits beside it.
+  const primaryTarget =
+    [...scopeTargets].sort((left, right) => rankTarget(right) - rankTarget(left))[0] ?? null;
 
   const isLoading = isLoadingScopes || targetsQuery.isLoading || overviewQuery.isLoading;
   // Without its targets or its figures the page would claim there are none.
@@ -360,7 +373,7 @@ export default function DashboardPage() {
         <DashboardVerificationGate
           target={primaryTarget}
           onVerify={() => primaryTarget && setVerificationTarget(primaryTarget)}
-          onAddTarget={() => navigate(activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList)}
+          onChangeTargets={() => navigate(activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList)}
         />
         {verificationTarget && activeScopeId ? (
           <TargetVerificationModal
