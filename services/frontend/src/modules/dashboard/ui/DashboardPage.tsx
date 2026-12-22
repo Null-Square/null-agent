@@ -323,7 +323,7 @@ export default function DashboardPage() {
    * ever. Eight empty widgets is the wrong answer to that; there is one thing
    * to do, or one thing to wait for, and the page should be it.
    */
-  const activeRun = recentRuns.find((run) => run.status === 'running' || run.status === 'queued');
+  const activeRun = recentRuns.find((run) => run.status === 'running');
   const isFirstRun =
     recentRuns.every((run) => run === activeRun) &&
     openCount === 0 &&

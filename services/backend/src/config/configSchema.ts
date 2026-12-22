@@ -150,18 +150,6 @@ export const appConfigSchema = z.object({
   ENABLE_WORKERS: booleanFromEnv,
   APP_ROLE: z.enum(['api', 'worker']).optional(),
 
-  // Shared cloud-run admission is automatic in production and direct-start in
-  // development/test. Missing or mismatched calibration holds admission.
-  CLOUD_RUNNER_NAME: z.string().trim().min(1).optional(),
-  CLOUD_RUN_CLAIM_TTL_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_HEARTBEAT_MAX_AGE_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_FREE_STARVATION_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PLAN_STARVATION_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_FREE_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PAID_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PRO_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_INTERNAL_BACKLOG: z.coerce.number().int().positive().optional(),
-
   // Out-of-band callback service. URL unset keeps offline/file fallback mode.
   INTERACTSH_SERVER_URL: optionalUrlFromEnv,
   INTERACTSH_SERVER_AUTH_TOKEN: z.string().optional(),

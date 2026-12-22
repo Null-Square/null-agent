@@ -66,7 +66,6 @@ const createWrapper =
 describe('run list lifecycle polling', () => {
   it('polls cached active runs and stops after the backend reports a terminal state', () => {
     expect(getRunListRefetchInterval([makeRun({ status: 'running' })])).toBe(5_000);
-    expect(getRunListRefetchInterval([makeRun({ status: 'queued' })])).toBe(5_000);
     expect(getRunListRefetchInterval([makeRun({ status: 'paused' })])).toBe(5_000);
     expect(getRunListRefetchInterval([makeRun({ status: 'failed' })])).toBe(false);
     expect(getRunListRefetchInterval([makeRun({ status: 'completed' })])).toBe(false);

@@ -2752,42 +2752,6 @@ export interface paths {
                                 /** Format: date-time */
                                 updatedAt: string;
                             }[];
-                            publication: {
-                                /** Format: uuid */
-                                id: string;
-                                /** Format: uuid */
-                                organizationId: string;
-                                /** Format: uuid */
-                                scopeId: string;
-                                /** Format: uuid */
-                                pullRequestHeadId: string;
-                                /** Format: uuid */
-                                runId: string | null;
-                                /** Format: uuid */
-                                reportId: string | null;
-                                /** @enum {string} */
-                                status: "queued" | "processing" | "retryable_failed" | "published" | "suppressed" | "permanent_failed";
-                                externalId: string;
-                                remoteCheckRunId: number | null;
-                                /** Format: uri */
-                                remoteCheckUrl: string | null;
-                                contentSha256: string;
-                                annotationsEnabled: boolean;
-                                attemptCount: number;
-                                /** Format: date-time */
-                                nextAttemptAt: string;
-                                /** Format: date-time */
-                                leaseExpiresAt: string | null;
-                                /** Format: date-time */
-                                lastAttemptAt: string | null;
-                                lastError: string | null;
-                                /** Format: date-time */
-                                publishedAt: string | null;
-                                /** Format: date-time */
-                                createdAt: string;
-                                /** Format: date-time */
-                                updatedAt: string;
-                            } | null;
                         };
                     };
                 };

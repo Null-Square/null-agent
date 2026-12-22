@@ -7359,132 +7359,13 @@
                           "updatedAt"
                         ]
                       }
-                    },
-                    "publication": {
-                      "type": "object",
-                      "nullable": true,
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "organizationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "scopeId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "pullRequestHeadId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "runId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "reportId": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uuid"
-                        },
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "processing",
-                            "retryable_failed",
-                            "published",
-                            "suppressed",
-                            "permanent_failed"
-                          ]
-                        },
-                        "externalId": {
-                          "type": "string"
-                        },
-                        "remoteCheckRunId": {
-                          "type": "integer",
-                          "nullable": true
-                        },
-                        "remoteCheckUrl": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "uri"
-                        },
-                        "contentSha256": {
-                          "type": "string"
-                        },
-                        "annotationsEnabled": {
-                          "type": "boolean"
-                        },
-                        "attemptCount": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
-                        "nextAttemptAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "leaseExpiresAt": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "date-time"
-                        },
-                        "lastAttemptAt": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "date-time"
-                        },
-                        "lastError": {
-                          "type": "string",
-                          "nullable": true
-                        },
-                        "publishedAt": {
-                          "type": "string",
-                          "nullable": true,
-                          "format": "date-time"
-                        },
-                        "createdAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "updatedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "organizationId",
-                        "scopeId",
-                        "pullRequestHeadId",
-                        "runId",
-                        "reportId",
-                        "status",
-                        "externalId",
-                        "remoteCheckRunId",
-                        "remoteCheckUrl",
-                        "contentSha256",
-                        "annotationsEnabled",
-                        "attemptCount",
-                        "nextAttemptAt",
-                        "leaseExpiresAt",
-                        "lastAttemptAt",
-                        "lastError",
-                        "publishedAt",
-                        "createdAt",
-                        "updatedAt"
-                      ]
                     }
                   },
                   "required": [
                     "context",
                     "findings",
                     "report",
-                    "fixRequests",
-                    "publication"
+                    "fixRequests"
                   ]
                 }
               }

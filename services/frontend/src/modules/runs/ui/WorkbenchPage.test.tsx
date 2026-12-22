@@ -237,7 +237,7 @@ describe('WorkbenchPage', () => {
   });
 
   it('has something to say when no agent has started', () => {
-    given({ run: { status: 'queued', sessionId: null, activeSessionId: null, plannerSessionId: null, executorSessionId: null }, phases: [] });
+    given({ run: { status: 'running', sessionId: null, activeSessionId: null, plannerSessionId: null, executorSessionId: null }, phases: [] });
     const { unmount } = render(page());
     expect(screen.getByText(/The agent has not started on this assessment yet/)).toBeInTheDocument();
     unmount();

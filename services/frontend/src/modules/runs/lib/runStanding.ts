@@ -26,7 +26,6 @@ const isKnown = (session: ChatSessionSnapshot | undefined): session is ChatSessi
   );
 
 const noticeFor = (run: Run, presentation: SessionPresentation, reason: unknown): RunStanding['notice'] => {
-  if (run.status === 'queued') return { title: 'Waiting to start', text: 'It is being prepared and starts in a moment.' };
   if (presentation.needsUser) {
     return {
       title: 'The agent cannot go on by itself',
@@ -96,7 +95,7 @@ export const standingOf = (run: Run, session: ChatSessionSnapshot | undefined): 
     state,
     presentation,
     // The assessment knows best how it ended or what it waits for. In between, its agent does.
-    showsAgent: isKnown(session) && !isTerminal && !isAwaitingApproval && run.status !== 'queued',
+    showsAgent: isKnown(session) && !isTerminal && !isAwaitingApproval,
     isPlanning,
     isAwaitingApproval,
     canBeSteered: !isTerminal && !isAwaitingApproval && !(isPlanning && Boolean(run.plan?.trim())),

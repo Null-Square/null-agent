@@ -783,7 +783,6 @@ export class CodeReviewFindingService {
       report: report ?? null,
       fixRequests,
       // Nothing is published to GitHub from Null AI.
-      publication: null,
     };
   }
 

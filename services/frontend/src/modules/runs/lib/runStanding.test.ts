@@ -59,12 +59,6 @@ describe('standingOf', () => {
     expect(standingOf(run({ ...planning, plan: null }), waiting('executing'))).toMatchObject({ isPlanning: true, canBeSteered: true });
   });
 
-  it('says why the assessment has not begun', () => {
-    const { notice, showsAgent } = standingOf(run({ status: 'queued' }), undefined);
-    expect(showsAgent).toBe(false);
-    expect(notice).toEqual({ title: 'Waiting to start', text: 'It is being prepared and starts in a moment.' });
-  });
-
   it.each([
     ['credit', waiting('waiting_credits'), 'Your model has no credit left', /then goes on by itself/],
     ['the usage limit', waiting('waiting_prerequisite', { conditionReason: 'provider_quota_exhausted' }), 'The usage limit of your model is reached', /goes on by itself/],

@@ -12,9 +12,8 @@ interface RunStatusInfo {
 
 // Run status → the shared pill's tone. Running is live (signal), completed is a
 // win (success), failed is a problem (destructive); attention pauses are warning
-// and quiet states (queued / cancelled / recoverable pause) are neutral.
+// and quiet states (cancelled / recoverable pause) are neutral.
 const BASE_STATUS: Record<string, RunStatusInfo> = {
-  queued: { tone: 'neutral', label: 'Queued' },
   running: { tone: 'signal', label: 'Running' },
   completed: { tone: 'success', label: 'Completed' },
   failed: { tone: 'destructive', label: 'Failed' },

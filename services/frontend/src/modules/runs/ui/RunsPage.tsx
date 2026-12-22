@@ -19,7 +19,7 @@ import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 
 const FILTERS = {
-  status: ['all', 'running', 'queued', 'paused', 'completed', 'failed', 'cancelled'],
+  status: ['all', 'running', 'paused', 'completed', 'failed', 'cancelled'],
   trigger: ['all', 'manual', 'scheduled', 'event'],
 } as const;
 
@@ -97,7 +97,6 @@ export default function RunsPage() {
                   options={[
                     { value: 'all', label: 'All statuses', count: rawRuns.length },
                     { value: 'running', label: 'Running', count: countStatus('running'), swatchClass: 'bg-primary' },
-                    { value: 'queued', label: 'Queued', count: countStatus('queued') },
                     { value: 'paused', label: 'Paused', count: countStatus('paused'), swatchClass: 'bg-warning' },
                     { value: 'completed', label: 'Completed', count: countStatus('completed'), swatchClass: 'bg-success' },
                     { value: 'failed', label: 'Failed', count: countStatus('failed'), swatchClass: 'bg-destructive' },

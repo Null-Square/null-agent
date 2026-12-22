@@ -110,7 +110,7 @@ const PLAN_CHOICES: Array<{ value: PlanChoice; label: string }> = [
   { value: 'waits', label: 'Waits for my approval' },
 ];
 
-const isActive = ({ status }: Run): boolean => status === 'running' || status === 'queued';
+const isActive = ({ status }: Run): boolean => status === 'running';
 
 const startOf = ({ startedAt, createdAt }: Run): number => Date.parse(startedAt ?? createdAt ?? '') || 0;
 

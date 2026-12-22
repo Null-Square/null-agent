@@ -412,7 +412,6 @@ export interface AssetScanCoverage {
 
 // --- Runs ---
 export type RunStatus =
-  | 'queued'
   | 'running'
   | 'paused'
   | 'completed'
@@ -555,24 +554,6 @@ export interface CodeReviewRunBundle {
   findings: CodeReviewFinding[];
   report: CodeReviewReport | null;
   fixRequests: CodeReviewFixRequest[];
-  publication: CodeReviewGithubPublication | null;
-}
-
-export interface CodeReviewGithubPublication {
-  id: string;
-  status:
-    | 'queued'
-    | 'processing'
-    | 'retryable_failed'
-    | 'published'
-    | 'suppressed'
-    | 'permanent_failed';
-  remoteCheckUrl: string | null;
-  annotationsEnabled: boolean;
-  attemptCount: number;
-  lastError: string | null;
-  publishedAt: string | null;
-  updatedAt: string;
 }
 
 export interface CodeReviewFixRequest {

@@ -57,45 +57,6 @@ export type CodeReviewMemorySnapshotCounts = {
   outOfScope: number;
 };
 
-export type CodeReviewPullRequestLineRange = {
-  start: number;
-  end: number;
-};
-
-export type CodeReviewPullRequestFile = {
-  path: string;
-  previousPath: string | null;
-  status: string;
-  additions: number;
-  deletions: number;
-  changedLineRanges: CodeReviewPullRequestLineRange[];
-  patchAvailable: boolean;
-};
-
-export type CodeReviewPullRequestHeadState =
-  | "pending"
-  | "running"
-  | "completed"
-  | "blocked"
-  | "superseded"
-  | "draft"
-  | "closed";
-
-export type CodeReviewGitHubPublicationStatus =
-  | "queued"
-  | "processing"
-  | "retryable_failed"
-  | "published"
-  | "suppressed"
-  | "permanent_failed";
-
-export type CodeReviewGitHubDeliveryStatus =
-  | "pending"
-  | "processing"
-  | "completed"
-  | "retryable_failed"
-  | "permanent_failed";
-
 export const codeReviewFindings = pgTable(
   "code_review_findings",
   {

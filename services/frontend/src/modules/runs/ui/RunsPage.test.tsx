@@ -79,7 +79,7 @@ describe('RunsPage', () => {
   it('says when each one started, and names its scope only when it is another one', () => {
     show(
       run({}),
-      run({ id: 'run-2', title: 'Password reset', goal: 'Test the reset', status: 'queued', startedAt: null }),
+      run({ id: 'run-2', title: 'Password reset', goal: 'Test the reset', status: 'paused', startedAt: null }),
       run({ id: 'run-3', title: 'Old shop', goal: 'Test the shop', scopeId: 'scope-other', scopeName: 'Old shop scope' }),
     );
 

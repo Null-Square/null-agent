@@ -707,7 +707,7 @@ export const useAssetFindingsQuery = (assetId: string) => {
 // ---------------------------------------------------------------------------
 
 export const getRunListRefetchInterval = (runList: Run[] | undefined): number | false =>
-  runList?.some((run) => run.status === 'queued' || run.status === 'running' || run.status === 'paused')
+  runList?.some((run) => run.status === 'running' || run.status === 'paused')
     ? 5_000
     : false;
 

@@ -204,12 +204,6 @@ const workspaceProjectionServiceMocks = vi.hoisted(() => ({
   projectRunWorkspace: vi.fn(),
 }));
 
-const accessControlMocks = vi.hoisted(() => ({
-  enforceRunCreation: vi.fn(),
-  enforceComplianceAccess: vi.fn(),
-  enforceRunObservabilityAccess: vi.fn(),
-}));
-
 const modelConfigPortMocks = vi.hoisted(() => ({
   getModel: vi.fn(),
 }));
@@ -527,21 +521,7 @@ describe('runs.router contract', () => {
       modelSummaryPath: 'journal/model.md',
     });
     skillWorkspaceSyncMocks.syncAssignedSkillsIntoWorkspace.mockResolvedValue([]);
-    accessControlMocks.enforceRunCreation.mockResolvedValue({
-      plan: {
-        slug: 'control',
-        limits: { maxConcurrentRuns: 3 },
-      },
-    });
-    accessControlMocks.enforceComplianceAccess.mockResolvedValue(undefined);
-    accessControlMocks.enforceRunObservabilityAccess.mockResolvedValue(undefined);
     modelConfigPortMocks.getModel.mockResolvedValue(TEST_MODEL);
-  });
-
-  const createAccessControlMock = () => ({
-    enforceRunCreation: accessControlMocks.enforceRunCreation,
-    enforceComplianceAccess: accessControlMocks.enforceComplianceAccess,
-    enforceRunObservabilityAccess: accessControlMocks.enforceRunObservabilityAccess,
   });
 
   const createModelConfigPortMock = () => ({
@@ -1971,14 +1951,7 @@ describe('runs.router contract', () => {
     );
   });
 
-  it('keeps manual runs awaiting approval when the scope requires it, even if a legacy bypass is sent', async () => {
-    scopeServiceMocks.getById.mockResolvedValueOnce({
-      scope: {
-        id: 'scope-1',
-        name: 'Internal Scope',
-        safeMode: true,
-      },
-    });
+  it('leaves the plan to the worker, whatever a request claims about its approval', async () => {
     sessionServiceMocks.createSession.mockResolvedValueOnce({
       session: {
         id: 'session-planner-safe',

@@ -86,7 +86,7 @@ describe('agentsOfRun', () => {
       .toEqual([['Planning agent', null, 'Running']]);
     expect(outline(agentsOfRun(run({ status: 'failed', plannerSessionId: null, executorSessionId: 'only' }), [], [])))
       .toEqual([['Lead agent', null, 'Stopped']]);
-    expect(agentsOfRun(run({ status: 'queued', plannerSessionId: null, executorSessionId: null }), [], [])).toEqual([]);
+    expect(agentsOfRun(run({ status: 'running', plannerSessionId: null, executorSessionId: null }), [], [])).toEqual([]);
   });
 });
 

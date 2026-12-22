@@ -226,42 +226,11 @@ export const CodeReviewFixRequestSchema = z.object({
   updatedAt: CodeReviewTimestampSchema,
 });
 
-export const CodeReviewGithubPublicationSchema = z.object({
-  id: z.string().uuid(),
-  organizationId: z.string().uuid(),
-  scopeId: z.string().uuid(),
-  pullRequestHeadId: z.string().uuid(),
-  runId: z.string().uuid().nullable(),
-  reportId: z.string().uuid().nullable(),
-  status: z.enum([
-    'queued',
-    'processing',
-    'retryable_failed',
-    'published',
-    'suppressed',
-    'permanent_failed',
-  ]),
-  externalId: z.string(),
-  remoteCheckRunId: z.number().int().nullable(),
-  remoteCheckUrl: z.string().url().nullable(),
-  contentSha256: z.string(),
-  annotationsEnabled: z.boolean(),
-  attemptCount: z.number().int().nonnegative(),
-  nextAttemptAt: CodeReviewTimestampSchema,
-  leaseExpiresAt: CodeReviewTimestampSchema.nullable(),
-  lastAttemptAt: CodeReviewTimestampSchema.nullable(),
-  lastError: z.string().nullable(),
-  publishedAt: CodeReviewTimestampSchema.nullable(),
-  createdAt: CodeReviewTimestampSchema,
-  updatedAt: CodeReviewTimestampSchema,
-});
-
 export const CodeReviewRunBundleSchema = z.object({
   context: CodeReviewContextSchema,
   findings: z.array(CodeReviewFindingSchema),
   report: CodeReviewReportSchema.nullable(),
   fixRequests: z.array(CodeReviewFixRequestSchema),
-  publication: CodeReviewGithubPublicationSchema.nullable(),
 });
 
 export const ComplianceReportCreateBodySchema = z.object({

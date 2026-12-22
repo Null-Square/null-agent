@@ -36,9 +36,8 @@ export const createAutomationRunExecutor = (deps: RunExecutorDeps): AutomationRu
     }
 
     await deps.scopeService.getById(orgId, scopeId);
-    // Automation triggers (scheduled / event / webhook) always run unattended,
-    // so they auto-approve the planner output. Safe Mode applies to manual runs
-    // only; see runs.router.ts for the manual-run derivation.
+    // Nobody watches an assessment that starts on a schedule or by an event, so its plan goes on by
+    // itself. "Run now" is pressed by a person, and the plan waits for their approval.
     const autoApproveOnPlanning = trigger !== 'manual';
 
     const startResult = await deps.startRunService.startPlannerRun({
