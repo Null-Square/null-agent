@@ -12,7 +12,6 @@ const run = (fields: Partial<Run> = {}): Run => ({
   plan: '# Plan',
   plannerSessionId: 'session-planner',
   executorSessionId: 'session-1',
-  runnerName: 'office',
   ...fields,
 } as Run);
 
@@ -61,15 +60,15 @@ describe('standingOf', () => {
   });
 
   it('says why the assessment has not begun', () => {
-    const { notice, showsAgent } = standingOf(run({ status: 'queued', capacityWaitReason: 'preparing_secure_environment' }), undefined);
+    const { notice, showsAgent } = standingOf(run({ status: 'queued' }), undefined);
     expect(showsAgent).toBe(false);
     expect(notice).toEqual({ title: 'Waiting to start', text: 'It is being prepared and starts in a moment.' });
   });
 
   it.each([
-    ['the runner', waiting('waiting_runner'), 'The runner is not connected', /runs on office\. It goes on when that runner is back/],
     ['credit', waiting('waiting_credits'), 'Your model has no credit left', /then goes on by itself/],
     ['the usage limit', waiting('waiting_prerequisite', { conditionReason: 'provider_quota_exhausted' }), 'The usage limit of your model is reached', /goes on by itself/],
+    ['its report', waiting('waiting_prerequisite', { conditionReason: 'system_paused' }), 'The report is being finished', /closes by itself/],
     ['nothing but time', waiting('recovering', { blocked_meta: { code: 'closeout_pending' } }), 'Recovering automatically', /report is still being finished/],
   ])('says that it waits for %s', (_, agent, title, text) => {
     const { notice } = standingOf(run({ status: 'paused', pauseReason: 'system' }), agent);

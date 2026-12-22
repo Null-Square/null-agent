@@ -30,7 +30,6 @@ export interface RiskListItem {
   recordKind: RiskRecordKind;
   sourceKind?: RiskSourceKind;
   title: string;
-  subtitle: string | null;
   severity: string;
   state: RiskState;
   assetValue: string | null;
@@ -107,20 +106,10 @@ export interface CanonicalRiskDetail {
     componentVersion: string | null;
     verifiedAt: string | null;
   } | null;
-  /** The plan does not include source detail; panels render locked. */
-  sourceDetailsRestricted: boolean;
 }
 
 // --- Findings ---
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
-export type FindingStatus = 'open' | 'in_progress' | 'resolved' | 'accepted_risk' | 'accepted';
-export type ValidationState =
-  | 'unvalidated'
-  | 'under_review'
-  | 'validated'
-  | 'false_positive'
-  | 'validation_pending'
-  | 'validation_failed';
 
 export interface FindingEndpointContext {
   id: string;
@@ -413,36 +402,12 @@ export interface InventoryService {
   updatedAt: string;
 }
 
-export interface InventoryNote {
-  id: string;
-  assetId: string | null;
-  scopeId: string;
-  sessionId?: string | null;
-  ntype: string;          // e.g. 'dns.subdomain', 'http.endpoint', 'tls.certificate'
-  title: string | null;
-  data: Record<string, unknown>;
-  confidence: number | null;
-  evidence: InventoryEvidence[];
-  firstSeenAt: string;
-  lastSeenAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface AssetScanCoverage {
   status: 'completed' | 'blocked' | 'unknown';
   assessedAt: string;
   endpointsDiscovered: number | null;
   findingsCreated: number | null;
   technologiesDetected: number | null;
-}
-
-export interface PentestPlan {
-  recommended_next_task: string;
-  rationale: string;
-  priority_targets?: string[];
-  confidence: number;
-  chain?: string[];
 }
 
 // --- Runs ---
@@ -453,10 +418,9 @@ export type RunStatus =
   | 'completed'
   | 'failed'
   | 'cancelled';
-export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'runner' | 'system';
+export type RunPauseReason = 'manual' | 'awaiting_user' | 'approval' | 'credits' | 'system';
 export type RunInteractionType = 'none' | 'plan_approval';
 export type RunTrigger = 'manual' | 'scheduled' | 'event';
-export type ExecutionTarget = 'cloud' | 'scope_runner';
 export type RunWorkflowDiscipline = 'pentest' | 'compliance' | 'code_review';
 export type CodeReviewOperation = 'repository_review' | 'pull_request_review' | 'finding_fix';
 
@@ -630,29 +594,6 @@ export interface CodeReviewFixRequest {
   updatedAt: string;
 }
 
-export interface RunUsageTotals {
-  promptTokens: number;
-  cachedPromptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  nativeCost: number;
-  overhead: number;
-  platformCost: number;
-  platformPrice: number;
-  credits: number;
-  entries: number;
-}
-
-export interface RunUsagePhaseSummary extends RunUsageTotals {
-  sessionId: string;
-}
-
-export interface RunUsageSummary {
-  total: RunUsageTotals;
-  planner: RunUsagePhaseSummary | null;
-  executor: RunUsagePhaseSummary | null;
-}
-
 /** Something an assessment that did start leaves out, or may not find. */
 export interface StartWarning {
   code: string;
@@ -674,11 +615,9 @@ export interface Run {
   title?: string | null;
   goal: string;
   plan?: string | null;
-  executionTarget?: ExecutionTarget;
   workflowDiscipline?: RunWorkflowDiscipline;
   codeReviewOperation?: CodeReviewOperation | null;
   codeReviewContext?: CodeReviewContext | null;
-  runnerId?: string | null;
   status: RunStatus | string;
   pauseReason?: RunPauseReason | null;
   interactionType?: RunInteractionType;
@@ -688,10 +627,6 @@ export interface Run {
   findingsDiscovered?: number;
   inventoryAdded?: number;
   inventoryChanges?: string;
-  runnerName?: string;
-  usageSummary?: RunUsageSummary;
-  queuedAt?: string | null;
-  capacityWaitReason?: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt?: string;
@@ -953,20 +888,6 @@ export interface ComplianceReadinessResponse {
   };
 }
 
-export interface ComplianceReportHistoryItem {
-  runId: string;
-  displayId: string;
-  title: string;
-  framework: ComplianceFrameworkKey;
-  frameworkLabel: string;
-  source: string;
-  sourceRunId: string | null;
-  status: RunStatus | string;
-  createdAt: string;
-  updatedAt: string;
-  completedAt: string | null;
-}
-
 export type ComplianceEvidenceReviewStatus = 'unreviewed' | 'expired';
 export type ComplianceEvidenceSourceType = 'user_upload' | 'user_attestation' | 'agent_finding' | 'integration';
 export type ComplianceEvidenceType =
@@ -1058,29 +979,17 @@ export interface ComplianceMissingEvidenceItem {
 
 // --- Scopes ---
 export type ScopeStatus = 'active' | 'archived' | 'pending';
-export type ScopeExecutionNetwork = 'external' | 'internal';
 export type ImpactTolerance = 'non_destructive' | 'poc' | 'full';
-export type TestingPosture = 'black-box' | 'gray-box' | 'white-box';
-
-export interface ScopeAttachedRunnerSummary {
-  id: string;
-  name: string;
-  status: RunnerStatus | string;
-  type: RunnerType;
-}
 
 export interface Scope {
   id: string;
   name: string;
   description?: string | null;
-  executionNetwork?: ScopeExecutionNetwork | string;
-  attachedRunner?: ScopeAttachedRunnerSummary | null;
   mission?: string | null;
   impactTolerance?: ImpactTolerance;
   complianceFrameworks?: ComplianceFrameworkKey[];
   targetCount?: number;
   verifiedTargetCount?: number;
-  lastRunAt?: string | null;
   status: ScopeStatus | string;
   whiteboxEnabled: boolean;
   connectedRepoCount: number;
@@ -1186,56 +1095,13 @@ export interface AuditLog {
   createdAt: string;
 }
 
-// --- Runners ---
-// Keep strict private-runner UX while tolerating unexpected legacy backend values.
-export type RunnerType = 'private' | (string & {});
-export type RunnerStatus = 'online' | 'busy' | 'offline' | 'quarantined';
-
-export interface Runner {
-  id: string;
-  organizationId: string;
-  name: string;
-  type: RunnerType;
-  status: RunnerStatus;
-  platform: string | null;
-  architecture: string | null;
-  ipAddress: string | null;
-  version: string | null;
-  lastHeartbeatAt: string | null;
-  metadata: Record<string, string>;
-  assignedScopes: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface RunnerScopeInfo {
-  id: string;
-  name: string;
-  status: string;
-}
-
-/** A run row as GET /api/app/runners/:id lists it: displayId is the raw serial number. */
-export type RunnerRecentRun = Omit<Run, 'displayId'> & { displayId: number };
-
-export interface RunnerDetail extends Runner {
-  scopes: RunnerScopeInfo[];
-  recentRuns: RunnerRecentRun[];
-}
-
-export interface DeployRunnerResponse {
-  runner: Runner;
-  token: string;
-  installCommand: string;
-}
-
 // --- Automations ---
 export type AutomationTrigger = 'scheduled' | 'continuous' | 'event';
 export type AutomationEventType =
   | 'finding_created'
   | 'finding_status_changed'
   | 'run_completed'
-  | 'asset_discovered'
-  | 'runner_offline';
+  | 'asset_discovered';
 
 export type AutomationTriggerConfig =
   | { type: 'scheduled'; cron: string; timezone: string }
@@ -1253,7 +1119,6 @@ export interface Automation {
   modelCategory?: string | null;
   workflowDiscipline: RunWorkflowDiscipline;
   complianceFrameworkKey: ComplianceFrameworkKey | null;
-  executionTarget: ExecutionTarget;
   goal: string;
   triggerType: AutomationTrigger;
   triggerConfig: AutomationTriggerConfig;
@@ -1315,8 +1180,6 @@ export interface DashboardSummary {
   totalAssets: number;
   totalScopes: number;
   activeRuns: number;
-  runnersOnline: number;
-  runnersTotal: number;
   activeAutomations: number;
   nextScheduledRun: string | null;
   securityPosture?: DashboardSecurityPosture | null;
@@ -1478,7 +1341,6 @@ export type DashboardOverviewV2 = {
   };
   readiness: {
     targetState: 'missing' | 'pending' | 'verified';
-    runnerState: 'not_required' | 'missing' | 'offline' | 'ready';
     accessMaterialsCount: number;
     connectedRepoCount: number;
     whiteboxEnabled: boolean;
@@ -1496,7 +1358,6 @@ export type DashboardOverviewV2 = {
     };
   } | null;
 };
-
 
 // ---------------------------------------------------------------------------
 // Threat Watch — exposures
@@ -1666,20 +1527,4 @@ export type ExposureMatchDetail = {
 
 export type ExposureMatchDetailResponse = ExposureMatchDetail & {
   events: ExposureMatchEvent[];
-};
-
-/**
- * The customer's authorization statement.
- *
- * Evidence, never a gate: nothing here is consulted to decide whether a run may
- * start. Target verification remains the single activation state. There is
- * deliberately no status, expiry or `current` flag to read.
- */
-export type ScopeRule = { type: 'domain' | 'cidr'; value: string };
-
-export type ScopeContract = {
-  roots: ScopeRule[];
-  exclusions: ScopeRule[];
-  impactTolerance: 'non_destructive' | 'poc' | 'full';
-  executionNetwork: string;
 };

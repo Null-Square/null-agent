@@ -43,8 +43,6 @@ export interface StatusTabsProps {
   value: string;
   onChange: (value: string) => void;
   tone?: 'signal' | 'bone';
-  /** Extra attributes per tab (product-tour anchors, test ids). */
-  itemAttributes?: (item: StatusTabItem) => Record<string, string | undefined>;
   className?: string;
   'aria-label'?: string;
 }
@@ -54,7 +52,6 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
   value,
   onChange,
   tone = 'signal',
-  itemAttributes,
   className,
   'aria-label': ariaLabel = 'Filter by status',
 }) => {
@@ -100,7 +97,6 @@ export const StatusTabs: React.FC<StatusTabsProps> = ({
             aria-selected={active}
             disabled={item.disabled}
             tabIndex={active || !items.some((candidate) => candidate.value === value) ? 0 : -1}
-            {...(itemAttributes?.(item) ?? {})}
             onClick={() => onChange(item.value)}
             className={cn(
               'relative flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors',

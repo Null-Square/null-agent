@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   CellIcon,
@@ -26,6 +25,7 @@ import { cn } from '@/shared/lib/utils';
 import { useOrgPermissions } from '@modules/permissions';
 import { ModelSettingsPanel } from '@modules/model';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { useTabParam } from '@shared/hooks/useTabParam';
 
 const normalizeDocument = (value: string | null | undefined): string => {
   if (typeof value !== 'string') return '';
@@ -54,9 +54,7 @@ export default function OrganizationPage() {
 
   const permissions = useOrgPermissions();
   const paths = useAppPaths();
-  const [searchParams] = useSearchParams();
-  // ChatGPT sends the browser back to Settings with `?chatgpt=`: open the Model tab.
-  const [tab, setTab] = useState(() => (searchParams.has('chatgpt') ? 'model' : 'general'));
+  const [tab, setTab] = useTabParam(['general', 'model']);
 
   useEffect(() => {
     if (org) {
@@ -132,13 +130,13 @@ export default function OrganizationPage() {
             <StatusTabs
                 items={tabs}
                 value={tab}
-                onChange={setTab}
+                onChange={(value) => setTab(value as 'general' | 'model')}
                 tone="bone"
                 aria-label="Settings sections"
                 className="mb-8"
             />
 
-            {tab === 'model' ? <ModelSettingsPanel returnTo={paths.settingsHome} /> : null}
+            {tab === 'model' ? <ModelSettingsPanel returnTo={paths.modelSettings} /> : null}
 
             {/* TAB: GENERAL */}
             {tab === 'general' ? (
@@ -150,7 +148,7 @@ export default function OrganizationPage() {
                         </DetailRailField>
                         {!canEditOrg && (
                             <DetailRailField label="Access">
-                                Your role can read these settings, not change them.
+                                Your account can read these settings, not change them.
                             </DetailRailField>
                         )}
                     </>
@@ -164,7 +162,7 @@ export default function OrganizationPage() {
                             size="sm"
                             onClick={handleSave}
                             disabled={!dirty || isNameMissing || updateOrg.isPending || !canEditOrg}
-                            title={!canEditOrg ? 'Your role does not permit editing organization settings.' : undefined}
+                            title={!canEditOrg ? 'Your account may not change these settings.' : undefined}
                         >
                             {updateOrg.isPending ? 'Saving' : 'Save changes'}
                         </Button>

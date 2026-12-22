@@ -25,8 +25,9 @@ vi.mock('@modules/security-ops/api', () => ({
   useRiskSummaryQuery: vi.fn().mockReturnValue({ data: null }),
   useAssetsQuery: vi.fn().mockReturnValue({ data: [] }),
   useComplianceReadinessQuery: vi.fn().mockReturnValue({ data: null }),
-  useStartComplianceReportMutation: vi.fn().mockReturnValue({ mutate: vi.fn(), isPending: false }),
 }));
+
+vi.mock('@modules/model/api', () => ({ useModelMissing: () => false }));
 
 vi.mock('@shared/contexts/ScopeContext', () => ({
   useScope: vi.fn(),
@@ -90,7 +91,6 @@ const dashboardOverview = (overrides: Partial<DashboardOverviewV2> = {}): Dashbo
   categories: { owasp: [] },
   readiness: {
     targetState: 'verified',
-    runnerState: 'not_required',
     accessMaterialsCount: 0,
     connectedRepoCount: 0,
     whiteboxEnabled: false,
@@ -199,7 +199,6 @@ describe('DashboardPage', () => {
       id: 'x1',
       recordKind: 'exposure',
       title: 'CVE-2026-1111 in openssl 3.0.1',
-      subtitle: null,
       severity: 'critical',
       state: 'potential',
       assetValue: 'api.example.com',
@@ -228,6 +227,27 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Potential')).toBeTruthy();
     expect(screen.getByText('KEV listed')).toBeTruthy();
     expect(screen.getByText('CVE-2026-1111 in openssl 3.0.1')).toBeTruthy();
+  });
+
+  it('lists the first five open risks in the order of the server', () => {
+    const risk = (title: string, state: string, cvssScore: number | null) =>
+      ({ key: title, id: title, recordKind: 'finding', title, severity: 'high', state, cvssScore });
+    mockUseRisksQuery.mockReturnValue(successResult([
+      risk('Known to be exploited', 'confirmed', 7.5),
+      risk('Not rated', 'potential', null),
+      risk('Fixed', 'resolved', 9.9),
+      risk('Highest score', 'confirmed', 9.8),
+      risk('Fourth', 'verifying', 5),
+      risk('Fifth', 'not_reproduced', 5),
+      risk('Sixth', 'confirmed', 5),
+    ]) as unknown as ReturnType<typeof useRisksQuery>);
+    render(<DashboardPage />, { wrapper: Wrapper });
+
+    const all = ['Known to be exploited', 'Not rated', 'Fixed', 'Highest score', 'Fourth', 'Fifth', 'Sixth'];
+    const shown = all.filter((title) => screen.queryByText(title));
+    expect(shown).toEqual(['Known to be exploited', 'Not rated', 'Highest score', 'Fourth', 'Fifth']);
+    const text = document.body.textContent!;
+    expect(shown.map((title) => text.indexOf(title))).toEqual(shown.map((title) => text.indexOf(title)).sort((a, b) => a - b));
   });
 
   it('hides the advisory-risk counter entirely when there are none', async () => {

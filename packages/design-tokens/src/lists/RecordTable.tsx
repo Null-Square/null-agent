@@ -1,5 +1,7 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 
+import { Button } from '../Button';
 import { cn } from '../cn';
 import type { SeverityLevel } from '../SeverityBadge';
 
@@ -12,9 +14,8 @@ import type { SeverityLevel } from '../SeverityBadge';
  * around the table, no per-page variant — a page that lists records renders
  * this, and differs only in its columns.
  *
- * It replaced the legacy `DataTable` — the old brutalist table (yellow chrome,
- * pulse skeletons, a drop shadow), together with its `TableCheckbox` and
- * `TablePagination` parts. All three are deleted; paging is `ListPager`.
+ * It draws a hundred rows and offers the next hundred: thousands at once make a
+ * page slow, and nobody reads that far without a filter.
  *
  * Below `md` the row collapses to stripe + title, with any column marked
  * `showOnMobile` stacked under the title.
@@ -63,7 +64,6 @@ export interface RecordTableProps<T> {
   stackActions?: boolean;
   /** Screen-reader prefix for the row button, e.g. "Open finding". */
   rowActionLabel?: (row: T) => string;
-  rowAttributes?: (row: T) => Record<string, string | undefined>;
   rowClassName?: (row: T) => string | undefined;
   /**
    * Drop the column header row. For a short table whose columns are
@@ -73,6 +73,8 @@ export interface RecordTableProps<T> {
   hideHeader?: boolean;
   className?: string;
 }
+
+const ROWS_AT_ONCE = 100;
 
 const STRIPE_CLASS: Record<RecordStripe, string> = {
   critical: 'bg-critical',
@@ -99,7 +101,6 @@ export function RecordTable<T>({
   actions,
   stackActions = false,
   rowActionLabel,
-  rowAttributes,
   rowClassName,
   hideHeader = false,
   className,
@@ -120,8 +121,18 @@ export function RecordTable<T>({
   const mobileColumns = columns.filter((column) => column.showOnMobile);
   const interactive = Boolean(onRowClick);
 
+  const tableRef = React.useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = React.useState(ROWS_AT_ONCE);
+  const waiting = rows.length - limit;
+  const showMore = () => {
+    flushSync(() => setLimit(limit + ROWS_AT_ONCE));
+    // The button moves down or goes, so whoever uses the keyboard goes on at the first new row.
+    tableRef.current?.querySelectorAll<HTMLElement>('.ns-record-table__row')[limit]?.focus();
+  };
+
   return (
     <div
+      ref={tableRef}
       className={cn('ns-record-table', className)}
       style={{
         ['--ns-rt-cols' as string]: tracks.join(' '),
@@ -141,12 +152,12 @@ export function RecordTable<T>({
         </div>
       )}
 
-      {rows.map((row) => {
+      {rows.slice(0, limit).map((row) => {
         const key = getRowKey(row);
+        const secondLine = subtitle?.(row);
         return (
           <div
             key={key}
-            {...(rowAttributes?.(row) ?? {})}
             {...(interactive
               ? {
                   role: 'button' as const,
@@ -160,7 +171,7 @@ export function RecordTable<T>({
                     }
                   },
                 }
-              : {})}
+              : { tabIndex: -1 })}
             className={cn(
               'ns-record-table__row group border-b border-border/60 transition-colors',
               interactive &&
@@ -175,8 +186,8 @@ export function RecordTable<T>({
             <div className={cn('min-w-0 py-6', stackActions && 'max-md:pb-3')}>
               {/* On a phone the title is often all that tells two rows apart, so it is shown whole. */}
               <div className="break-words text-[15px] font-semibold text-foreground md:truncate">{title(row)}</div>
-              {subtitle ? (
-                <div className="mt-1.5 truncate text-[13px] text-muted-foreground">{subtitle(row)}</div>
+              {secondLine ? (
+                <div className="mt-1.5 truncate text-[13px] text-muted-foreground">{secondLine}</div>
               ) : null}
               {mobileColumns.length > 0 ? (
                 <div className="mt-2.5 flex flex-wrap items-center gap-3 md:hidden">
@@ -225,6 +236,17 @@ export function RecordTable<T>({
           </div>
         );
       })}
+
+      {waiting > 0 ? (
+        <div className="col-span-full flex items-center justify-between gap-4 py-5 text-sm text-muted-foreground">
+          <span>
+            {limit.toLocaleString()} of {rows.length.toLocaleString()}
+          </span>
+          <Button variant="outline" size="sm" onClick={showMore}>
+            Show {Math.min(waiting, ROWS_AT_ONCE)} more
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

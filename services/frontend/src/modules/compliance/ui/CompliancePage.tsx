@@ -34,6 +34,7 @@ import type {
   ComplianceReadinessControl,
 } from '@/modules/security-ops/types';
 import { describeError } from '@shared/lib/apiError';
+import { formatDay, formatMoment } from '@shared/lib/formatDay';
 import { toastService } from '@shared/services/toastService';
 import { LoadError } from '@shared/ui/LoadState';
 
@@ -281,7 +282,7 @@ function FrameworkDashboard({ framework }: { framework: ComplianceFrameworkReadi
         {inactive > 0
           ? ` ${inactive} control${inactive === 1 ? ' is' : 's are'} not in the active readiness denominator.`
           : ''}
-        {latestCheckAt ? ` Latest check ${new Date(latestCheckAt).toLocaleDateString()}.` : ' No agent check has been recorded yet.'}
+        {latestCheckAt ? ` Latest check ${formatDay(latestCheckAt)}.` : ' No agent check has been recorded yet.'}
       </p>
 
       {/* Only the two outcomes that ask for work carry colour. "Passed" stays
@@ -384,7 +385,6 @@ function ControlList({
               <button
                 type="button"
                 data-group-toggle="true"
-                data-tour={group.controls.some((control) => control.outcome === 'needs_action') ? 'compliance-group-needs-action' : undefined}
                 onClick={() => toggleGroup(group.label)}
                 aria-expanded={!isCollapsed}
                 className="flex flex-1 items-center gap-3 text-left"
@@ -425,9 +425,6 @@ function ControlList({
                 title={(control) => control.title}
                 subtitle={(control) => <ControlMeta control={control} />}
                 rowActionLabel={(control) => `Open control ${control.id}: ${control.title}`}
-                rowAttributes={(control) => ({
-                  'data-tour': control.outcome === 'needs_action' ? 'compliance-control-needs-action' : undefined,
-                })}
                 rowClassName={(control) => (control.monitoring.state === 'excluded' ? 'opacity-75' : undefined)}
                 onRowClick={(control) => onOpenControl(frameworkKey, control.id)}
                 columns={[
@@ -449,7 +446,7 @@ function ControlList({
                       const freshness = control.evidenceFreshness.stale
                         ? 'stale'
                         : latestCheck
-                          ? `checked ${new Date(latestCheck.createdAt).toLocaleDateString()}`
+                          ? `checked ${formatDay(latestCheck.createdAt)}`
                           : 'no check';
                       return (
                         <span className="block font-mono text-[11px] tabular-nums">
@@ -645,7 +642,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
 
   if (error && !readiness) {
     return (
-      <ListPageShell title="Compliance" data-tour="compliance-page">
+      <ListPageShell title="Compliance">
         <LoadError subject="your controls" error={error} onRetry={() => void refetch()} />
       </ListPageShell>
     );
@@ -660,12 +657,11 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
           ? {
               label: 'Last updated',
               value: (
-                <span className="text-[13px] font-medium">{new Date(readiness.generatedAt).toLocaleString()}</span>
+                <span className="text-[13px] font-medium">{formatMoment(readiness.generatedAt)}</span>
               ),
             }
           : undefined
       }
-      data-tour="compliance-page"
     >
       {isLoading ? (
         <ListSkeleton label="Reading your controls" />
@@ -684,8 +680,8 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
         <>
           {/* Framework is context, page mode is depth — both the shared status
               strip, both bone, so the page never grows a second tab language. */}
-          <div className="mb-6 flex flex-col gap-1.5" data-tour="compliance-frameworks">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-muted-foreground/70">
+          <div className="mb-6 flex flex-col gap-1.5">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-muted-foreground">
               Framework
             </span>
             <StatusTabs
@@ -693,7 +689,6 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
               tone="bone"
               value={selectedFramework.key}
               onChange={selectFramework}
-              itemAttributes={(item) => ({ 'data-tour': `compliance-framework-${item.value}` })}
               items={frameworks.map((framework) => ({ value: framework.key, label: framework.label }))}
             />
           </div>
@@ -704,7 +699,6 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
             tone="bone"
             value={pageMode}
             onChange={(value) => setPageMode(value as PageMode)}
-            itemAttributes={(item) => ({ 'data-tour': `compliance-tab-${item.value}` })}
             items={[
               { value: 'controls', label: 'Controls' },
               { value: 'evidence', label: 'Evidence' },

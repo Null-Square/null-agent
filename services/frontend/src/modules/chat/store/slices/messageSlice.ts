@@ -110,9 +110,3 @@ export const messageReducer = (
       return state;
   }
 };
-
-export const messageSelectors = {
-  all: (state: MessageState) => state.items,
-  byId: (state: MessageState, id: string) =>
-    state.items.find((message) => message.id === id),
-};

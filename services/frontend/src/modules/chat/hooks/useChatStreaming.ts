@@ -32,7 +32,6 @@ import type { Coalescer } from '@modules/chat/store/coalesce';
 import { decodeSseChunk } from '@modules/chat/store/streamUtils';
 import { useQueryClient } from '@tanstack/react-query';
 import { shouldPreferSessionSnapshot } from '@modules/chat/lib/sessionSnapshot';
-import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
 const swallowError = (): void => {};
 export interface UseChatStreamingOptions {
@@ -249,7 +248,6 @@ export const useChatStreaming = ({
             }
             dispatch(sessionActions.setStreamConnected(true));
             markStreamActivity('ping');
-            logWorkbenchDebug('stream.open', { sessionId: session });
             // Refresh session state directly instead of blindly setting idle
             // This ensures we respect paused or other server-side states
             if (session) {
@@ -258,7 +256,6 @@ export const useChatStreaming = ({
                 exact: true,
                 type: 'active',
               }).catch(swallowError);
-              logWorkbenchDebug('stream.open.refetch', { sessionId: session });
             }
           };
 
@@ -321,7 +318,7 @@ export const useChatStreaming = ({
             }
             dispatch(sessionActions.setLoading(true));
             
-            // SSE â†’ Query Cache: patch running status
+            // The stream says it runs: so does the cached session.
             // PAUSE PROTECTION: Block if paused/awaiting states are set
             // This prevents SSE from overwriting paused states
           });
@@ -351,7 +348,7 @@ export const useChatStreaming = ({
               }
               dispatch(sessionActions.setLoading(true));
               
-              // SSE â†’ Query Cache: patch running status
+              // The stream says it runs: so does the cached session.
               // PAUSE PROTECTION: Block if paused/awaiting states are set
             }
           });
@@ -440,21 +437,12 @@ export const useChatStreaming = ({
             if (!snapshot || !session) {
               return;
             }
-            logWorkbenchDebug('stream.bootstrap.received', summarizeSessionSnapshot(snapshot));
             queryClient.setQueryData<ChatSessionSnapshot | undefined>(
               ['ai-agent-session', session],
               (previous) => {
                 const isNewer = shouldPreferSessionSnapshot(previous, snapshot);
                 // The stream leaves out what takes time to collect, such as the report. What is known of it stays.
                 const nextSnapshot = isNewer ? { ...previous, ...snapshot } : previous ?? snapshot;
-                logWorkbenchDebug(
-                  isNewer ? 'stream.bootstrap.applied' : 'stream.bootstrap.ignored',
-                  {
-                    sessionId: session,
-                    previous: summarizeSessionSnapshot(previous),
-                    incoming: summarizeSessionSnapshot(snapshot),
-                  },
-                );
                 return nextSnapshot;
               },
             );

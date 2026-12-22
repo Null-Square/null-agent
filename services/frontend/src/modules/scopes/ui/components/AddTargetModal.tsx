@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Button, Input, Modal, ModalContent, ModalFooter } from '@null-ai/design-tokens/ui';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { Button, Code, Input, Modal, ModalContent, ModalFooter } from '@null-ai/design-tokens/ui';
 import {
   isDomainName,
   networkTargetKind,
@@ -22,7 +22,7 @@ interface AddTargetModalProps {
 }
 
 type Reading =
-  | { target: Omit<PendingTarget, 'key'>; note: string }
+  | { target: Omit<PendingTarget, 'key'>; note: ReactNode }
   | { problem: string };
 
 /**
@@ -47,7 +47,13 @@ const readTarget = (
       case 'private':
         return {
           target: { type: 'cidr', value },
-          note: 'A private network needs no proof. It is tested from a private runner inside it, never from this computer.',
+          note: (
+            <>
+              A private network needs no proof, but nothing reaches it until you name it in{' '}
+              <Code>NULL_AI_PRIVATE_NETWORKS</Code> in the <Code>.env</Code> file and run{' '}
+              <Code>docker compose up -d</Code>. Do that first, then save.
+            </>
+          ),
         };
       case 'address':
         return { target: { type: 'cidr', value }, note: 'You verify it after saving, with a file the address serves.' };

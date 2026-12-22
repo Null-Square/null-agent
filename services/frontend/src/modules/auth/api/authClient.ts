@@ -20,8 +20,6 @@ export interface ProfileData {
 }
 
 export interface UserPreferences {
-  theme?: 'light' | 'dark' | 'system';
-  language?: string;
   onboardingCompletedAt?: string;
   onboardingPostponedAt?: string;
   onboardingProgress?: {

@@ -20,7 +20,6 @@ export type OrgCapability =
   | "org.evidence.write"
   | "org.credentials.write"
   | "org.integration.manage"
-  | "org.runner.manage"
   | "org.automation.manage"
   | "org.compliance.evidence.manage"
   | "org.audit.read";

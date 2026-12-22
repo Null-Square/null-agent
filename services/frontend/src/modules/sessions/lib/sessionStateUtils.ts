@@ -32,7 +32,6 @@ export interface EffectiveSessionRuntime {
     | 'executing'
     | 'waiting_approval'
     | 'waiting_credits'
-    | 'waiting_runner'
     | 'waiting_prerequisite'
     | 'recovering'
     | 'completed'
@@ -67,18 +66,6 @@ export function getStatusActions(input: SessionPresentationInput = {}): SessionA
 
 export const getSessionActions = getStatusActions;
 
-export function isSessionBusy(input?: SessionPresentationInput): boolean {
-  return resolveSessionPresentation(input).condition === 'executing';
-}
-
-export function isSessionPaused(input?: SessionPresentationInput): boolean {
-  return resolveSessionPresentation(input).desiredExecution === 'stopped';
-}
-
 export function canAcceptInput(input: SessionPresentationInput = {}): boolean {
   return canAcceptSessionInput(input);
-}
-
-export function isSessionComplete(input: SessionPresentationInput = {}): boolean {
-  return resolveSessionPresentation(input).condition === 'completed';
 }

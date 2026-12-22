@@ -75,7 +75,6 @@ describe('AutomationDetailPage', () => {
         modelCategory: 'medium',
         workflowDiscipline: 'compliance',
         complianceFrameworkKey: 'soc2',
-        executionTarget: 'cloud',
         goal: 'Attack surface discovery for the production scope',
         triggerType: 'scheduled',
         triggerConfig: { type: 'scheduled', cron: '0 0 * * *', timezone: 'UTC' },

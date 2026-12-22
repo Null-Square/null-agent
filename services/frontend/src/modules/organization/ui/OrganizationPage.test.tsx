@@ -166,13 +166,14 @@ describe('OrganizationPage', () => {
     expect(screen.queryByTestId('model-settings')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /model/i }));
 
-    expect(screen.getByTestId('model-settings')).toHaveTextContent('/settings');
+    // ChatGPT sends the browser back to this address, so it has to open the same tab.
+    expect(screen.getByTestId('model-settings')).toHaveTextContent('/settings?tab=model');
     expect(screen.queryByRole('heading', { name: /organization details/i })).toBeNull();
   });
 
   it('opens the Model tab when ChatGPT sends the browser back', () => {
     render(
-      <MemoryRouter initialEntries={['/settings?chatgpt=connected']}>
+      <MemoryRouter initialEntries={['/settings?tab=model&chatgpt=connected']}>
         <OrganizationPage />
       </MemoryRouter>,
     );

@@ -112,13 +112,7 @@ export const FULL_EXPLOITATION_CONDITIONS = [
   'Do not enable this mode for production targets.',
 ];
 
-/**
- * Only the parts of the contract this page can move.
- *
- * `executionNetwork` is carried through unchanged: binding a private runner is
- * a separate decision about where tests run from, and the scope column this
- * compares is not what that binding writes.
- */
+/** Only the parts of the contract this page can move. */
 const buildContract = ({ roots, exclusions, ...rest }: ScopeContract): ScopeContract => ({
   roots: roots.map(({ type, value }) => ({ type, value })),
   exclusions: exclusions.map(({ type, value }) => ({ type, value })),
@@ -174,7 +168,6 @@ export function useScopeDraft(
     () => scope?.complianceFrameworks ?? [],
     [scope?.complianceFrameworks],
   );
-  const executionNetwork = scope?.executionNetwork ?? 'cloud';
 
   const impactTolerance = draft.impactTolerance ?? serverImpact;
   const mission = draft.mission !== undefined ? draft.mission : serverMission;
@@ -202,13 +195,11 @@ export function useScopeDraft(
       roots: targets,
       exclusions,
       impactTolerance: serverImpact,
-      executionNetwork,
     });
     const next = buildContract({
       roots: effectiveTargets,
       exclusions: effectiveExclusions,
       impactTolerance,
-      executionNetwork,
     });
     return findScopeWideningReasons(authorized, next);
   }, [
@@ -216,7 +207,6 @@ export function useScopeDraft(
     targets,
     exclusions,
     serverImpact,
-    executionNetwork,
     effectiveTargets,
     effectiveExclusions,
     impactTolerance,

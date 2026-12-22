@@ -9,7 +9,7 @@ export function CodeBlock({ code }: { code: string }) {
       {/* It scrolls, so the keyboard must be able to reach it. */}
       <pre
         tabIndex={0}
-        className="scrollbar-slim overflow-x-auto border border-border bg-surface-inset p-4 pr-20 font-mono text-[12.5px] leading-[1.75] text-foreground"
+        className="scrollbar-slim overflow-x-auto border border-border bg-muted p-4 pr-20 font-mono text-[12.5px] leading-[1.75] text-foreground"
       >
         <code>{code}</code>
       </pre>

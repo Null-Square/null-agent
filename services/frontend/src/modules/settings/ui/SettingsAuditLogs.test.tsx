@@ -85,7 +85,7 @@ describe('SettingsAuditLogs', () => {
         createdAt: new Date().toISOString(),
         actorId: 'user-1',
         actorType: 'user',
-        action: 'create_scope',
+        action: 'scope.created',
         resourceType: 'scope',
         resourceId: 'scope-1',
         changes: {},
@@ -106,9 +106,9 @@ describe('SettingsAuditLogs', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('create_scope')).toBeInTheDocument();
+    expect(screen.getByText('scope.created')).toBeInTheDocument();
     expect(screen.getByText('scope')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/create_scope/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/scope\.created/)).toBeInTheDocument();
   });
 
   it('opens details sheet on row click', async () => {

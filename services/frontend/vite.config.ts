@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode: _mode }) => ({
+export default defineConfig({
   server: {
     // This computer only: the proxy below reaches the API as localhost, so a dev server open to the
     // network would open the API to it too (localHostOnly in the backend).
@@ -13,8 +13,6 @@ export default defineConfig(({ mode: _mode }) => ({
     strictPort: true,
     // As nginx.conf does: the backend sees the Host the browser sent, and compares it with the page.
     proxy: {
-      // A private runner keeps one WebSocket open here.
-      '/api/app/runner-agent': { target: 'http://localhost:3001', ws: true },
       '/api': 'http://localhost:3001',
       // Sign in with ChatGPT returns the browser here; the backend checks the one-time state.
       '/auth/callback': 'http://localhost:3001',
@@ -36,20 +34,9 @@ export default defineConfig(({ mode: _mode }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-  test: {
-    exclude: ['node_modules', 'tests/e2e/**'],
-    globals: true,
-    environment: "jsdom",
-    setupFiles: "./tests/setup.ts",
-    coverage: {
-      provider: "v8",
-      reporter: ["text", "html"],
-      reportsDirectory: "./tests/coverage",
-    },
-  },
   build: {
     // Not the usual "assets": /assets is a page of the app, and nginx would look for a file there.
     assetsDir: 'static',
     assetsInlineLimit: 0, // Don't inline assets
   },
-}));
+});

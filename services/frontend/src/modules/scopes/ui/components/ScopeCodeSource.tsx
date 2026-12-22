@@ -87,7 +87,7 @@ export default function ScopeCodeSourcePanel({ scopeId, canManage }: { scopeId: 
   const commit = shortCommit(codeSource?.headCommit ?? null);
 
   const state = !codeSource ? (
-    <StatusPill tone="neutral" showDot={false}>None</StatusPill>
+    <StatusPill tone="neutral">None</StatusPill>
   ) : codeSource.status === 'cloning' ? (
     <StatusPill tone="signal">Cloning</StatusPill>
   ) : codeSource.status === 'failed' ? (

@@ -28,7 +28,6 @@ export function ScopeSwitcher({
   return (
     <Select value={activeScopeId ?? ''} onValueChange={setActiveScopeId} onOpenChange={onOpenChange}>
       <SelectTrigger
-        data-tour="scope-selector"
         aria-label={`Scope: ${activeName}. Switch scope`}
         title={activeName}
         className={cn(

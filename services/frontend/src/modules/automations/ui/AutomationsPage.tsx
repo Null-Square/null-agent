@@ -16,19 +16,22 @@ import {
 import { useOrgPermissions } from '@modules/permissions';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { useListFilters } from '@shared/hooks/useListFilters';
 import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { Edit2, Pause, Play, StepForward, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeTrigger } from '../lib/trigger';
 import { useAutomationActions } from '../lib/useAutomationActions';
 import AutomationFormModal from './components/AutomationFormModal';
 
-type StateFilter = 'all' | 'active' | 'paused';
-type TriggerFilter = 'all' | 'schedule' | 'event';
+const FILTERS = {
+  state: ['all', 'active', 'paused'],
+  trigger: ['all', 'schedule', 'event'],
+} as const;
 
-const triggerKind = ({ triggerType }: Automation): TriggerFilter => (triggerType === 'event' ? 'event' : 'schedule');
+const triggerKind = ({ triggerType }: Automation) => (triggerType === 'event' ? 'event' : 'schedule');
 
 /**
  * AutomationsPage — the assessments of the chosen scope that start by themselves.
@@ -41,33 +44,23 @@ export default function AutomationsPage() {
   const canManageAutomations = useOrgPermissions().has('org.automation.manage');
   const actions = useAutomationActions();
 
-  const visibleAutomations = useMemo(
-    () =>
-      activeScopeId
-        ? (automations ?? []).filter((automation) => automation.scopeId === activeScopeId)
-        : [],
-    [activeScopeId, automations],
-  );
+  const visibleAutomations = activeScopeId
+    ? (automations ?? []).filter((automation) => automation.scopeId === activeScopeId)
+    : [];
 
   const [showCreate, setShowCreate] = useState(false);
   const [editingAutomation, setEditingAutomation] = useState<Automation | null>(null);
-  const [search, setSearch] = useState('');
-  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
-  const [triggerFilter, setTriggerFilter] = useState<TriggerFilter>('all');
+  const { search, setSearch, filters, setFilter, finds, isNarrowed, clear } = useListFilters(FILTERS);
 
   const activeCount = visibleAutomations.filter((automation) => automation.isActive).length;
   const scheduledCount = visibleAutomations.filter((automation) => triggerKind(automation) === 'schedule').length;
 
-  const filteredAutomations = useMemo(() => visibleAutomations.filter((automation) => {
-    if (stateFilter === 'active' && !automation.isActive) return false;
-    if (stateFilter === 'paused' && automation.isActive) return false;
-    if (triggerFilter !== 'all' && triggerKind(automation) !== triggerFilter) return false;
-    if (!search.trim()) return true;
-    const query = search.trim().toLowerCase();
-    return `${automation.name} ${automation.goal}`.toLowerCase().includes(query);
-  }), [search, stateFilter, triggerFilter, visibleAutomations]);
-
-  const hasQuery = Boolean(search.trim()) || stateFilter !== 'all' || triggerFilter !== 'all';
+  const filteredAutomations = visibleAutomations.filter(
+    (automation) =>
+      (filters.state === 'all' || automation.isActive === (filters.state === 'active')) &&
+      (filters.trigger === 'all' || triggerKind(automation) === filters.trigger) &&
+      finds(automation.name, automation.goal),
+  );
 
   if (error && !automations) {
     return (
@@ -83,7 +76,7 @@ export default function AutomationsPage() {
       description="Assessments that start by themselves, on a schedule or when something changes."
       actions={
         canManageAutomations && visibleAutomations.length > 0 ? (
-          <Button data-tour="automation-new" onClick={() => setShowCreate(true)}>
+          <Button onClick={() => setShowCreate(true)}>
             New automation
           </Button>
         ) : null
@@ -112,8 +105,8 @@ export default function AutomationsPage() {
                   <FacetSelect
                     aria-label="Filter by state"
                     label="All states"
-                    value={stateFilter}
-                    onChange={(value) => setStateFilter(value as StateFilter)}
+                    value={filters.state}
+                    onChange={(value) => setFilter('state', value)}
                     options={[
                       { value: 'all', label: 'All states', count: visibleAutomations.length },
                       { value: 'active', label: 'Active', count: activeCount, swatchClass: 'bg-primary' },
@@ -123,8 +116,8 @@ export default function AutomationsPage() {
                   <FacetSelect
                     aria-label="Filter by trigger"
                     label="All triggers"
-                    value={triggerFilter}
-                    onChange={(value) => setTriggerFilter(value as TriggerFilter)}
+                    value={filters.trigger}
+                    onChange={(value) => setFilter('trigger', value)}
                     options={[
                       { value: 'all', label: 'All triggers', count: visibleAutomations.length },
                       { value: 'schedule', label: 'On a schedule', count: scheduledCount },
@@ -141,28 +134,20 @@ export default function AutomationsPage() {
           <ListSkeleton label="Reading your automations" />
         ) : filteredAutomations.length === 0 ? (
           <ListEmptyState
-            variant={hasQuery ? 'filtered' : 'empty'}
-            icon={hasQuery ? 'search' : 'automations'}
-            title={hasQuery ? 'No automations match this query' : 'No automations yet'}
+            variant={isNarrowed ? 'filtered' : 'empty'}
+            icon={isNarrowed ? 'search' : 'automations'}
+            title={isNarrowed ? 'No automations match this query' : 'No automations yet'}
             description={
-              hasQuery
+              isNarrowed
                 ? 'Change the search or the filters to see more.'
                 : 'Test this scope every week, or whenever something new appears on it, without starting it by hand.'
             }
             action={
-              !hasQuery && canManageAutomations ? (
+              !isNarrowed && canManageAutomations ? (
                 <Button onClick={() => setShowCreate(true)}>New automation</Button>
               ) : undefined
             }
-            onClear={
-              hasQuery
-                ? () => {
-                    setSearch('');
-                    setStateFilter('all');
-                    setTriggerFilter('all');
-                  }
-                : undefined
-            }
+            onClear={isNarrowed ? clear : undefined}
           />
         ) : (
           <RecordTable
@@ -180,7 +165,6 @@ export default function AutomationsPage() {
               ].join(' · ')
             }
             rowActionLabel={(automation) => `Open automation: ${automation.name}`}
-            rowAttributes={(automation) => ({ 'data-tour': `automation-row-${automation.id}` })}
             onRowClick={(automation) => navigate(paths.automationDetail(automation.id))}
             columns={[
               {
@@ -191,7 +175,7 @@ export default function AutomationsPage() {
                   automation.isActive && automation.deferredReason ? (
                     <StatusPill tone="warning">Could not start</StatusPill>
                   ) : (
-                    <StatusPill tone={automation.isActive ? 'signal' : 'neutral'} pulse={automation.isActive}>
+                    <StatusPill tone={automation.isActive ? 'signal' : 'neutral'}>
                       {automation.isActive ? 'Active' : 'Paused'}
                     </StatusPill>
                   ),

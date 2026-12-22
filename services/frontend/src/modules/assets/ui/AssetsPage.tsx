@@ -1,4 +1,3 @@
-import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FacetSelect,
@@ -10,13 +9,21 @@ import {
   RecordTable,
   SeverityBadge,
 } from '@null-ai/design-tokens/ui';
-import { useAssetsQuery } from '@/modules/security-ops/api';
+import { LIST_LIMIT, useAssetsQuery } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
-import type { Asset, AssetFocusLabel } from '@/modules/security-ops/types';
+import type { Asset } from '@/modules/security-ops/types';
 import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
+import { useListFilters } from '@shared/hooks/useListFilters';
+import { formatDay } from '@shared/lib/formatDay';
+import { ListLimitNote } from '@shared/ui/ListLimitNote';
 import { LoadError } from '@shared/ui/LoadState';
 import { AssetKindBadge } from './components/AssetKindBadge';
+
+const FILTERS = {
+  kind: ['all', 'domain', 'ip', 'cloud_resource'],
+  focus: ['all', 'critical', 'high', 'medium', 'low'],
+} as const;
 
 const focusRank = (label?: string | null): number => {
   switch (label) {
@@ -44,49 +51,34 @@ const sortAssetsByFocus = (left: Asset, right: Asset): number => {
   return dateB - dateA;
 };
 
-// What we know about an asset beyond its name — the row's quiet second line.
-const assetContextLine = (asset: Asset): string => {
-  const facts: string[] = [];
-  if (asset.tags.length > 0) facts.push(asset.tags.join(', '));
-
-  return facts.length > 0 ? facts.join(' · ') : 'Live surface';
-};
-
+/** What is known about an asset beyond its name: its tags, or why it is worth a look. */
+const assetContextLine = (asset: Asset): string | undefined => asset.tags.join(', ') || asset.focus?.reasons?.[0];
 
 export default function AssetsPage() {
   const navigate = useNavigate();
   const { activeScopeId } = useScope();
   const paths = useAppPaths();
-  const [kindFilter, setKindFilter] = useState<'all' | 'domain' | 'ip' | 'cloud_resource'>('all');
-  const [focusFilter, setFocusFilter] = useState<'all' | AssetFocusLabel>('all');
-  const [search, setSearch] = useState('');
+  const { search, setSearch, filters, setFilter, finds, isNarrowed, clear } = useListFilters(FILTERS);
 
   const { data: assets, isLoading, error, refetch } = useAssetsQuery({ scopeId: activeScopeId });
-  const rawAssets = useMemo(() => assets ?? [], [assets]);
+  const rawAssets = assets ?? [];
+  const isCut = rawAssets.length >= LIST_LIMIT;
 
-  const filteredAssets = useMemo(() => rawAssets.filter((asset) => {
-    if (kindFilter !== 'all' && asset.kind !== kindFilter) return false;
-    if (focusFilter !== 'all' && (asset.focus?.label ?? 'low') !== focusFilter) return false;
-    if (!search.trim()) return true;
-    const query = search.trim().toLowerCase();
-    return [asset.value, ...(asset.tags ?? [])].some((value) => value.toLowerCase().includes(query));
-  }), [focusFilter, kindFilter, rawAssets, search]);
-
-  const sortedAssets = [...filteredAssets].sort(sortAssetsByFocus);
+  const sortedAssets = rawAssets
+    .filter(
+      (asset) =>
+        (filters.kind === 'all' || asset.kind === filters.kind) &&
+        (filters.focus === 'all' || (asset.focus?.label ?? 'low') === filters.focus) &&
+        finds(asset.value, ...asset.tags),
+    )
+    .sort(sortAssetsByFocus);
 
   const countKind = (kind: string) => rawAssets.filter((asset) => asset.kind === kind).length;
   const countFocus = (label: string) => rawAssets.filter((asset) => (asset.focus?.label ?? 'low') === label).length;
 
-  const hasQuery = Boolean(search.trim()) || kindFilter !== 'all' || focusFilter !== 'all';
-  const clearQuery = () => {
-    setSearch('');
-    setKindFilter('all');
-    setFocusFilter('all');
-  };
-
   if (error && !assets) {
     return (
-      <ListPageShell title="Assets" data-tour="assets-page">
+      <ListPageShell title="Assets">
         <LoadError subject="your assets" error={error} onRetry={() => void refetch()} />
       </ListPageShell>
     );
@@ -96,7 +88,6 @@ export default function AssetsPage() {
     <ListPageShell
       title="Assets"
       subtitle="Every host, service and endpoint your assessments have found."
-      data-tour="assets-page"
     >
       {rawAssets.length > 0 ? (
         <>
@@ -104,7 +95,7 @@ export default function AssetsPage() {
             className="mb-8"
             label="What you expose"
             items={[
-              { label: 'Assets', value: rawAssets.length },
+              { label: 'Assets', value: isCut ? `${LIST_LIMIT}+` : rawAssets.length },
               { label: 'Critical focus', value: countFocus('critical'), severity: 'critical' },
             ]}
           />
@@ -120,8 +111,8 @@ export default function AssetsPage() {
                 <FacetSelect
                   aria-label="Filter by type"
                   label="All types"
-                  value={kindFilter}
-                  onChange={(value) => setKindFilter(value as typeof kindFilter)}
+                  value={filters.kind}
+                  onChange={(value) => setFilter('kind', value)}
                   options={[
                     { value: 'all', label: 'All types', count: rawAssets.length },
                     { value: 'domain', label: 'Domains', count: countKind('domain') },
@@ -132,8 +123,8 @@ export default function AssetsPage() {
                 <FacetSelect
                   aria-label="Filter by focus"
                   label="All focus"
-                  value={focusFilter}
-                  onChange={(value) => setFocusFilter(value as typeof focusFilter)}
+                  value={filters.focus}
+                  onChange={(value) => setFilter('focus', value)}
                   options={[
                     { value: 'all', label: 'All focus', count: rawAssets.length },
                     { value: 'critical', label: 'Critical', count: countFocus('critical'), swatchClass: 'bg-critical' },
@@ -145,19 +136,22 @@ export default function AssetsPage() {
               </>
             }
           />
+          {isCut ? (
+            <ListLimitNote>Only the {LIST_LIMIT} assets seen last are listed and searched here.</ListLimitNote>
+          ) : null}
         </>
       ) : null}
 
       {isLoading ? (
         <ListSkeleton label="Mapping your surface" />
       ) : sortedAssets.length === 0 ? (
-        hasQuery ? (
+        isNarrowed ? (
           <ListEmptyState
             variant="filtered"
             icon="search"
             title="No assets match this query"
             description={`Your filters narrow ${rawAssets.length} assets down to none.`}
-            onClear={clearQuery}
+            onClear={clear}
           />
         ) : (
           <ListEmptyState
@@ -195,11 +189,9 @@ export default function AssetsPage() {
             {
               key: 'first-seen',
               header: 'First seen',
-              width: '110px',
-              mono: true,
+              width: '150px',
               align: 'end',
-              render: (asset) =>
-                asset.firstSeenAt ? new Date(asset.firstSeenAt).toLocaleDateString() : '—',
+              render: (asset) => (asset.firstSeenAt ? formatDay(asset.firstSeenAt) : '—'),
             },
           ]}
         />

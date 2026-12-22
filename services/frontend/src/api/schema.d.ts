@@ -41,13 +41,13 @@ export interface paths {
                                 /** @enum {string} */
                                 desiredExecution: "running" | "stopped";
                                 /** @enum {string} */
-                                condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                                condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                                 conditionReason?: string | null;
                                 userId?: string;
                                 /** @enum {string} */
                                 status: "idle" | "running" | "paused" | "completed" | "failed" | "error";
                                 /** @enum {string|null} */
-                                pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interaction_type?: "none";
                                 blocked_reason?: string | null;
@@ -163,7 +163,7 @@ export interface paths {
                                 /** @enum {string} */
                                 desiredExecution: "running" | "stopped";
                                 /** @enum {string} */
-                                condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                                condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                                 conditionReason?: string | null;
                                 /**
                                  * Format: uuid
@@ -180,7 +180,7 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "idle" | "running" | "paused" | "completed" | "failed" | "error";
                                 /** @enum {string|null} */
-                                pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                                pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interaction_type?: "none";
                                 blocked_reason?: string | null;
@@ -385,12 +385,12 @@ export interface paths {
                             /** @enum {string} */
                             desiredExecution: "running" | "stopped";
                             /** @enum {string} */
-                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                             conditionReason?: string | null;
                             accepted?: boolean;
                             status: ("idle" | "running" | "paused" | "completed" | "failed" | "error") | "stale_phase_session";
                             /** @enum {string|null} */
-                            pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interaction_type?: "none";
                             blocked_reason?: string | null;
@@ -415,12 +415,12 @@ export interface paths {
                             /** @enum {string} */
                             desiredExecution: "running" | "stopped";
                             /** @enum {string} */
-                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                             conditionReason?: string | null;
                             accepted?: boolean;
                             status: ("idle" | "running" | "paused" | "completed" | "failed" | "error") | "stale_phase_session";
                             /** @enum {string|null} */
-                            pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interaction_type?: "none";
                             blocked_reason?: string | null;
@@ -477,14 +477,14 @@ export interface paths {
                             /** @enum {string} */
                             desiredExecution: "running" | "stopped";
                             /** @enum {string} */
-                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                             conditionReason?: string | null;
                             success: boolean;
                             started: boolean;
                             /** @enum {string} */
                             status: "idle" | "running" | "paused" | "completed" | "failed" | "error";
                             /** @enum {string|null} */
-                            pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interaction_type?: "none";
                             blocked_reason?: string | null;
@@ -543,14 +543,14 @@ export interface paths {
                             /** @enum {string} */
                             desiredExecution: "running" | "stopped";
                             /** @enum {string} */
-                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_runner" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
+                            condition: "executing" | "waiting_approval" | "waiting_credits" | "waiting_prerequisite" | "recovering" | "completed" | "idle";
                             conditionReason?: string | null;
                             success: boolean;
                             stopped: boolean;
                             /** @enum {string} */
                             status: "idle" | "running" | "paused" | "completed" | "failed" | "error";
                             /** @enum {string|null} */
-                            pause_reason?: "manual" | "approval" | "credits" | "runner" | "system" | null;
+                            pause_reason?: "manual" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interaction_type?: "none";
                             blocked_reason?: string | null;
@@ -1436,7 +1436,7 @@ export interface paths {
                                 /** Format: uuid */
                                 userId: string;
                                 /** @enum {string} */
-                                type: "task_completed" | "action_required" | "credits_low" | "session_error" | "system";
+                                type: "task_completed" | "action_required" | "session_error" | "system";
                                 title: string;
                                 message: string;
                                 link?: string | null;
@@ -1659,7 +1659,7 @@ export interface paths {
             parameters: {
                 query?: {
                     scopeId?: string;
-                    status?: ("queued" | "running" | "paused" | "completed" | "failed" | "cancelled") | "all";
+                    status?: ("running" | "paused" | "completed" | "failed" | "cancelled") | "all";
                     trigger?: ("manual" | "scheduled" | "event") | "all";
                     limit?: string;
                 };
@@ -1694,8 +1694,6 @@ export interface paths {
                             modelCategory?: "low" | "medium" | "high" | "extra_high" | null;
                             title?: string | null;
                             goal: string;
-                            /** @enum {string} */
-                            executionTarget?: "cloud" | "scope_runner";
                             /** @enum {string} */
                             workflowDiscipline?: "pentest" | "compliance" | "code_review";
                             /** @enum {string|null} */
@@ -1754,9 +1752,9 @@ export interface paths {
                                 };
                             } | null;
                             /** @enum {string} */
-                            status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                            status: "running" | "paused" | "completed" | "failed" | "cancelled";
                             /** @enum {string|null} */
-                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interactionType?: "none" | "plan_approval";
                             awaitingPlanApproval?: boolean;
@@ -1768,12 +1766,6 @@ export interface paths {
                             impactTolerance?: "non_destructive" | "poc" | "full";
                             findingsDiscovered?: number;
                             inventoryChanges?: string;
-                            /** Format: uuid */
-                            runnerId?: string | null;
-                            runnerName?: string | null;
-                            queuedAt?: string | null;
-                            /** @enum {string|null} */
-                            capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                             startedAt?: string | null;
                             completedAt?: string | null;
                             createdAt?: string | null;
@@ -1817,8 +1809,6 @@ export interface paths {
                         /** @enum {string} */
                         modelCategory?: "low" | "medium" | "high" | "extra_high";
                         /** @enum {string} */
-                        executionTarget?: "cloud" | "scope_runner";
-                        /** @enum {string} */
                         trigger?: "manual" | "scheduled" | "event";
                         vars?: {
                             [key: string]: unknown;
@@ -1853,8 +1843,6 @@ export interface paths {
                                 modelCategory?: "low" | "medium" | "high" | "extra_high" | null;
                                 title?: string | null;
                                 goal: string;
-                                /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
                                 /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
@@ -1913,9 +1901,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -1927,36 +1915,14 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
                             };
                             /** Format: uuid */
                             sessionId: string | null;
-                            policySlug?: string | null;
                             warnings?: string[];
                             idempotentReplay?: boolean;
-                            runner?: {
-                                /** Format: uuid */
-                                id: string;
-                                name: string;
-                                type?: string;
-                                status?: string;
-                            } | null;
-                            scheduling?: {
-                                /** @enum {string} */
-                                state: "queued" | "preparing" | "started";
-                                /** @enum {string|null} */
-                                reason: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
-                                submittedAt: string | null;
-                                estimatedStart: string | null;
-                            };
                         };
                     };
                 };
@@ -2046,8 +2012,6 @@ export interface paths {
                                 title?: string | null;
                                 goal: string;
                                 /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
-                                /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
                                 codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -2105,9 +2069,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2119,36 +2083,14 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
                             };
                             /** Format: uuid */
                             sessionId: string | null;
-                            policySlug?: string | null;
                             warnings?: string[];
                             idempotentReplay?: boolean;
-                            runner?: {
-                                /** Format: uuid */
-                                id: string;
-                                name: string;
-                                type?: string;
-                                status?: string;
-                            } | null;
-                            scheduling?: {
-                                /** @enum {string} */
-                                state: "queued" | "preparing" | "started";
-                                /** @enum {string|null} */
-                                reason: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
-                                submittedAt: string | null;
-                                estimatedStart: string | null;
-                            };
                             codeReview: {
                                 repository: string;
                                 immutableCommitSha: string;
@@ -2187,8 +2129,6 @@ export interface paths {
                                 title?: string | null;
                                 goal: string;
                                 /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
-                                /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
                                 codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -2246,9 +2186,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2260,36 +2200,14 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
                             };
                             /** Format: uuid */
                             sessionId: string | null;
-                            policySlug?: string | null;
                             warnings?: string[];
                             idempotentReplay?: boolean;
-                            runner?: {
-                                /** Format: uuid */
-                                id: string;
-                                name: string;
-                                type?: string;
-                                status?: string;
-                            } | null;
-                            scheduling?: {
-                                /** @enum {string} */
-                                state: "queued" | "preparing" | "started";
-                                /** @enum {string|null} */
-                                reason: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
-                                submittedAt: string | null;
-                                estimatedStart: string | null;
-                            };
                             codeReview: {
                                 repository: string;
                                 immutableCommitSha: string;
@@ -2328,8 +2246,6 @@ export interface paths {
                                 title?: string | null;
                                 goal: string;
                                 /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
-                                /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
                                 codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -2387,9 +2303,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -2401,36 +2317,14 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
                             };
                             /** Format: uuid */
                             sessionId: string | null;
-                            policySlug?: string | null;
                             warnings?: string[];
                             idempotentReplay?: boolean;
-                            runner?: {
-                                /** Format: uuid */
-                                id: string;
-                                name: string;
-                                type?: string;
-                                status?: string;
-                            } | null;
-                            scheduling?: {
-                                /** @enum {string} */
-                                state: "queued" | "preparing" | "started";
-                                /** @enum {string|null} */
-                                reason: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
-                                submittedAt: string | null;
-                                estimatedStart: string | null;
-                            };
                             codeReview: {
                                 repository: string;
                                 immutableCommitSha: string;
@@ -2521,8 +2415,6 @@ export interface paths {
                             title?: string | null;
                             goal: string;
                             /** @enum {string} */
-                            executionTarget?: "cloud" | "scope_runner";
-                            /** @enum {string} */
                             workflowDiscipline?: "pentest" | "compliance" | "code_review";
                             /** @enum {string|null} */
                             codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -2580,9 +2472,9 @@ export interface paths {
                                 };
                             } | null;
                             /** @enum {string} */
-                            status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                            status: "running" | "paused" | "completed" | "failed" | "cancelled";
                             /** @enum {string|null} */
-                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                            pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                             /** @enum {string} */
                             interactionType?: "none" | "plan_approval";
                             awaitingPlanApproval?: boolean;
@@ -2594,12 +2486,6 @@ export interface paths {
                             impactTolerance?: "non_destructive" | "poc" | "full";
                             findingsDiscovered?: number;
                             inventoryChanges?: string;
-                            /** Format: uuid */
-                            runnerId?: string | null;
-                            runnerName?: string | null;
-                            queuedAt?: string | null;
-                            /** @enum {string|null} */
-                            capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                             startedAt?: string | null;
                             completedAt?: string | null;
                             createdAt?: string | null;
@@ -3109,8 +2995,6 @@ export interface paths {
                                 title?: string | null;
                                 goal: string;
                                 /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
-                                /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
                                 codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -3168,9 +3052,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -3182,19 +3066,12 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
                             };
                             /** Format: uuid */
                             sessionId: string;
-                            policySlug?: string | null;
                         };
                     };
                 };
@@ -3328,8 +3205,6 @@ export interface paths {
                                 title?: string | null;
                                 goal: string;
                                 /** @enum {string} */
-                                executionTarget?: "cloud" | "scope_runner";
-                                /** @enum {string} */
                                 workflowDiscipline?: "pentest" | "compliance" | "code_review";
                                 /** @enum {string|null} */
                                 codeReviewOperation?: "repository_review" | "pull_request_review" | "finding_fix" | null;
@@ -3387,9 +3262,9 @@ export interface paths {
                                     };
                                 } | null;
                                 /** @enum {string} */
-                                status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+                                status: "running" | "paused" | "completed" | "failed" | "cancelled";
                                 /** @enum {string|null} */
-                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "runner" | "system" | null;
+                                pauseReason?: "manual" | "awaiting_user" | "approval" | "credits" | "system" | null;
                                 /** @enum {string} */
                                 interactionType?: "none" | "plan_approval";
                                 awaitingPlanApproval?: boolean;
@@ -3401,12 +3276,6 @@ export interface paths {
                                 impactTolerance?: "non_destructive" | "poc" | "full";
                                 findingsDiscovered?: number;
                                 inventoryChanges?: string;
-                                /** Format: uuid */
-                                runnerId?: string | null;
-                                runnerName?: string | null;
-                                queuedAt?: string | null;
-                                /** @enum {string|null} */
-                                capacityWaitReason?: "waiting_for_capacity" | "waiting_for_plan_slot" | "preparing_secure_environment" | "launch_recovered" | "unable_to_schedule_safely" | null;
                                 startedAt?: string | null;
                                 completedAt?: string | null;
                                 createdAt?: string | null;
@@ -3919,265 +3788,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/app/context-setup/org/generate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Compile organization brief draft
-         * @description Compiles an organization context brief from structured questionnaire answers. Response is plain text.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        answers: {
-                            businessContext?: string;
-                            sensitiveDataTypes?: string[];
-                            sensitiveDataWhere?: string;
-                            compliance?: string[];
-                            pciDssProfile?: string;
-                            hardNoActions?: string;
-                            escalationContact?: string;
-                            escalationSla?: string;
-                        };
-                    };
-                };
-            };
-            responses: {
-                /** @description Compiled draft output */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/plain": string;
-                    };
-                };
-                /** @description Invalid payload */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/app/context-setup/scope/generate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Compile draft scope rules-of-engagement without persisted scope
-         * @description Compiles a draft rules-of-engagement document from structured questionnaire answers and optional seed context. Response is plain text.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        answers: {
-                            excludedServices?: string[];
-                            excludedPaths?: string;
-                            forbiddenTechniques?: string;
-                            priorKnowledge?: string;
-                            operatorNotes?: string;
-                        };
-                        seed?: {
-                            scopeName?: string;
-                            targets?: string[];
-                            existingRoeDocument?: string;
-                        };
-                    };
-                };
-            };
-            responses: {
-                /** @description Compiled draft output */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/plain": string;
-                    };
-                };
-                /** @description Invalid payload */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/app/context-setup/scope/{id}/generate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Compile scope rules-of-engagement draft
-         * @description Compiles a scope rules-of-engagement document from structured questionnaire answers. Response is plain text.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        answers: {
-                            excludedServices?: string[];
-                            excludedPaths?: string;
-                            forbiddenTechniques?: string;
-                            priorKnowledge?: string;
-                            operatorNotes?: string;
-                        };
-                        seed?: {
-                            scopeName?: string;
-                            targets?: string[];
-                            existingRoeDocument?: string;
-                        };
-                    };
-                };
-            };
-            responses: {
-                /** @description Compiled draft output */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/plain": string;
-                    };
-                };
-                /** @description Invalid payload */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-                /** @description Unauthorized */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-                /** @description Scope not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            code?: string;
-                            message?: string;
-                        };
-                    };
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;

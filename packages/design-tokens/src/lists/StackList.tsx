@@ -110,7 +110,7 @@ export const StackList: React.FC<StackListProps> = ({
             )}
 
             {row.meta ? (
-              <span className="flex-none font-mono text-[12px] text-muted-foreground/60">
+              <span className="flex-none font-mono text-[12px] text-muted-foreground">
                 {row.meta}
               </span>
             ) : null}

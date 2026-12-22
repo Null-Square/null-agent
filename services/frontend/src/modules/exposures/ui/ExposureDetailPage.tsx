@@ -25,6 +25,7 @@ import {
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useHasCapability } from '@/modules/permissions';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import {
@@ -76,7 +77,7 @@ export default function ExposureDetailPage() {
 
   usePageTitle(data?.advisory.title ?? data?.advisory.cveId);
 
-  const backLink = <DetailBackLink label="Risks" onClick={() => navigate(paths.risksList)} />;
+  const backLink = <DetailBackLink label="Risks" onClick={() => navigate(listAsLeft(paths.risksList))} />;
 
   if (!data) return <RecordPlaceholder kind="risk" icon="findings" backLink={backLink} query={exposureQuery} />;
 

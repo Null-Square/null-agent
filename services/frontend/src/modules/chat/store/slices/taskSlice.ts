@@ -25,7 +25,3 @@ export const taskReducer = (
       return state;
   }
 };
-
-export const taskSelectors = {
-  current: (state: TaskState) => state.current,
-};

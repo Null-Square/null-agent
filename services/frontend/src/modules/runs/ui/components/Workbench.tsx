@@ -86,12 +86,9 @@ export function Workbench({ run, steps, sessionId, currentSessionId, backLink, o
           : <StatusPill tone={TONES[step.status]}>{PHASE_STATES[step.status].label}</StatusPill>
       }
       meta={
-        <>
-          <span>{run.executionTarget === 'scope_runner' ? `On ${run.runnerName ?? 'a private runner'}` : 'On this computer'}</span>
-          {isLive && contextUsed !== null ? (
-            <span title="How much of what the model can keep in mind is in use">Memory {contextUsed}% full</span>
-          ) : null}
-        </>
+        isLive && contextUsed !== null ? (
+          <span title="How much of what the model can keep in mind is in use">Memory {contextUsed}% full</span>
+        ) : null
       }
       actions={isLive && standing.canBeSteered ? <SessionControl size="sm" sessionId={sessionId} state={standing.state} /> : null}
       phases={

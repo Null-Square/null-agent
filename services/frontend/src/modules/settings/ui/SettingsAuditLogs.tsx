@@ -73,7 +73,7 @@ export default function SettingsAuditLogs() {
       <QueryBar
         search={actionFilter}
         onSearchChange={setActionFilter}
-        searchPlaceholder="Search actions — e.g. create_scope"
+        searchPlaceholder="Search actions, such as scope.created"
         aria-label="Filter audit log"
         facets={
           <>
@@ -215,7 +215,7 @@ export default function SettingsAuditLogs() {
                   Change payload
                 </span>
                 {selectedLog.changes && Object.keys(selectedLog.changes).length > 0 ? (
-                  <pre className="overflow-x-auto whitespace-pre-wrap border border-border bg-surface-inset p-4 font-mono text-[10px] text-foreground">
+                  <pre className="overflow-x-auto whitespace-pre-wrap border border-border bg-muted p-4 font-mono text-[10px] text-foreground">
                     {JSON.stringify(selectedLog.changes, null, 2)}
                   </pre>
                 ) : (
@@ -228,7 +228,7 @@ export default function SettingsAuditLogs() {
                   Metadata
                 </span>
                 {selectedLog.metadata && Object.keys(selectedLog.metadata).length > 0 ? (
-                  <pre className="overflow-x-auto whitespace-pre-wrap border border-border bg-surface-inset p-4 font-mono text-[10px] text-foreground">
+                  <pre className="overflow-x-auto whitespace-pre-wrap border border-border bg-muted p-4 font-mono text-[10px] text-foreground">
                     {JSON.stringify(selectedLog.metadata, null, 2)}
                   </pre>
                 ) : (

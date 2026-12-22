@@ -10,7 +10,6 @@ const TONES: Record<SessionDisplayKind, StatusTone> = {
   stopped: 'neutral',
   waiting_approval: 'warning',
   waiting_credits: 'warning',
-  waiting_runner: 'warning',
   waiting_prerequisite: 'warning',
   completed: 'success',
 };

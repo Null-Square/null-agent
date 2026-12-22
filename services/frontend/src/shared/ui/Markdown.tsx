@@ -66,8 +66,8 @@ const textOf = (node: SourceNode | undefined): string =>
 /** Sizes are relative, so that a chat, a finding and a report can each set their own text size. */
 const componentsWith = (findImage?: FindImage): Components => ({
   // The page has its own title, so the headings of a text start one level below it.
-  h1: ({ children }) => <h2 className="mb-[0.6em] mt-[1.8em] text-[1.45em] font-bold leading-tight tracking-tight text-heading first:mt-0">{children}</h2>,
-  h2: ({ children }) => <h3 className="mb-[0.6em] mt-[1.7em] text-[1.2em] font-bold leading-snug text-heading first:mt-0">{children}</h3>,
+  h1: ({ children }) => <h2 className="mb-[0.6em] mt-[1.8em] text-[1.45em] font-bold leading-tight tracking-tight text-foreground first:mt-0">{children}</h2>,
+  h2: ({ children }) => <h3 className="mb-[0.6em] mt-[1.7em] text-[1.2em] font-bold leading-snug text-foreground first:mt-0">{children}</h3>,
   h3: ({ children }) => <h4 className="mb-[0.5em] mt-[1.5em] text-[1.05em] font-semibold text-foreground first:mt-0">{children}</h4>,
   h4: ({ children }) => <h5 className="mb-[0.4em] mt-[1.3em] font-semibold text-foreground first:mt-0">{children}</h5>,
   p: ({ children }) => <p className="my-[1em] max-w-[80ch] first:mt-0 last:mb-0">{children}</p>,

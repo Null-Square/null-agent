@@ -12,7 +12,7 @@ const readBrandTheme = () => {
 
   const ground = token('--ns-bg', '#000000');
   const bone = token('--ns-fg', '#F5F5F7');
-  const line = token('--ns-line', 'rgba(245, 245, 247, 0.11)');
+  const line = token('--ns-border', 'rgba(245, 245, 247, 0.11)');
   const muted = token('--ns-fg-muted', 'rgba(245, 245, 247, 0.62)');
   const surface = token('--ns-card', '#08080A');
 
@@ -47,8 +47,7 @@ const loadMermaid = async (theme: Theme) => {
       // The text of a diagram can quote what a target answered: no scripts, no HTML, no click actions.
       securityLevel: 'strict',
       suppressErrorRendering: true,
-      fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--ns-sans').trim()
-        || 'Inter, system-ui, sans-serif',
+      fontFamily: 'Inter, system-ui, sans-serif',
       themeVariables: readBrandTheme(),
     });
     mermaid.setParseErrorHandler?.(() => undefined);

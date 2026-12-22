@@ -1,17 +1,8 @@
-/**
- * Phase 3: Real API hooks replacing @/mocks/hooks.
- *
- * Each hook calls the real backend REST API via fetchClient.
- * When the backend is unreachable, the query returns an empty
- * array/object so the UI stays functional (empty-state pages).
- *
- * Hook signatures match the mock hooks 1:1 so page imports only
- * need the path changed.
- */
+/** What the pages read from and write to the server: scopes, assets, risks, assessments, compliance. */
 import { queryOptions, useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
 import type { TargetProofMethod } from '@null-ai/contracts';
 import { fetchApi } from '@shared/api';
-import { describeError, toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import { saveBlob } from '@shared/lib/saveBlob';
 import { toastService } from '@shared/services/toastService';
 import type { WorkerTaskRecord } from '@/types/chat';
@@ -41,15 +32,11 @@ import type {
   StartWarning,
   Organization,
   OrganizationMember,
-  Runner,
-  RunnerDetail,
-  DeployRunnerResponse,
   RunActivitySummary,
   RunPhaseSessionEntry,
   ScopeAccessMaterial,
   AccessMaterialInput,
   DashboardOverviewV2,
-  ExecutionTarget,
   RunWorkflowDiscipline,
   ComplianceFrameworkKey,
   ComplianceEvidenceItem,
@@ -60,7 +47,6 @@ import type {
   ComplianceControlHistoryEvent,
   ComplianceMissingEvidenceItem,
   ComplianceReadinessResponse,
-  ComplianceReportHistoryItem,
   CodeReviewRunBundle,
   CodeReviewFixRequest,
   ExposureMatch,
@@ -93,9 +79,6 @@ export type {
   ScopeTarget,
   Organization,
   OrganizationMember,
-  Runner,
-  RunnerDetail,
-  DeployRunnerResponse,
   RunActivitySummary,
   RunPhaseSessionEntry,
   RiskListItem,
@@ -106,7 +89,6 @@ export type {
   ComplianceEvidenceItem,
   ComplianceMissingEvidenceItem,
   ComplianceReadinessResponse,
-  ComplianceReportHistoryItem,
   CodeReviewRunBundle,
   CodeReviewFixRequest,
   ExposureMatch,
@@ -118,6 +100,9 @@ export type {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The most assets or assessments the server sends for one list. */
+export const LIST_LIMIT = 500;
 
 async function apiGet<T>(path: string, params?: Record<string, unknown>): Promise<T> {
   const res = await fetchApi.get<T>(`/app${path}`, { params });
@@ -154,18 +139,6 @@ type FindingLifecycleRunResponse = {
   run: Run;
   sessionId: string | null;
   policySlug: string;
-  runner: {
-    id: string;
-    name: string;
-    type: string;
-    status: string;
-  } | null;
-  scheduling: {
-    state: 'queued' | 'preparing' | 'started';
-    reason: string | null;
-    submittedAt: string | null;
-    estimatedStart: null;
-  };
 };
 
 type PlanFeedbackResponse = {
@@ -292,22 +265,6 @@ export const useComplianceControlHistoryQuery = (
     enabled: options?.enabled ?? true,
   });
 
-export const useComplianceReportHistoryQuery = (
-  scopeId?: string | null,
-  framework?: ComplianceFrameworkKey | null,
-  options?: { enabled?: boolean },
-) => {
-  return useQuery({
-    queryKey: ['compliance-report-history', scopeId ?? null, framework ?? null],
-    queryFn: () =>
-      apiGet<{ reports: ComplianceReportHistoryItem[] }>('/compliance/reports', {
-        ...(scopeId ? { scopeId } : {}),
-        ...(framework ? { framework } : {}),
-      }).then((response) => response.reports),
-    enabled: options?.enabled ?? Boolean(scopeId),
-  });
-};
-
 export const useComplianceEvidenceQuery = (
   scopeId?: string | null,
   framework?: ComplianceFrameworkKey | null,
@@ -327,22 +284,6 @@ export const useComplianceEvidenceQuery = (
     // framework is an optional filter, not a requirement — the library passes a null
     // framework to list all evidence for the scope.
     enabled: options?.enabled ?? Boolean(scopeId),
-  });
-};
-
-export const useComplianceMissingEvidenceQuery = (
-  scopeId?: string | null,
-  framework?: ComplianceFrameworkKey | null,
-  options?: { enabled?: boolean },
-) => {
-  return useQuery({
-    queryKey: ['compliance-missing-evidence', scopeId ?? null, framework ?? null],
-    queryFn: () =>
-      apiGet<{ missing: ComplianceMissingEvidenceItem[] }>('/compliance/missing-evidence', {
-        ...(scopeId ? { scopeId } : {}),
-        ...(framework ? { framework } : {}),
-      }).then((response) => response.missing),
-    enabled: options?.enabled ?? Boolean(scopeId && framework),
   });
 };
 
@@ -456,59 +397,6 @@ export const useFulfillComplianceControlRequestMutation = () => {
   });
 };
 
-export const useReviewComplianceControlRequestMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: {
-      requestId: string;
-      outcome: 'reviewed' | 'insufficient' | 'contradicted';
-      controlCheckId: string;
-      note: string;
-      nextReverificationAt?: string | null;
-    }) =>
-      apiPost<{
-        requestId: string;
-        status: 'reviewed' | 'insufficient' | 'contradicted';
-        controlCheckId: string;
-        nextReverificationAt: string | null;
-      }>(`/compliance/control-requests/${input.requestId}/review`, {
-        outcome: input.outcome,
-        controlCheckId: input.controlCheckId,
-        note: input.note,
-        nextReverificationAt: input.nextReverificationAt ?? null,
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['compliance-readiness'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-evidence'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-missing-evidence'] });
-    },
-  });
-};
-
-export const useUpdateComplianceEvidenceMappingsMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: {
-      evidenceItemId: string;
-      mappings: Array<{
-        frameworkKey: ComplianceFrameworkKey;
-        controlId: string;
-        mappingSource?: 'user_declared' | 'system_suggested';
-        confidence?: 'high' | 'medium' | 'low';
-        rationale?: string | null;
-      }>;
-    }) =>
-      apiPut<{ evidence: ComplianceEvidenceItem }>(`/compliance/evidence/${input.evidenceItemId}/mappings`, {
-        mappings: input.mappings,
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['compliance-readiness'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-evidence'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-missing-evidence'] });
-    },
-  });
-};
-
 export async function downloadComplianceEvidenceFile(evidenceItemId: string, fileName: string): Promise<void> {
   try {
     const response = await fetchApi.get<Blob>(`/app/compliance/evidence/${evidenceItemId}/file`, {
@@ -519,26 +407,6 @@ export async function downloadComplianceEvidenceFile(evidenceItemId: string, fil
     toastService.error('Could not download the file', describeError(error));
   }
 }
-
-export const useCreateComplianceEvidenceFromFindingMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
-      scopeId?: string | null;
-      findingId: string;
-      mappings: Array<{
-        frameworkKey: ComplianceFrameworkKey;
-        controlId: string;
-        rationale?: string | null;
-      }>;
-    }) => apiPost<{ evidence: ComplianceEvidenceItem }>('/compliance/evidence/from-finding', body),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['compliance-readiness'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-evidence'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-missing-evidence'] });
-    },
-  });
-};
 
 // ---------------------------------------------------------------------------
 // Risks
@@ -742,19 +610,6 @@ export const useAssignFindingMutation = () => {
   });
 };
 
-export const useBulkFindingsMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { findingIds: string[]; action: 'assign' | 'set_state'; params?: Record<string, unknown> }) =>
-      apiPost<{ updatedCount: number }>('/findings/bulk', body),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['risks'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      void qc.invalidateQueries({ queryKey: ['finding-events'] });
-    },
-  });
-};
-
 export const useValidateFindingMutation = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -836,24 +691,6 @@ export function useAssetScanCoverageQuery(assetId: string) {
     queryKey: ['asset-scan-coverage', assetId],
     queryFn: () => apiGet<AssetScanCoverage | null>(`/assets/${assetId}/scan-coverage`),
     enabled: !!assetId,
-  });
-}
-
-export function useScopePlanQuery(scopeId: string) {
-  return useQuery({
-    queryKey: ['scope-plan', scopeId],
-    queryFn: () => apiGet<{ plan: import('./types').InventoryNote | null }>(`/scopes/${scopeId}/plan`),
-    enabled: !!scopeId,
-    retry: (failureCount, error) => {
-      const apiError = toApiError(error);
-      if (apiError.status === 404) {
-        return false;
-      }
-      if (!apiError.status || apiError.status >= 500) {
-        return failureCount < 2;
-      }
-      return false;
-    },
   });
 }
 
@@ -957,14 +794,6 @@ export const useRunActivityQuery = (
   });
 };
 
-export const useRunComplianceReadinessQuery = (runId: string, options?: { enabled?: boolean }) => {
-  return useQuery({
-    queryKey: ['run-compliance-readiness', runId],
-    queryFn: () => apiGet<ComplianceReadinessResponse>(`/runs/${runId}/compliance-readiness`),
-    enabled: options?.enabled ?? !!runId,
-  });
-};
-
 export const useRunPhasesQuery = (runId: string, options?: { enabled?: boolean; refetchInterval?: number | false }) => {
   return useQuery({
     queryKey: ['run-phases', runId],
@@ -992,7 +821,6 @@ export const useCreateRunMutation = () => {
       goal: string;
       modelId?: string;
       modelCategory?: string;
-      executionTarget?: ExecutionTarget;
       trigger?: string;
       vars?: Record<string, unknown>;
     }) => apiPost<{ run: Run; sessionId: string; warnings?: StartWarning[] }>('/runs', body),
@@ -1064,31 +892,6 @@ export const useRequestCodeReviewFixMutation = () => {
   });
 };
 
-export const useStartComplianceReportMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
-      scopeId: string;
-      framework: ComplianceFrameworkKey;
-      title?: string;
-      sourceRunId?: string | null;
-      modelId?: string;
-      modelCategory?: string;
-      executionTarget?: ExecutionTarget;
-      trigger?: string;
-    }) => apiPost<{ run: Run; sessionId: string; phaseId: string; warnings?: StartWarning[] }>(
-      '/runs/compliance-readiness-report',
-      body,
-    ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['runs'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-readiness'] });
-      void qc.invalidateQueries({ queryKey: ['compliance-report-history'] });
-    },
-  });
-};
-
 export const useStartComplianceAssessmentMutation = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -1099,7 +902,6 @@ export const useStartComplianceAssessmentMutation = () => {
       controlIds?: string[];
       modelId?: string;
       modelCategory?: string;
-      executionTarget?: ExecutionTarget;
       trigger?: string;
       focus?: 'assessment' | 'evidence_mapping';
     }) =>
@@ -1152,20 +954,6 @@ export const useStartComplianceAssessmentMutation = () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
       void qc.invalidateQueries({ queryKey: ['compliance-readiness'] });
-    },
-  });
-};
-
-export const useCancelRunMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runId: string) => apiPost<{ success: boolean }>(`/runs/${runId}/cancel`),
-    onSuccess: (_data, runId) => {
-      void qc.invalidateQueries({ queryKey: ['runs'] });
-      void qc.invalidateQueries({ queryKey: ['run', runId] });
-      void qc.invalidateQueries({ queryKey: ['run-events', runId] });
-      void qc.invalidateQueries({ queryKey: ['run-activity', runId] });
-      void qc.invalidateQueries({ queryKey: ['run-phases', runId] });
     },
   });
 };
@@ -1494,93 +1282,13 @@ export const useAuditLogsQuery = (filters: {
     queryFn: () => apiGet<import('./types').AuditLog[]>('/audit-logs', filters as Record<string, unknown>),
   });
 
-export interface RunnerScopeInfo {
-  id: string;
-  name: string;
-  status: string;
-}
-
-export const useRunnersQuery = (
-  filters?: { status?: string; type?: string },
-  options?: { enabled?: boolean; refetchInterval?: number },
-) => {
-  return useQuery({
-    queryKey: ['runners', filters],
-    queryFn: () =>
-      apiGet<Runner[]>('/runners', {
-        ...(filters?.status ? { status: filters.status } : {}),
-        ...(filters?.type ? { type: filters.type } : {}),
-      }),
-    enabled: options?.enabled ?? true,
-    refetchInterval: options?.refetchInterval,
-  });
-};
-
-export const useRunnerDetailQuery = (id: string, options?: { enabled?: boolean; refetchInterval?: number | false }) => {
-  return useQuery({
-    queryKey: ['runner', id],
-    queryFn: () => apiGet<RunnerDetail>(`/runners/${id}`),
-    enabled: options?.enabled ?? !!id,
-    refetchInterval: options?.refetchInterval ?? false,
-  });
-};
-
-export const useDeployRunnerMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; type?: 'private'; platform?: string; architecture?: string }) =>
-      apiPost<DeployRunnerResponse>('/runners', body),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['runners'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-    },
-  });
-};
-
-export const useUpdateRunnerScopesMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ runnerId, scopeIds }: { runnerId: string; scopeIds: string[] }) =>
-      apiPut<RunnerDetail>(`/runners/${runnerId}/scopes`, { scopeIds }),
-    onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({ queryKey: ['runner', vars.runnerId] });
-      void qc.invalidateQueries({ queryKey: ['runners'] });
-      void qc.invalidateQueries({ queryKey: ['scopes'] });
-      void qc.invalidateQueries({ queryKey: ['scope'] });
-    },
-  });
-};
-
-export const useRotateRunnerTokenMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runnerId: string) =>
-      apiPost<{ token: string; installCommand: string }>(`/runners/${runnerId}/rotate-token`),
-    onSuccess: (_data, runnerId) => {
-      void qc.invalidateQueries({ queryKey: ['runner', runnerId] });
-      void qc.invalidateQueries({ queryKey: ['runners'] });
-    },
-  });
-};
-
-export const useDeleteRunnerMutation = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runnerId: string) => apiDelete<void>(`/runners/${runnerId}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['runners'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-    },
-  });
-};
-
 // ---------------------------------------------------------------------------
 // Automations (Phase 6)
 // ---------------------------------------------------------------------------
 
 export type AutomationTriggerType = 'scheduled' | 'continuous' | 'event';
 export type AutomationEventType =
-  'finding_created' | 'finding_status_changed' | 'run_completed' | 'asset_discovered' | 'runner_offline';
+  'finding_created' | 'finding_status_changed' | 'run_completed' | 'asset_discovered';
 
 export type AutomationTriggerConfig =
   | { type: 'scheduled'; cron: string; timezone: string }
@@ -1626,7 +1334,6 @@ export const useCreateAutomationMutation = () => {
       modelCategory?: string | null;
       workflowDiscipline?: RunWorkflowDiscipline;
       complianceFrameworkKey?: ComplianceFrameworkKey | null;
-      executionTarget?: ExecutionTarget;
       goal: string;
       triggerType: AutomationTriggerType;
       triggerConfig: AutomationTriggerConfig;
@@ -1655,7 +1362,6 @@ export const useUpdateAutomationMutation = () => {
       modelCategory?: string | null;
       workflowDiscipline?: RunWorkflowDiscipline;
       complianceFrameworkKey?: ComplianceFrameworkKey | null;
-      executionTarget?: ExecutionTarget;
       goal?: string;
       triggerType?: AutomationTriggerType;
       triggerConfig?: AutomationTriggerConfig;

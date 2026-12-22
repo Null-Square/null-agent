@@ -97,43 +97,8 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Supplies an explicit capability set to the subtree, overriding any ancestor
- * PermissionsProvider. Used by the public demo, which has no authenticated user
- * (so the real provider denies everything) but still needs to render gated
- * controls like plan approval.
- */
-export function PermissionsOverrideProvider({
-  capabilities,
-  children,
-}: {
-  capabilities: OrgCapability[];
-  children: ReactNode;
-}) {
-  const value = useMemo<PermissionsContextValue>(() => {
-    const caps = new Set(capabilities);
-    return {
-      capabilities: caps,
-      capabilityList: capabilities,
-      roleKeys: ['admin'],
-      user: null,
-      has: (capability) =>
-        Array.isArray(capability) ? capability.every((c) => caps.has(c)) : caps.has(capability),
-      hasAny: (caps2) => caps2.some((c) => caps.has(c)),
-      hasAll: (caps2) => caps2.every((c) => caps.has(c)),
-      primaryRole: 'admin',
-      isLoading: false,
-      error: null,
-      retry: () => {},
-    };
-  }, [capabilities]);
-
-  return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
-}
-
-/**
  * Read the current user's permissions. Components outside the provider get
- * the deny-all fallback rather than crashing — that way feature flags and
- * pre-auth components stay safe.
+ * the deny-all fallback rather than crashing.
  */
 export function useOrgPermissions(): PermissionsContextValue {
   const ctx = useContext(PermissionsContext);

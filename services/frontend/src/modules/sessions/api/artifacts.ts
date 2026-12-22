@@ -11,25 +11,11 @@ import { serverFetch } from '@shared/lib/serverReachability';
 import { validateArtifacts } from '@shared/lib/validators';
 import type { SessionArtifact } from '@/types/chat';
 
-interface ArtifactContentResponse {
-  content?: string;
-}
-
 type SessionArtifactsQueryOptions = {
   enabled?: boolean;
   staleTime?: number;
   refetchInterval?: number | false;
   refetchOnMount?: boolean | 'always';
-};
-
-export const fetchArtifactContent = async (
-  sessionId: string,
-  artifactId: string,
-): Promise<string | undefined> => {
-  const data = await authenticatedFetch<ArtifactContentResponse>(
-    `/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/content`
-  );
-  return data?.content;
 };
 
 export const downloadArtifactUrl = (sessionId: string, artifactId: string): string =>
@@ -65,21 +51,6 @@ export const useSessionArtifactsQuery = (
     queryFn: () => fetchArtifacts(sessionId!),
     staleTime: options?.staleTime ?? 5_000,
     refetchInterval: options?.refetchInterval ?? false,
-    refetchOnMount: options?.refetchOnMount,
-    refetchOnWindowFocus: true,
-  });
-};
-
-export const useSessionArtifactContentQuery = (
-  sessionId: string | undefined,
-  artifactId: string | undefined,
-  options?: Omit<SessionArtifactsQueryOptions, 'refetchInterval'>,
-) => {
-  return useQuery<string | undefined>({
-    queryKey: ['ai-agent-session-artifact-content', sessionId, artifactId],
-    enabled: options?.enabled ?? Boolean(sessionId && artifactId),
-    queryFn: () => fetchArtifactContent(sessionId!, artifactId!),
-    staleTime: options?.staleTime ?? 5_000,
     refetchOnMount: options?.refetchOnMount,
     refetchOnWindowFocus: true,
   });

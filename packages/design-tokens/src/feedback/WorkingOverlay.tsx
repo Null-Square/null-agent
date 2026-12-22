@@ -57,29 +57,31 @@ export const WorkingOverlay: React.FC<WorkingOverlayProps> = ({
   if (!open) return null;
 
   return (
+    // Dark in both themes, like the lights going down.
     <div
+      data-theme="dark"
       className={cn('fixed inset-0 z-[1100] flex items-center justify-center p-4', className)}
       role="status"
       aria-live="polite"
       aria-label={title}
     >
-      <div className="absolute inset-0 bg-black/88 backdrop-blur-[14px]" />
+      <div className="absolute inset-0 bg-background/90 backdrop-blur-[14px]" />
 
       <div className="relative flex w-full max-w-[520px] flex-col items-center px-6 py-10 text-center">
         <CellField mode="sweep" />
 
-        <h2 className="mt-9 text-xl font-black leading-tight tracking-tight text-white">{title}</h2>
+        <h2 className="mt-9 text-xl font-black leading-tight tracking-tight text-foreground">{title}</h2>
 
         {/* Fixed height so a longer caption cannot shift the layout under the
             one before it — the field has to look like it is holding still. */}
         <div className="mt-3 flex h-10 items-center justify-center">
-          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/55">
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
             {captions[index] ?? captions[captions.length - 1]}
           </p>
         </div>
 
         {slow ? (
-          <p className="mt-2 max-w-[40ch] text-[13px] leading-relaxed text-white/45">{slowNote}</p>
+          <p className="mt-2 max-w-[40ch] text-[13px] leading-relaxed text-muted-foreground">{slowNote}</p>
         ) : null}
       </div>
     </div>

@@ -45,7 +45,7 @@ vi.mock('./components/AgentTranscript', () => ({
 
 const run = (fields: Partial<Run> = {}): Run => ({
   id: 'run-1', title: 'Shop, quarterly', status: 'running', pauseReason: null, interactionType: 'none', goal: 'Assess the shop',
-  scopeId: 'scope-1', plan: '# Plan', executionTarget: 'cloud', runnerName: null,
+  scopeId: 'scope-1', plan: '# Plan',
   sessionId: 'enumeration', activeSessionId: 'enumeration', plannerSessionId: 'planner', executorSessionId: 'enumeration',
   ...fields,
 } as Run);
@@ -97,7 +97,6 @@ describe('WorkbenchPage', () => {
       sessionId: 'enumeration', runStatus: 'running', readOnlySession: false, syncSessionList: false,
     });
     expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('On this computer')).toBeInTheDocument();
     expect(screen.getByText('Memory 34% full')).toBeInTheDocument();
     expect(mocks.control).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'enumeration', size: 'sm' }));
     expect(screen.getByRole('log', { name: /Commands of the agent/ })).toBeInTheDocument();

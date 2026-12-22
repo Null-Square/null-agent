@@ -17,6 +17,9 @@ vi.mock('@/modules/sessions/api', () => ({
   useAvailableModelsQuery: () => ({ data: [{ id: 'medium', displayName: 'Medium' }] }),
 }));
 vi.mock('@shared/services/toastService', () => ({ toastService: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@modules/model/api', () => ({ useModelMissing: () => mocks.isModelMissing }));
+
+const mocks = vi.hoisted(() => ({ isModelMissing: false }));
 
 const create = vi.fn();
 const update = vi.fn();
@@ -37,7 +40,6 @@ const saved = (triggerConfig: AutomationTriggerConfig) => ({
   goal: 'Look again',
   workflowDiscipline: 'pentest' as const,
   complianceFrameworkKey: null,
-  executionTarget: 'cloud' as const,
   triggerType: triggerConfig.type,
   triggerConfig,
 });
@@ -45,6 +47,7 @@ const saved = (triggerConfig: AutomationTriggerConfig) => ({
 describe('AutomationFormModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isModelMissing = false;
     create.mockResolvedValue({});
     update.mockResolvedValue({});
     vi.mocked(useCreateAutomationMutation).mockReturnValue({ mutateAsync: create, isPending: false } as never);
@@ -53,6 +56,14 @@ describe('AutomationFormModal', () => {
       activeScopeId: 'scope-1',
       scopes: [{ id: 'scope-1', name: 'Production', complianceFrameworks: ['soc2', 'pci_dss'] }],
     } as never);
+  });
+
+  it('says that nothing can run while no model is connected, and leads there', () => {
+    mocks.isModelMissing = true;
+    renderForm();
+
+    expect(screen.getByText(/no model is connected/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect a model' })).toHaveAttribute('href', '/settings?tab=model');
   });
 
   it('creates a compliance automation for the chosen framework and schedule', async () => {

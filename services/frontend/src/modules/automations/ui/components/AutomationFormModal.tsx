@@ -20,9 +20,9 @@ import { COMPLIANCE_FRAMEWORK_OPTIONS } from '@/modules/security-ops/complianceF
 import type {
   AutomationEventType,
   ComplianceFrameworkKey,
-  ExecutionTarget,
   RunWorkflowDiscipline,
 } from '@/modules/security-ops/types';
+import { useModelMissing } from '@modules/model/api';
 import { getModelEffortLabel, useAvailableModelsQuery } from '@/modules/sessions/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
@@ -67,6 +67,7 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
   const createAutomation = useCreateAutomationMutation();
   const updateAutomation = useUpdateAutomationMutation();
   const { data: models = [] } = useAvailableModelsQuery();
+  const isModelMissing = useModelMissing();
 
   const scopeId = automation?.scopeId ?? activeScopeId ?? '';
   const scope = scopes.find((candidate) => candidate.id === scopeId);
@@ -77,13 +78,11 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
   const [discipline, setDiscipline] = useState<RunWorkflowDiscipline>(automation?.workflowDiscipline ?? 'pentest');
   const [chosenFramework, setChosenFramework] = useState(automation?.complianceFrameworkKey ?? null);
   const [modelCategory, setModelCategory] = useState(automation?.modelCategory ?? null);
-  const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>(automation?.executionTarget ?? 'cloud');
   const [savedTrigger] = useState(() => toDraft(automation?.triggerConfig));
   const [trigger, setTrigger] = useState(savedTrigger);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const framework = frameworks.find(({ key }) => key === chosenFramework)?.key ?? frameworks[0]?.key ?? null;
-  const runnerName = scope?.attachedRunner?.name;
   const isCompliance = discipline === 'compliance';
   const canSubmit = Boolean(name.trim() && goal.trim() && (!isCompliance || framework) && isComplete(trigger));
   const isPending = createAutomation.isPending || updateAutomation.isPending;
@@ -99,7 +98,6 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
       modelCategory,
       workflowDiscipline: discipline,
       complianceFrameworkKey: isCompliance ? framework : null,
-      executionTarget,
     };
     const triggerConfig = toTriggerConfig(trigger);
     const when = { triggerType: triggerConfig.type, triggerConfig };
@@ -189,15 +187,14 @@ function AutomationForm({ onClose, automation }: Omit<AutomationFormModalProps, 
             </Field>
           ) : null}
 
-          {runnerName || executionTarget === 'scope_runner' ? (
-            <Field label="Runs from">
-              {(id) => (
-                <NativeSelect id={id} value={executionTarget} onChange={(e) => setExecutionTarget(e.target.value as ExecutionTarget)}>
-                  <option value="cloud">This computer</option>
-                  <option value="scope_runner">{runnerName ?? 'Private runner (none attached to this scope)'}</option>
-                </NativeSelect>
-              )}
-            </Field>
+          {isModelMissing ? (
+            <p className="text-xs text-muted-foreground">
+              No assessment can run yet, because no model is connected.{' '}
+              <Link to={paths.modelSettings} className="text-foreground underline underline-offset-4">
+                Connect a model
+              </Link>
+              .
+            </p>
           ) : null}
 
           <FormError>{submitError}</FormError>

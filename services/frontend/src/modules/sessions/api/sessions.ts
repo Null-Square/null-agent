@@ -1,9 +1,8 @@
-import { useQuery, useMutation, useQueryClient, type Query } from '@tanstack/react-query';
-import { api, authenticatedFetch } from '@shared/api';
+import { useQuery, type Query } from '@tanstack/react-query';
+import { api } from '@shared/api';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
 import { ApiError, ERROR_CODES, shouldRetry, unwrap } from '@shared/lib/apiError';
 import { validateSession, validateSessions } from '@shared/lib/validators';
-import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
 type SessionsQueryOptions = {
   enabled?: boolean;
@@ -50,7 +49,6 @@ export const useSessionDetailsQuery = (
       }));
       if (!data?.session) throw new ApiError(ERROR_CODES.SESSION_NOT_FOUND, 'This session is not here.');
       const session = validateSession(data.session);
-      logWorkbenchDebug('session.details.fetched', summarizeSessionSnapshot(session));
       return session;
     },
     staleTime: options?.staleTime ?? 5000, // Reduced from 30s to 5s for better responsiveness
@@ -75,89 +73,3 @@ export const fetchSessionMessages = async (sessionId: string, olderThan?: string
     olderCursor: data?.pagination?.hasMore ? data.pagination.cursor : undefined,
   };
 };
-
-export const useDeleteSessionMutation = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (sessionId: string) => {
-      await unwrap(api.DELETE('/api/ai-agent/sessions/{sessionId}', {
-        params: { path: { sessionId } },
-      }));
-      return sessionId;
-    },
-    onMutate: async (sessionId) => {
-      // Cancel outgoing queries
-      await queryClient.cancelQueries({ queryKey: ['ai-agent-sessions'] });
-
-      // Snapshot previous state for rollback
-      const previousSessions = queryClient.getQueryData<ChatSessionMeta[]>(['ai-agent-sessions']);
-
-      // Optimistically remove session from list
-      if (previousSessions) {
-        queryClient.setQueryData<ChatSessionMeta[]>(
-          ['ai-agent-sessions'],
-          previousSessions.filter((s) => s.id !== sessionId)
-        );
-      }
-
-      return { previousSessions };
-    },
-    onError: (_error, _sessionId, context) => {
-      // Rollback on error
-      if (context?.previousSessions) {
-        queryClient.setQueryData(['ai-agent-sessions'], context.previousSessions);
-      }
-    },
-    onSettled: (sessionId) => {
-      // Reconcile with server state
-      queryClient.invalidateQueries({ queryKey: ['ai-agent-sessions'] });
-      if (sessionId) {
-        queryClient.removeQueries({ queryKey: ['ai-agent-session', sessionId] });
-      }
-    },
-  });
-};
-
-export const useRenameSessionMutation = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ sessionId, title }: { sessionId: string; title: string }) => {
-      await authenticatedFetch(`/api/ai-agent/sessions/${sessionId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ title }),
-      });
-      return { sessionId, title };
-    },
-    onMutate: async ({ sessionId, title }) => {
-      // Cancel outgoing queries
-      await queryClient.cancelQueries({ queryKey: ['ai-agent-sessions'] });
-
-      // Snapshot previous state for rollback
-      const previousSessions = queryClient.getQueryData<ChatSessionMeta[]>(['ai-agent-sessions']);
-
-      // Optimistically update session title in list
-      if (previousSessions) {
-        queryClient.setQueryData<ChatSessionMeta[]>(
-          ['ai-agent-sessions'],
-          previousSessions.map((s) => (s.id === sessionId ? { ...s, title } : s))
-        );
-      }
-
-      return { previousSessions };
-    },
-    onError: (_error, _vars, context) => {
-      // Rollback on error
-      if (context?.previousSessions) {
-        queryClient.setQueryData(['ai-agent-sessions'], context.previousSessions);
-      }
-    },
-    onSettled: (data) => {
-      // Reconcile with server state
-      queryClient.invalidateQueries({ queryKey: ['ai-agent-sessions'] });
-      if (data?.sessionId) {
-        queryClient.invalidateQueries({ queryKey: ['ai-agent-session', data.sessionId] });
-      }
-    },
-  });
-};
-

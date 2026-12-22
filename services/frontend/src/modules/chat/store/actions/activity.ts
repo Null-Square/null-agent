@@ -10,7 +10,3 @@ export const hydrateActivity = (entries: ActivityEntry[]): ActivityAction => ({
   type: 'activity/hydrate',
   payload: entries,
 });
-
-export const clearActivity = (): ActivityAction => ({
-  type: 'activity/clear',
-});

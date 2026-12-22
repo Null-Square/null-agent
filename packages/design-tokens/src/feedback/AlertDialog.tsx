@@ -18,8 +18,8 @@ export interface AlertDialogProps {
 }
 
 const CONFIRM_CLASS = {
-  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-  warning: 'bg-warning text-black hover:bg-warning/90',
+  danger: 'bg-destructive text-background hover:bg-destructive/90',
+  warning: 'bg-warning text-background hover:bg-warning/90',
   info: 'bg-primary text-primary-foreground hover:opacity-90',
 };
 
@@ -69,7 +69,7 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({
               ref={cancelRef}
               type="button"
               onClick={onCancel}
-              className={cn(actionClass, 'border border-border text-muted-foreground hover:bg-ns-elevated hover:text-foreground')}
+              className={cn(actionClass, 'border border-border text-muted-foreground hover:bg-elevated hover:text-foreground')}
             >
               {cancelLabel}
             </button>

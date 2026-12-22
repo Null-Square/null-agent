@@ -1,13 +1,12 @@
 /* @vitest-environment jsdom */
 
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
   useSessionsQuery,
   useSessionDetailsQuery,
-  useDeleteSessionMutation,
   fetchSessionMessages,
 } from './sessions';
 import { ApiError } from '@shared/lib/apiError';
@@ -22,14 +21,12 @@ vi.mock('@shared/lib/apiError', async () => {
 vi.mock('@shared/api', () => {
   const mockApi = {
     GET: vi.fn(),
-    DELETE: vi.fn(),
   };
   return { api: mockApi };
 });
 
 const mockApi = api as unknown as {
   GET: ReturnType<typeof vi.fn>;
-  DELETE: ReturnType<typeof vi.fn>;
 };
 
 const wrapperWithClient = (client: QueryClient) => ({ children }: { children: React.ReactNode }) =>
@@ -49,7 +46,6 @@ const baseSession = (id: string, overrides?: Partial<ChatSessionMeta>): ChatSess
 describe('sessions API hooks/services', () => {
   beforeEach(() => {
     mockApi.GET.mockReset();
-    mockApi.DELETE.mockReset();
   });
 
   it('useSessionsQuery returns sessions data', async () => {
@@ -108,26 +104,6 @@ describe('sessions API hooks/services', () => {
 
     expect(result.current.fetchStatus).toBe('idle');
     expect(mockApi.GET).not.toHaveBeenCalled();
-  });
-
-  it('useDeleteSessionMutation removes session cache on success', async () => {
-    mockApi.DELETE.mockResolvedValueOnce({ error: null });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['ai-agent-session', 's-del'], baseSession('s-del'));
-    client.setQueryData(['ai-agent-sessions'], [baseSession('s-del')]);
-
-    const { result } = renderHook(() => useDeleteSessionMutation(), {
-      wrapper: wrapperWithClient(client),
-    });
-
-    await act(async () => {
-      await result.current.mutateAsync('s-del');
-    });
-
-    expect(mockApi.DELETE).toHaveBeenCalledWith('/api/ai-agent/sessions/{sessionId}', {
-      params: { path: { sessionId: 's-del' } },
-    });
-    expect(client.getQueryData(['ai-agent-session', 's-del'])).toBeUndefined();
   });
 
   it('fetchSessionMessages starts with the latest messages and says where earlier ones begin', async () => {

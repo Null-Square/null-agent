@@ -56,6 +56,12 @@ describe('targetStateOf', () => {
     expect(state.detail).toMatch(/one by one/);
   });
 
+  it('says what opens the way to a private network', () => {
+    const state = targetStateOf(target({ type: 'cidr', value: '10.20.0.0/24' }));
+    expect(state).toMatchObject({ label: 'Not reachable', next: null });
+    expect(state.detail).toMatch(/NULL_AI_PRIVATE_NETWORKS/);
+  });
+
   it('says what each proof covers', () => {
     const covers = (overrides: Partial<ScopeTarget>) => targetStateOf(verified(overrides)).detail;
 
@@ -63,7 +69,7 @@ describe('targetStateOf', () => {
     expect(covers({ verificationMethod: 'http_well_known' })).toBe('This host only, not its subdomains');
     expect(covers({ value: 'api.example.com', proofDomain: 'example.com' })).toBe('Through the DNS record of example.com');
     expect(covers({ value: 'juice-shop.lab', verificationMethod: 'lab' })).toBe('Practice target');
-    expect(covers({ type: 'cidr', value: '10.0.0.0/8' })).toBe('Private network, tested from a private runner');
+    expect(covers({ type: 'cidr', value: '10.0.0.0/8' })).toBe('On your network, named in NULL_AI_PRIVATE_NETWORKS');
     expect(covers({ type: 'cidr', value: '203.0.113.7/32', verificationMethod: 'http_well_known' })).toBe('Public address');
   });
 

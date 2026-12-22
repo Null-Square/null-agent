@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  messageReducer,
-  initialMessageState,
-  messageSelectors,
-  type MessageState,
-} from './messageSlice';
+import { initialMessageState, messageReducer } from './messageSlice';
 
 describe('messageReducer', () => {
   it('adds and updates messages', () => {
@@ -80,23 +75,5 @@ describe('messageReducer', () => {
 
     const cleared = messageReducer(set, { type: 'messages/clear' });
     expect(cleared.items).toHaveLength(0);
-  });
-});
-
-describe('messageSelectors', () => {
-  it('selects items and finds by id', () => {
-    const state: MessageState = {
-      items: [
-        {
-          id: 'm1',
-          role: 'assistant',
-          content: 'Hello',
-          status: 'sent',
-          timestamp: new Date(),
-        },
-      ],
-    };
-    expect(messageSelectors.all(state)).toHaveLength(1);
-    expect(messageSelectors.byId(state, 'm1')?.content).toBe('Hello');
   });
 });

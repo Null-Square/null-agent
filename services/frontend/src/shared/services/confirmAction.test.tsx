@@ -4,16 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { ConfirmHost } from '@shared/ui/ConfirmHost';
 import { confirmAction } from './confirmAction';
 
-const question = { title: 'Delete this runner?', description: 'It can no longer connect.', confirmLabel: 'Delete runner' };
+const question = { title: 'Delete this automation?', description: 'It starts nothing any more.', confirmLabel: 'Delete automation' };
 
 describe('confirmAction', () => {
   it('resolves to yes on the named button', async () => {
     render(<ConfirmHost />);
     const answer = confirmAction(question);
 
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this runner?' });
-    expect(dialog).toHaveTextContent('It can no longer connect.');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete runner' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this automation?' });
+    expect(dialog).toHaveTextContent('It starts nothing any more.');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete automation' }));
 
     await expect(answer).resolves.toBe(true);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());

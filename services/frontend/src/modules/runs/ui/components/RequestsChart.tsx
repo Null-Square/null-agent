@@ -106,7 +106,7 @@ export function RequestsChart({ timeline, discoveries }: Pick<RunActivitySummary
               <div
                 aria-hidden
                 data-testid="requests-at"
-                className="pointer-events-none absolute top-3 z-10 w-max max-w-[280px] border border-border-strong bg-popover px-3 py-2.5 text-[13px] text-popover-foreground"
+                className="pointer-events-none absolute top-3 z-10 w-max max-w-[280px] border border-border-strong bg-elevated px-3 py-2.5 text-[13px] text-foreground"
                 style={xOf(moment) > 50 ? { right: `calc(${100 - xOf(moment)}% + 12px)` } : { left: `calc(${xOf(moment)}% + 12px)` }}
               >
                 <div className="mb-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">Around {clock(buckets[moment]!.ts)}</div>

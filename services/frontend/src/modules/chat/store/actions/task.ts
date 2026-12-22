@@ -5,7 +5,3 @@ export const setTask = (task?: TaskSummary): TaskAction => ({
   type: 'task/set',
   payload: task,
 });
-
-export const clearTask = (): TaskAction => ({
-  type: 'task/clear',
-});

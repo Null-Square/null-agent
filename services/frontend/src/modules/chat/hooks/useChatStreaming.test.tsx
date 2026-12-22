@@ -8,15 +8,6 @@ import { useChatStreaming } from './useChatStreaming';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
 import type { Run } from '@modules/security-ops/types';
 
-vi.mock('@modules/sessions/lib/sessionLogger', () => ({
-  sessionLogger: {
-    sseCachePatch: vi.fn(),
-    optimisticPatch: vi.fn(),
-    cacheState: vi.fn(),
-    rollback: vi.fn(),
-  },
-}));
-
 class MockEventSource {
   static instances: MockEventSource[] = [];
   listeners = new Map<string, Array<(event: MessageEvent<string>) => void>>();

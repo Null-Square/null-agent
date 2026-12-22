@@ -8,13 +8,10 @@ import {
   useScopeDetailQuery,
   useScopeTargetsQuery,
   useRunsQuery,
-  useRunnersQuery,
   useAssetsQuery,
-  useUpdateRunnerScopesMutation,
   useUpdateScopeMutation,
-  useScopePlanQuery,
-  useCreateRunMutation,
 } from '@/modules/security-ops/api';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import { confirmAction } from '@shared/services/confirmAction';
 
 const permissionMocks = vi.hoisted(() => ({
@@ -29,12 +26,8 @@ vi.mock('@/modules/security-ops/api', () => ({
   useScopeDetailQuery: vi.fn(),
   useScopeTargetsQuery: vi.fn(),
   useRunsQuery: vi.fn(),
-  useRunnersQuery: vi.fn(),
   useAssetsQuery: vi.fn(),
-  useUpdateRunnerScopesMutation: vi.fn(),
   useUpdateScopeMutation: vi.fn(),
-  useScopePlanQuery: vi.fn(),
-  useCreateRunMutation: vi.fn(),
 }));
 
 vi.mock('@modules/permissions', () => ({
@@ -48,11 +41,7 @@ vi.mock('./components/ScopeCodeSource', () => ({
   default: ({ scopeId }: { scopeId: string }) => <button type="button">Code {scopeId}</button>,
 }));
 
-vi.mock('./components/AccessMaterialsSection', () => ({
-  AccessMaterialsSection: () => <div>Access Materials Section</div>,
-}));
-
-const mockMutation = { mutate: vi.fn(), isPending: false } as any;
+const updateScope = { mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null } as any;
 const archiveScope = { mutate: vi.fn(), isPending: false } as any;
 const restoreScope = { mutate: vi.fn(), isPending: false } as any;
 
@@ -69,7 +58,6 @@ describe('ScopeDetailPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permissionMocks.has.mockReturnValue(true);
-    vi.mocked(useUpdateRunnerScopesMutation).mockReturnValue(mockMutation);
     vi.mocked(useArchiveScopeMutation).mockReturnValue(archiveScope);
     vi.mocked(useRestoreScopeMutation).mockReturnValue(restoreScope);
 
@@ -80,18 +68,14 @@ describe('ScopeDetailPage', () => {
         whiteboxEnabled: false,
         connectedRepoCount: 0,
         accessMaterialCount: 0,
-        attachedRunner: null,
       },
       isLoading: false,
     } as any);
     
     vi.mocked(useScopeTargetsQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useRunsQuery).mockReturnValue({ data: [], isLoading: false } as any);
-    vi.mocked(useRunnersQuery).mockReturnValue({ data: [], isLoading: false } as any);
     vi.mocked(useAssetsQuery).mockReturnValue({ data: [], isLoading: false } as any);
-    vi.mocked(useUpdateScopeMutation).mockReturnValue(mockMutation);
-    vi.mocked(useScopePlanQuery).mockReturnValue({ data: null, isLoading: false } as any);
-    vi.mocked(useCreateRunMutation).mockReturnValue(mockMutation);
+    vi.mocked(useUpdateScopeMutation).mockReturnValue(updateScope);
   });
 
   it('renders scope details', async () => {
@@ -104,9 +88,7 @@ describe('ScopeDetailPage', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Production Environment' })).toBeTruthy();
-    // Execution now sits inside "Targets & execution" rather than a rail or a
-    // heading of its own, so assert the panel that carries it.
-    expect(screen.getByRole('button', { name: /targets & execution/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^targets/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /rules of engagement/i })).toBeInTheDocument();
     /* Compliance maps findings to a framework and narrows nothing, so it is its
        own card rather than a third thing under the rules. */
@@ -118,7 +100,6 @@ describe('ScopeDetailPage', () => {
     expect(rules.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(code.compareDocumentPosition(compliance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/authorization required/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/this computer/i).length).toBeGreaterThan(0);
     // The GitHub repository section is gone: it needed NullSquare's GitHub App.
     expect(screen.queryByRole('button', { name: /repositories/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'STRATEGY' })).not.toBeInTheDocument();
@@ -141,7 +122,7 @@ describe('ScopeDetailPage', () => {
 
   it('is read-only while archived, and offers to restore', () => {
     vi.mocked(useScopeDetailQuery).mockReturnValue({
-      data: { id: 'scope-1', name: 'Old shop', status: 'archived', whiteboxEnabled: false, attachedRunner: null },
+      data: { id: 'scope-1', name: 'Old shop', status: 'archived', whiteboxEnabled: false },
     } as any);
     renderPage();
 
@@ -156,6 +137,27 @@ describe('ScopeDetailPage', () => {
     renderPage();
 
     expect(screen.queryByRole('button', { name: 'Archive scope' })).toBeNull();
+  });
+
+  it('keeps a refused change, with the words of the server, until it is saved or discarded', () => {
+    const refusal = 'Name 10.20.0.0/24 in NULL_AI_PRIVATE_NETWORKS in the .env file first.';
+    vi.mocked(useUpdateScopeMutation).mockReturnValue({
+      ...updateScope,
+      error: new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, refusal),
+    });
+    renderPage();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add target' }));
+    fireEvent.change(screen.getByLabelText('Domain or IP address'), { target: { value: '10.20.0.0/24' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add target' }));
+
+    expect(screen.getByText('10.20.0.0/24')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(updateScope.reset).toHaveBeenCalled();
   });
 
   it('does not show a count it could not read as zero', () => {

@@ -33,12 +33,10 @@ vi.mock("@/modules/security-ops/api", () => ({
   useRunDetailQuery: vi.fn(),
   useRunFindingsQuery: vi.fn(),
   useRunInventoryDiffQuery: vi.fn(),
-  useRunComplianceReadinessQuery: vi.fn(),
   useRunCodeReviewQuery: vi.fn(),
   useRunPhasesQuery: vi.fn(),
   useRunHelpersQuery: vi.fn(),
   useComplianceReadinessQuery: vi.fn(() => ({ data: undefined })),
-  useCancelRunMutation: vi.fn(),
   useApproveRunMutation: vi.fn(),
   useRejectRunMutation: vi.fn(),
   useRequestPlanFeedbackMutation: vi.fn(),
@@ -48,7 +46,6 @@ vi.mock("@/modules/security-ops/api", () => ({
 vi.mock("@modules/sessions", () => ({
   useSessionDetailsQuery: vi.fn(),
   useSessionArtifactsQuery: vi.fn(),
-  useSessionArtifactContentQuery: vi.fn(),
   useSessionImages: () => () => null,
   SessionControl: (props: Record<string, unknown>) => {
     mockSessionControl(props);
@@ -111,7 +108,6 @@ const mockRun = {
   activeSessionId: "session-executor",
   plannerSessionId: "session-planner",
   executorSessionId: "session-executor",
-  runnerName: "Private Runner",
   plan: "# Plan",
   awaitingPlanApproval: false,
 };
@@ -132,18 +128,11 @@ describe("RunDetailPage", () => {
     vi.mocked(securityOpsApi.useRunInventoryDiffQuery).mockReturnValue({
       data: { added: [], removed: [] },
     } as never);
-    vi.mocked(securityOpsApi.useRunComplianceReadinessQuery).mockReturnValue({
-      data: null,
-    } as never);
     vi.mocked(securityOpsApi.useRunCodeReviewQuery).mockReturnValue({
       data: undefined,
     } as never);
     vi.mocked(securityOpsApi.useRunPhasesQuery).mockReturnValue({ data: undefined } as never);
     vi.mocked(securityOpsApi.useRunHelpersQuery).mockReturnValue({ data: undefined } as never);
-    vi.mocked(securityOpsApi.useCancelRunMutation).mockReturnValue({
-      mutate: vi.fn(),
-      isPending: false,
-    } as never);
     vi.mocked(securityOpsApi.useApproveRunMutation).mockReturnValue({
       mutate: vi.fn(),
       isPending: false,
@@ -176,9 +165,6 @@ describe("RunDetailPage", () => {
     vi.mocked(sessionsApi.useSessionArtifactsQuery).mockReturnValue({
       data: undefined,
     } as never);
-    vi.mocked(sessionsApi.useSessionArtifactContentQuery).mockReturnValue({
-      data: undefined,
-    } as never);
   });
 
   it("shows semantic session controls instead of planner approval buttons for manual pauses", () => {
@@ -193,16 +179,14 @@ describe("RunDetailPage", () => {
     });
   });
 
-  it("says where it runs, since when, and for which scope", () => {
+  it("says since when it runs, and for which scope", () => {
     render(<RunDetailPage />);
 
     const facts = screen.getByRole("heading", { level: 1 }).closest("header")!;
     expect(within(facts).getByRole("link", { name: "Internal Scope" })).toHaveAttribute("href", "/scopes/scope-1");
-    expect(facts).toHaveTextContent("On this computer");
     expect(facts).toHaveTextContent(/Started/);
     // Paused, it is not running for anything.
     expect(facts).not.toHaveTextContent(/Running for/);
-    expect(screen.queryByText("CREDITS")).toBeNull();
     expect(screen.getByRole("tab", { name: /activity/i })).toBeInTheDocument();
     expect(screen.getByTestId("session-control")).toBeInTheDocument();
   });
@@ -766,7 +750,6 @@ describe("RunDetailPage", () => {
 
     expect(screen.getByRole("button", { name: "Read the report" })).not.toBeDisabled();
     expect(sessionsApi.useSessionArtifactsQuery).not.toHaveBeenCalled();
-    expect(sessionsApi.useSessionArtifactContentQuery).not.toHaveBeenCalled();
     expect(screen.queryByText("Artifacts")).toBeNull();
     expect(screen.queryByText("Scanner outputs")).toBeNull();
     expect(screen.queryByText("Browser evidence")).toBeNull();
@@ -809,41 +792,6 @@ describe("RunDetailPage", () => {
     render(<RunDetailPage />);
 
     expect(screen.queryByRole("tab", { name: /agents/i })).toBeNull();
-  });
-
-  it("does not show compliance readiness on assessment details", () => {
-    vi.mocked(securityOpsApi.useRunComplianceReadinessQuery).mockReturnValue({
-      data: {
-        frameworks: [
-          {
-            key: "soc2",
-            label: "SOC 2",
-            supported: true,
-            coverageLimitations: [],
-            statusCounts: { passing: 1 },
-            controls: [
-              {
-                id: "CC6.1",
-                title: "Logical access",
-                theme: "Access",
-                rationale: "Evidence exists",
-                status: "passing",
-                supportLevel: "automated_testable",
-                evidence: [],
-              },
-            ],
-          },
-        ],
-      },
-    } as never);
-
-    render(<RunDetailPage />);
-
-    expect(
-      securityOpsApi.useRunComplianceReadinessQuery,
-    ).not.toHaveBeenCalled();
-    expect(screen.queryByRole("tab", { name: /readiness/i })).toBeNull();
-    expect(screen.queryByText(/soc 2/i)).toBeNull();
   });
 
   it("lists the risks worst first", () => {

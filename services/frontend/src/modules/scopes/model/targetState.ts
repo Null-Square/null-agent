@@ -30,7 +30,7 @@ export const testingStopsOn = (proofMissingSince: string): string =>
 const coverageOf = (target: ScopeTarget): string => {
   if (target.type === 'cidr') {
     return networkTargetKind(target.value) === 'private'
-      ? 'Private network, tested from a private runner'
+      ? 'On your network, named in NULL_AI_PRIVATE_NETWORKS'
       : 'Public address';
   }
   if (target.proofDomain) return `Through the DNS record of ${target.proofDomain}`;
@@ -47,7 +47,16 @@ export const targetStateOf = (
     target.type === 'cidr' || target.verificationMethod === 'http_well_known' ? 'http_well_known' : 'dns_txt';
 
   if (!target.verified) {
-    if (target.type === 'cidr' && networkTargetKind(target.value) !== 'address') {
+    const network = target.type === 'cidr' ? networkTargetKind(target.value) : null;
+    if (network === 'private') {
+      return {
+        label: 'Not reachable',
+        tone: 'warning',
+        detail: 'Name it in NULL_AI_PRIVATE_NETWORKS in the .env file, then add it again',
+        next: null,
+      };
+    }
+    if (target.type === 'cidr' && network !== 'address') {
       return {
         label: 'Cannot be verified',
         tone: 'warning',

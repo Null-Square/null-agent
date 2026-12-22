@@ -43,8 +43,6 @@ export function useScopeSignals() {
     criticalCount: riskSummary?.openBySeverity.critical ?? 0,
     highCount: riskSummary?.openBySeverity.high ?? 0,
     activeAutomationsCount: summary?.activeAutomations ?? 0,
-    runnersTotal: summary?.runnersTotal ?? 0,
-    runnersOnline: summary?.runnersOnline ?? 0,
     loadingSignals: summaryLoading || riskSummaryLoading || targetsLoading,
   };
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -11,7 +11,8 @@ import {
   StatusPill,
 } from '@null-ai/design-tokens/ui';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
-import { useAllScopesQuery } from '@/modules/security-ops/api';
+import { useAllScopesQuery, useRunsQuery } from '@/modules/security-ops/api';
+import { useListFilters } from '@shared/hooks/useListFilters';
 import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import CreateScopeModal from './components/CreateScopeModal';
@@ -19,8 +20,11 @@ import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useOrgPermissions } from '@modules/permissions';
 
 type TargetState = 'verified' | 'pending' | 'missing';
-type StateFilter = 'all' | TargetState | 'archived';
-type ModeFilter = 'all' | 'whitebox' | 'blackbox';
+
+const FILTERS = {
+  state: ['all', 'verified', 'pending', 'missing', 'archived'],
+  mode: ['all', 'whitebox', 'blackbox'],
+} as const;
 
 const TARGET_STATE: Record<TargetState, { label: string; tone: 'success' | 'warning' | 'neutral' }> = {
   verified: { label: 'Verified', tone: 'success' },
@@ -34,7 +38,7 @@ const targetState = (scope: { targetCount?: number | null; verifiedTargetCount?:
 };
 
 /**
- * ScopesPage — the scopes list: target verification, execution mode, coverage.
+ * ScopesPage — the scopes list: what each may test, and when it last was.
  *
  * It shows the scopes in use. Archived ones wait behind the state filter, so that the page answers
  * "what may be tested" first and still leads back to everything else.
@@ -43,28 +47,23 @@ export default function ScopesPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
   const { data: scopes, isLoading, error, refetch } = useAllScopesQuery();
+  // Newest first, so the first one of a scope is its last assessment.
+  const { data: runs } = useRunsQuery();
   const canCreateScope = useOrgPermissions().has('org.scope.write');
   const [showCreate, setShowCreate] = useState(false);
-  const [search, setSearch] = useState('');
-  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
-  const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
+  const { search, setSearch, filters, setFilter, finds, isNarrowed, clear } = useListFilters(FILTERS);
 
-  const [inUse, archived] = useMemo(() => {
-    const isArchived = (scope: { status: string }) => scope.status === 'archived';
-    return [(scopes ?? []).filter((scope) => !isArchived(scope)), (scopes ?? []).filter(isArchived)];
-  }, [scopes]);
-  const rawScopes = stateFilter === 'archived' ? archived : inUse;
+  const inUse = (scopes ?? []).filter(({ status }) => status !== 'archived');
+  const archived = (scopes ?? []).filter(({ status }) => status === 'archived');
+  const rawScopes = filters.state === 'archived' ? archived : inUse;
   const countState = (state: TargetState) => inUse.filter((scope) => targetState(scope) === state).length;
 
-  const filtered = useMemo(() => rawScopes.filter((scope) => {
-    if (stateFilter !== 'all' && stateFilter !== 'archived' && targetState(scope) !== stateFilter) return false;
-    if (modeFilter === 'whitebox' && scope.whiteboxEnabled !== true) return false;
-    if (modeFilter === 'blackbox' && scope.whiteboxEnabled === true) return false;
-    if (!search.trim()) return true;
-    return scope.name.toLowerCase().includes(search.trim().toLowerCase());
-  }), [modeFilter, rawScopes, search, stateFilter]);
-
-  const hasQuery = Boolean(search.trim()) || stateFilter !== 'all' || modeFilter !== 'all';
+  const filtered = rawScopes.filter(
+    (scope) =>
+      (filters.state === 'all' || filters.state === 'archived' || targetState(scope) === filters.state) &&
+      (filters.mode === 'all' || (scope.whiteboxEnabled === true) === (filters.mode === 'whitebox')) &&
+      finds(scope.name),
+  );
 
   if (error && !scopes) {
     return (
@@ -105,8 +104,8 @@ export default function ScopesPage() {
                 <FacetSelect
                   aria-label="Filter by target state"
                   label="All states"
-                  value={stateFilter}
-                  onChange={(value) => setStateFilter(value as StateFilter)}
+                  value={filters.state}
+                  onChange={(value) => setFilter('state', value)}
                   options={[
                     { value: 'all', label: 'All states', count: inUse.length },
                     { value: 'verified', label: 'Verified', count: countState('verified'), swatchClass: 'bg-success' },
@@ -118,8 +117,8 @@ export default function ScopesPage() {
                 <FacetSelect
                   aria-label="Filter by mode"
                   label="All modes"
-                  value={modeFilter}
-                  onChange={(value) => setModeFilter(value as ModeFilter)}
+                  value={filters.mode}
+                  onChange={(value) => setFilter('mode', value)}
                   options={[
                     { value: 'all', label: 'All modes', count: rawScopes.length },
                     { value: 'whitebox', label: 'Whitebox', count: rawScopes.filter((s) => s.whiteboxEnabled === true).length },
@@ -135,17 +134,13 @@ export default function ScopesPage() {
       {isLoading ? (
         <ListSkeleton label="Reading your scopes" />
       ) : filtered.length === 0 ? (
-        hasQuery ? (
+        isNarrowed ? (
           <ListEmptyState
             variant="filtered"
             icon="search"
             title="No scopes match this query"
             description="Change the search or the filters to see more."
-            onClear={() => {
-              setSearch('');
-              setStateFilter('all');
-              setModeFilter('all');
-            }}
+            onClear={clear}
           />
         ) : (
           <ListEmptyState
@@ -158,7 +153,7 @@ export default function ScopesPage() {
             }
             action={
               archived.length > 0 ? (
-                <Button variant="outline" onClick={() => setStateFilter('archived')}>Show archived scopes</Button>
+                <Button variant="outline" onClick={() => setFilter('state', 'archived')}>Show archived scopes</Button>
               ) : newScope
             }
           />
@@ -174,12 +169,6 @@ export default function ScopesPage() {
           onRowClick={(scope) => navigate(paths.scopeDetail(scope.id))}
           columns={[
             {
-              key: 'execution',
-              header: 'Tested from',
-              render: (scope) => (scope.attachedRunner ? `This computer or ${scope.attachedRunner.name}` : 'This computer'),
-              showOnMobile: true,
-            },
-            {
               key: 'state',
               header: 'Targets',
               width: '150px',
@@ -193,10 +182,12 @@ export default function ScopesPage() {
             {
               key: 'last-run',
               header: 'Last assessment',
-              width: '140px',
-              mono: true,
+              width: '180px',
               align: 'end',
-              render: (scope) => <TimeAgo date={scope.lastRunAt ?? null} />,
+              render: (scope) => {
+                const last = runs?.find((run) => run.scopeId === scope.id && run.startedAt);
+                return <TimeAgo date={last?.startedAt ?? null} />;
+              },
             },
           ]}
         />

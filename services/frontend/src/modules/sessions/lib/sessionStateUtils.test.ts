@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canAcceptInput,
   getStatusActions,
-  isSessionBusy,
-  isSessionComplete,
-  isSessionPaused,
   resolveEffectiveSessionRuntime,
 } from './sessionStateUtils';
 
@@ -36,10 +33,7 @@ describe('sessionStateUtils canonical execution projection', () => {
     })).toMatchObject({ showStop: false, showStart: true });
   });
 
-  it('keeps predicates aligned with the canonical pair', () => {
-    expect(isSessionBusy({ desiredExecution: 'running', condition: 'executing' })).toBe(true);
-    expect(isSessionPaused({ desiredExecution: 'stopped', condition: 'idle' })).toBe(true);
-    expect(isSessionComplete({ desiredExecution: 'running', condition: 'completed' })).toBe(true);
+  it('takes input only from a session that can answer', () => {
     expect(canAcceptInput({ desiredExecution: 'running', condition: 'idle' })).toBe(true);
     expect(canAcceptInput({ desiredExecution: 'running', condition: 'recovering' })).toBe(false);
   });

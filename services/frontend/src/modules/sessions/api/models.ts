@@ -19,8 +19,6 @@ export interface AvailableModelCategory {
   availableCount: number;
 }
 
-export type AvailableModel = AvailableModelCategory;
-
 const MODEL_EFFORT_LABELS: Record<ModelCategory, string> = {
   low: 'Low',
   medium: 'Medium',
@@ -35,9 +33,6 @@ export const getModelEffortLabel = (
   const category = resolveModelCategory(model);
   return category ? MODEL_EFFORT_LABELS[category] : MODEL_EFFORT_LABELS[DEFAULT_MODEL_CATEGORY];
 };
-
-export const getModelEffortOptionLabel = (model: Pick<AvailableModelCategory, 'category' | 'id' | 'displayName' | 'isDefault'>) =>
-  getModelEffortLabel(model);
 
 const resolveModelCategory = (model: { category?: unknown; id?: unknown } | null | undefined): ModelCategory | undefined => {
   if (!model) return undefined;

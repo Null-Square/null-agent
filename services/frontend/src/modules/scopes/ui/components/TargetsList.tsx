@@ -62,9 +62,9 @@ export default function TargetsList({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* No sub-heading here: the panel above is already called "Targets &
-          execution", so a "Targets" heading plus a "Target" column header would
-          be the same noun three times down one column. */}
+      {/* No sub-heading here: the panel above is already called "Targets", so a
+          "Targets" heading plus a "Target" column header would be the same noun
+          three times down one column. */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-sm text-muted-foreground">{summaryLine}</p>
         {canManage ? (
@@ -154,7 +154,7 @@ export default function TargetsList({
                 {targetName(target)}
               </span>
               <div className="flex shrink-0 items-center gap-3">
-                <StatusPill tone="warning" showDot={false}>
+                <StatusPill tone="warning">
                   Removed on save
                 </StatusPill>
                 <Button

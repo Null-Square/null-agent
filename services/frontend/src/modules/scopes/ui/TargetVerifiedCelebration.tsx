@@ -23,7 +23,7 @@ export const TargetVerifiedCelebration = () => {
       title="Target verified"
       description={
         <>
-          You showed that you control <span className="font-mono text-white">{celebration?.domain}</span>.
+          You showed that you control <span className="font-mono text-foreground">{celebration?.domain}</span>.
           Assessments of this scope may test it now.
         </>
       }

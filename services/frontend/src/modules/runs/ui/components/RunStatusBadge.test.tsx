@@ -20,7 +20,6 @@ describe("RunStatusBadge", () => {
       ["awaiting_user", "Waiting for you"],
       ["awaiting_approval", "Waiting for approval"],
       ["credits_exhausted", "Model credit used up"],
-      ["runner_unavailable", "Runner offline"],
       ["system_paused", "Paused, can resume"],
       ["user_paused", "Paused"],
     ]) {

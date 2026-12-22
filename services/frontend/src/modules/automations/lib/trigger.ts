@@ -26,7 +26,6 @@ export const EVENT_LABELS: Record<AutomationEventType, string> = {
   finding_created: 'A new risk is found',
   finding_status_changed: 'The status of a risk changes',
   run_completed: 'An assessment finishes',
-  runner_offline: 'A private runner goes offline',
 };
 
 export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';

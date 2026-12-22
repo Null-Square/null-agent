@@ -26,6 +26,7 @@ import {
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import type { ReactNode } from 'react';
@@ -46,7 +47,7 @@ function compactFindingTag(values: Array<string | null | undefined>, prefix: str
 const sectionLabel = (label: string, count: number) => (
   <span className="flex items-baseline gap-2.5">
     {label}
-    <span className="font-mono text-[12px] font-normal tabular-nums text-muted-foreground/50">{count}</span>
+    <span className="font-mono text-[12px] font-normal tabular-nums text-muted-foreground">{count}</span>
   </span>
 );
 
@@ -82,15 +83,7 @@ function ScanCoverage({ coverage }: { coverage: AssetScanCoverage | null }) {
   );
 }
 
-type AssetDetailPageProps = {
-  backPath?: string;
-  backLabel?: string;
-};
-
-export default function AssetDetailPage({
-  backPath = '/assets',
-  backLabel = 'Assets',
-}: AssetDetailPageProps) {
+export default function AssetDetailPage() {
   const { scopes } = useScope();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -108,7 +101,7 @@ export default function AssetDetailPage({
 
   usePageTitle(asset?.value);
 
-  const backLink = <DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />;
+  const backLink = <DetailBackLink label="Assets" onClick={() => navigate(listAsLeft(paths.assetsList))} />;
 
   if (!asset) return <RecordPlaceholder kind="asset" icon="assets" backLink={backLink} query={assetQuery} />;
 

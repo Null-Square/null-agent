@@ -16,8 +16,8 @@ import {
   RunStatusBadge,
 } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
-import { useScope } from '@shared/contexts/ScopeContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { useState } from 'react';
@@ -36,11 +36,10 @@ export default function AutomationDetailPage() {
   const automationQuery = useAutomationDetailQuery(id ?? '');
   const automation = automationQuery.data;
   const { data: availableModels = [] } = useAvailableModelsQuery();
-  const { scopes } = useScope();
   const actions = useAutomationActions();
   const [showEdit, setShowEdit] = useState(false);
 
-  const backLink = <DetailBackLink label="Automations" onClick={() => navigate(paths.automationsList)} />;
+  const backLink = <DetailBackLink label="Automations" onClick={() => navigate(listAsLeft(paths.automationsList))} />;
 
   usePageTitle(automation?.name);
 
@@ -51,9 +50,8 @@ export default function AutomationDetailPage() {
   const { isActive, complianceFrameworkKey, modelCategory, nextRunAt, deferredReason, deferredAt } = automation;
   const framework = complianceFrameworkKey ? COMPLIANCE_FRAMEWORK_SHORT_LABELS[complianceFrameworkKey] : null;
   const model = availableModels.find(({ id: category }) => category === modelCategory);
-  const runnerName = scopes.find((scope) => scope.id === automation.scopeId)?.attachedRunner?.name;
   const state = (
-    <StatusPill tone={isActive ? 'signal' : 'neutral'} pulse={isActive}>{isActive ? 'Active' : 'Paused'}</StatusPill>
+    <StatusPill tone={isActive ? 'signal' : 'neutral'}>{isActive ? 'Active' : 'Paused'}</StatusPill>
   );
   const nextStart = !isActive ? 'Paused' : nextRunAt ? <TimeAgo date={nextRunAt} /> : 'When it happens';
 
@@ -64,14 +62,9 @@ export default function AutomationDetailPage() {
       rail={
         <>
           <DetailRailBlock label="Start">
-            <div data-tour="automation-schedule" className="contents">
-              <DetailRailField label="Starts">{describeTrigger(automation.triggerConfig)}</DetailRailField>
-            </div>
+            <DetailRailField label="Starts">{describeTrigger(automation.triggerConfig)}</DetailRailField>
             <DetailRailField label="Next">{nextStart}</DetailRailField>
             <DetailRailField label="Last"><TimeAgo date={automation.lastRunAt} /></DetailRailField>
-            <DetailRailField label="Runs from">
-              {automation.executionTarget === 'scope_runner' ? (runnerName ?? 'Private runner') : 'This computer'}
-            </DetailRailField>
           </DetailRailBlock>
 
           <DetailRailBlock label="Actions">
@@ -123,44 +116,42 @@ export default function AutomationDetailPage() {
         <DetailSection label="Goal">{automation.goal}</DetailSection>
 
         <DetailSection label="Assessments it started">
-          <div data-tour="automation-history">
-            {automation.runs.length === 0 ? (
-              <ListEmptyState
-                className="border-0"
-                icon="runs"
-                title="None yet"
-                description="Every assessment this automation starts is listed here."
-              />
-            ) : (
-              <RecordTable
-                rows={automation.runs}
-                getRowKey={(run) => run.runId}
-                titleHeader="Assessment"
-                title={(run) =>
-                  typeof run.runDisplayId === 'number' ? `#r${run.runDisplayId}` : run.runId.slice(0, 8).toUpperCase()
-                }
-                subtitle={(run) => (run.triggerReason === 'Manual trigger' ? 'Started by hand' : 'Started by itself')}
-                rowActionLabel={(run) => `Open assessment ${run.runId.slice(0, 8)}`}
-                onRowClick={(run) => navigate(paths.runDetail(run.runId))}
-                columns={[
-                  {
-                    key: 'status',
-                    header: 'Status',
-                    width: '150px',
-                    render: (run) => <RunStatusBadge status={run.runStatus} />,
-                    showOnMobile: true,
-                  },
-                  {
-                    key: 'triggered',
-                    header: 'Started',
-                    width: '150px',
-                    align: 'end',
-                    render: (run) => <TimeAgo date={run.triggeredAt} />,
-                  },
-                ]}
-              />
-            )}
-          </div>
+          {automation.runs.length === 0 ? (
+            <ListEmptyState
+              className="border-0"
+              icon="runs"
+              title="None yet"
+              description="Every assessment this automation starts is listed here."
+            />
+          ) : (
+            <RecordTable
+              rows={automation.runs}
+              getRowKey={(run) => run.runId}
+              titleHeader="Assessment"
+              title={(run) =>
+                typeof run.runDisplayId === 'number' ? `#r${run.runDisplayId}` : run.runId.slice(0, 8).toUpperCase()
+              }
+              subtitle={(run) => (run.triggerReason === 'Manual trigger' ? 'Started by hand' : 'Started by itself')}
+              rowActionLabel={(run) => `Open assessment ${run.runId.slice(0, 8)}`}
+              onRowClick={(run) => navigate(paths.runDetail(run.runId))}
+              columns={[
+                {
+                  key: 'status',
+                  header: 'Status',
+                  width: '150px',
+                  render: (run) => <RunStatusBadge status={run.runStatus} />,
+                  showOnMobile: true,
+                },
+                {
+                  key: 'triggered',
+                  header: 'Started',
+                  width: '150px',
+                  align: 'end',
+                  render: (run) => <TimeAgo date={run.triggeredAt} />,
+                },
+              ]}
+            />
+          )}
         </DetailSection>
       </div>
 

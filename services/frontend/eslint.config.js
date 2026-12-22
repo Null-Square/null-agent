@@ -18,37 +18,12 @@ export default tseslint.config({ ignores: ["dist"] }, {
   },
   rules: {
     ...reactHooks.configs.recommended.rules,
-    "react-refresh/only-export-components": [
-      "warn",
-      {
-        allowConstantExport: true,
-        allowExportNames: [
-          "APP_NAV_ITEMS",
-          "getSidebarPlanBadgeLabel",
-          "getCheckoutPriceId",
-          "normalizePromoCode",
-        ],
-      },
-    ],
+    "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
     "@typescript-eslint/no-explicit-any": ["warn"],
     "@typescript-eslint/no-empty-object-type": "off",
     "no-empty": "warn",
     "no-case-declarations": "warn",
-    // Allow require imports for Tailwind config
-    "@typescript-eslint/no-require-imports": "off",
-    // Prevent drifting back to legacy client imports
-    "no-restricted-imports": [
-      "error",
-      {
-        paths: [
-          {
-            name: "@/services/api/client",
-            message: "Use @/shared/api as the single API entry point.",
-          },
-        ],
-      },
-    ],
   },
 }, {
   files: ["src/**/*.{ts,tsx}"],
@@ -110,29 +85,6 @@ export default tseslint.config({ ignores: ["dist"] }, {
   ],
   rules: {
     "react-refresh/only-export-components": "off",
-  },
-}, {
-  files: ["src/shared/hooks/**/*.{ts,tsx}"],
-  rules: {
-    "no-restricted-imports": [
-      "error",
-      {
-        patterns: [
-          {
-            group: [
-              "@modules/*",
-              "@/modules/*",
-              "../modules/*",
-              "../../modules/*",
-              "@/routes/*",
-              "../routes/*",
-              "../../routes/*",
-            ],
-            message: "Shared hooks cannot import modules or routes.",
-          },
-        ],
-      },
-    ],
   },
 }, {
   files: ["src/modules/**/*.{ts,tsx}"],

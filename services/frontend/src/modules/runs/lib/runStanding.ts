@@ -1,7 +1,6 @@
 import { resolveSessionPresentation, type SessionPresentation, type SessionPresentationInput } from '@null-ai/contracts';
 import type { Run } from '@/modules/security-ops/types';
 import type { ChatSessionSnapshot } from '@/types/chat';
-import { queuedReasonLabel } from './queuePresentation';
 import { isRunAwaitingPlanApproval } from './runState';
 import { isTerminalRunStatus } from './runStatus';
 
@@ -27,7 +26,7 @@ const isKnown = (session: ChatSessionSnapshot | undefined): session is ChatSessi
   );
 
 const noticeFor = (run: Run, presentation: SessionPresentation, reason: unknown): RunStanding['notice'] => {
-  if (run.status === 'queued') return { title: 'Waiting to start', text: queuedReasonLabel(run.capacityWaitReason) };
+  if (run.status === 'queued') return { title: 'Waiting to start', text: 'It is being prepared and starts in a moment.' };
   if (presentation.needsUser) {
     return {
       title: 'The agent cannot go on by itself',
@@ -41,19 +40,17 @@ const noticeFor = (run: Run, presentation: SessionPresentation, reason: unknown)
     };
   }
   switch (presentation.kind) {
-    case 'waiting_runner':
-      return {
-        title: 'The runner is not connected',
-        text: `This assessment runs on ${run.runnerName ?? 'its private runner'}. It goes on when that runner is back.`,
-      };
     case 'waiting_credits':
       return {
         title: 'Your model has no credit left',
         text: 'Add credit with the provider of the model. The assessment then goes on by itself.',
       };
     case 'waiting_prerequisite':
-      return presentation.conditionReason === 'provider_quota_exhausted'
-        ? { title: 'The usage limit of your model is reached', text: 'The assessment goes on by itself when the limit is lifted.' }
+      if (presentation.conditionReason === 'provider_quota_exhausted') {
+        return { title: 'The usage limit of your model is reached', text: 'The assessment goes on by itself when the limit is lifted.' };
+      }
+      return presentation.conditionReason === 'system_paused'
+        ? { title: 'The report is being finished', text: 'The testing is done. The assessment closes by itself when the report is complete.' }
         : null;
     default:
       return null;

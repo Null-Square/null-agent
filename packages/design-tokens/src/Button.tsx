@@ -44,11 +44,11 @@ const variantStyles: Record<ButtonVariant, string> = {
   inverted:
     'bg-background text-foreground border-border hover:bg-foreground hover:text-background',
   secondary:
-    'bg-secondary text-secondary-foreground border-border hover:bg-foreground hover:text-background hover:border-foreground',
+    'bg-elevated text-foreground border-border hover:bg-foreground hover:text-background hover:border-foreground',
   destructive:
-    'bg-destructive text-destructive-foreground border-destructive hover:bg-background hover:text-destructive',
+    'bg-destructive text-background border-destructive hover:bg-background hover:text-destructive',
   danger:
-    'bg-destructive text-destructive-foreground border-destructive hover:bg-background hover:text-destructive',
+    'bg-destructive text-background border-destructive hover:bg-background hover:text-destructive',
   ghost:
     'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
   link:

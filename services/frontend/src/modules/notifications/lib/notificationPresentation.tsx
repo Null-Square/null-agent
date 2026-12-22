@@ -1,12 +1,11 @@
 import type { CellIconName, NotificationListItem } from '@null-ai/design-tokens/ui';
+import { formatDay } from '@shared/lib/formatDay';
 
 import type { Notification } from '../api/notifications';
 
 /**
  * Product semantics for a notification: which place it is about, and how its
- * age reads. The drawing lives in the shared `NotificationList`; this is the
- * part that is ours, and both the app and the demo panel use it so the two
- * shells cannot disagree about what a notification looks like.
+ * age reads. The drawing lives in the shared `NotificationList`.
  *
  * Signal yellow means "this one needs you"; success is the only green; the rest
  * are bone. No blues, no ambers, no emeralds.
@@ -14,12 +13,11 @@ import type { Notification } from '../api/notifications';
 const TYPE_CONFIG: Record<string, { icon: CellIconName; className: string }> = {
   action_required: { icon: 'findings', className: 'text-primary' },
   task_completed: { icon: 'runs', className: 'text-success' },
-  credits_low: { icon: 'billing', className: 'text-warning' },
   session_error: { icon: 'workbench', className: 'text-destructive' },
   system: { icon: 'settings', className: 'text-muted-foreground' },
 };
 
-export const formatNotificationDate = (dateStr: string) => {
+const formatNotificationDate = (dateStr: string) => {
   const date = new Date(dateStr);
   const diffMs = Date.now() - date.getTime();
   const diffMins = Math.floor(diffMs / 60000);
@@ -30,7 +28,7 @@ export const formatNotificationDate = (dateStr: string) => {
   if (diffMins < 60) return `${diffMins}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString();
+  return formatDay(date);
 };
 
 export const toNotificationListItem = (notification: Notification): NotificationListItem => {

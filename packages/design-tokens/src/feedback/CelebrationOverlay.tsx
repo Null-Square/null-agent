@@ -50,8 +50,10 @@ export const CelebrationOverlay: React.FC<CelebrationOverlayProps> = ({
 }) => (
   <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[1100] bg-black/88 backdrop-blur-[14px]" />
+      {/* Dark in both themes, like the lights going down. */}
+      <Dialog.Overlay data-theme="dark" className="fixed inset-0 z-[1100] bg-background/90 backdrop-blur-[14px]" />
       <Dialog.Content
+        data-theme="dark"
         {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
           'fixed left-1/2 top-1/2 z-[1100] flex w-full max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col items-center px-6 py-10 text-center focus:outline-none',
@@ -60,14 +62,14 @@ export const CelebrationOverlay: React.FC<CelebrationOverlayProps> = ({
       >
         <CellField mode="burst" />
 
-        <p className="mt-9 font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-ns-yellow">
+        <p className="mt-9 font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-primary">
           {eyebrow}
         </p>
-        <Dialog.Title className="mt-4 text-3xl font-black leading-tight tracking-tight text-white">
+        <Dialog.Title className="mt-4 text-3xl font-black leading-tight tracking-tight text-foreground">
           {title}
         </Dialog.Title>
         {description ? (
-          <Dialog.Description className="mt-4 max-w-[42ch] text-sm leading-relaxed text-white/70">
+          <Dialog.Description className="mt-4 max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
             {description}
           </Dialog.Description>
         ) : null}
@@ -79,7 +81,7 @@ export const CelebrationOverlay: React.FC<CelebrationOverlayProps> = ({
               onAction?.();
               onClose();
             }}
-            className="min-h-11 min-w-[168px] bg-ns-yellow px-8 text-sm font-bold text-black transition-opacity hover:opacity-90"
+            className="min-h-11 min-w-[168px] bg-primary px-8 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
           >
             {actionLabel}
           </button>
@@ -87,7 +89,7 @@ export const CelebrationOverlay: React.FC<CelebrationOverlayProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-11 px-4 text-sm font-medium text-white/70 transition-colors hover:text-white"
+              className="min-h-11 px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               {dismissLabel}
             </button>

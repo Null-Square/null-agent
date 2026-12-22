@@ -19,7 +19,7 @@ export default function Step1Organization({
         autoComplete="organization"
         maxLength={120}
         autoFocus
-        className="h-14 px-6 text-center text-base font-medium text-foreground placeholder:text-muted-foreground/40 focus:border-primary focus-visible:ring-0"
+        className="h-14 px-6 text-center text-base font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus-visible:ring-0"
       />
     </div>
   );

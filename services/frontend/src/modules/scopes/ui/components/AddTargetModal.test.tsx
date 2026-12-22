@@ -75,11 +75,11 @@ describe('AddTargetModal', () => {
     expect(screen.getByRole('status')).toHaveTextContent('You verify it after saving');
   });
 
-  it('takes a private network, and says where it is tested from', () => {
+  it('takes a private network, and says how to open the way to it', () => {
     const { type, submit, onAdd } = openWith();
     type('192.168.1.0/24');
 
-    expect(screen.getByRole('status')).toHaveTextContent(/needs no proof.*private runner/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/needs no proof.*NULL_AI_PRIVATE_NETWORKS in the \.env file.*docker compose up -d/);
     submit();
     expect(onAdd).toHaveBeenCalledWith({ type: 'cidr', value: '192.168.1.0/24' });
   });

@@ -3,26 +3,14 @@ import React from 'react';
 import { cn } from './cn';
 
 /**
- * StatusPill — the ONE lifecycle/status pill, shared by every service.
+ * StatusPill — how something stands, everywhere in the app.
  *
- * Replaces the many per-app status badges (finding status, validation state,
- * confidence, exposure state, run status…) that each hand-rolled the same
- * markup with different raw colours and round dots.
- *
- * Brand system `.pill` spec: a meaningful state (running / verified / failed…)
- * is an outline pill with a SQUARE status mark (the brand has no status
- * circles); a NEUTRAL state is plain muted text — no border, no dot — so a
- * quiet "Open" never competes with a live "Testing" or a red "Failed". Tones
- * map to tokens only, and `signal` (live / running) is the only one that
- * carries the brand yellow.
+ * It is a word in a colour, without a frame: the filled chip belongs to severity. `signal` means at
+ * work right now, and is the only tone with the flickering yellow square.
  */
 
 export type StatusTone = 'neutral' | 'signal' | 'success' | 'warning' | 'destructive';
 
-// A lifecycle state is a WORD, graded by colour. Nothing is framed: the filled
-// chip belongs to severity, and a frame on top of a red word was the same
-// redundancy one level down. The only thing ever added is the blinking square,
-// and it means exactly one thing — live.
 const TONE_TEXT: Record<StatusTone, string> = {
   neutral: 'text-muted-foreground',
   signal: 'text-foreground',
@@ -33,16 +21,12 @@ const TONE_TEXT: Record<StatusTone, string> = {
 
 export interface StatusPillProps extends React.HTMLAttributes<HTMLSpanElement> {
   tone?: StatusTone;
-  /** Show the leading square status mark on coloured tones. Default true. */
+  /** `false` for something that is on but not at work. */
   showDot?: boolean;
-  /** @deprecated Live states always blink; the tone decides. Kept so existing
-   *  callers do not break. */
-  pulse?: boolean;
 }
 
 export const StatusPill = React.forwardRef<HTMLSpanElement, StatusPillProps>(
-  ({ tone = 'neutral', showDot = true, pulse = false, className, children, ...props }, ref) => {
-    // Live is the only state that carries the square, and it always blinks.
+  ({ tone = 'neutral', showDot = true, className, children, ...props }, ref) => {
     const isLive = tone === 'signal' && showDot;
 
     return (
@@ -56,11 +40,7 @@ export const StatusPill = React.forwardRef<HTMLSpanElement, StatusPillProps>(
         {...props}
       >
         {isLive ? (
-          <span
-            aria-hidden
-            className="h-1.5 w-1.5 flex-none bg-primary"
-            style={{ animation: 'ns-blink 1.1s steps(1) infinite' }}
-          />
+          <span aria-hidden className="ns-blink h-1.5 w-1.5 flex-none bg-primary" />
         ) : null}
         {children}
       </span>

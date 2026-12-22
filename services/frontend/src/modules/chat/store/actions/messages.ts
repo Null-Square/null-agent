@@ -48,7 +48,3 @@ export const setMessages = (messages: AIChatMessage[]): MessageAction => ({
   type: 'messages/set',
   payload: messages,
 });
-
-export const clearMessages = (): MessageAction => ({
-  type: 'messages/clear',
-});

@@ -37,10 +37,6 @@ export const setAborting = (value: boolean): SessionAction => ({
   payload: value,
 });
 
-export const resetSession = (): SessionAction => ({
-  type: 'session/reset',
-});
-
 export const setSandboxPolicy = (policy?: SandboxPolicy): SessionAction => ({
   type: 'session/setSandboxPolicy',
   payload: policy,
@@ -54,11 +50,6 @@ export const setPendingApproval = (approval: ApprovalRequest | null): SessionAct
 export const clearPendingApproval = (actionId?: string): SessionAction => ({
   type: 'session/clearPendingApproval',
   payload: actionId ? { actionId } : undefined,
-});
-
-export const setBlockedReason = (reason: string | null): SessionAction => ({
-  type: 'session/setBlockedReason',
-  payload: reason,
 });
 
 export const setStreamConnected = (value: boolean): SessionAction => ({

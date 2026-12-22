@@ -38,13 +38,6 @@ describe('routeRegistry', () => {
     expect(routeRegistry.some((route) => route.path === '/integrations')).toBe(false);
   });
 
-  it('keeps the chat route but not as a nav destination', () => {
-    // The route renders a conversation; the assistant panel is what opens it.
-    const chatRoute = routeRegistry.find((route) => route.path === '/chat');
-    expect(chatRoute).toBeTruthy();
-    expect(chatRoute?.nav).toBeFalsy();
-  });
-
   it('does not register a standalone Code Review launcher route', () => {
     expect(routeRegistry.some((route) => route.path === '/code-review')).toBe(false);
   });

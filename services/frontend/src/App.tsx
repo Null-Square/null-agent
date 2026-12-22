@@ -7,18 +7,15 @@ import { TooltipProvider } from '@null-ai/design-tokens/ui';
 import ErrorBoundary from '@shared/ui/ErrorBoundary';
 import { AppToaster } from '@shared/ui/AppToaster';
 import { ConfirmHost } from '@shared/ui/ConfirmHost';
-import { NavigationProvider } from '@shared/contexts/NavigationContext';
-import { FeatureFlagsProvider } from '@shared/contexts/FeatureFlagsContext';
 import { ThemeProvider } from '@shared/contexts/ThemeContext';
 import { metrics } from '@shared/lib/metrics';
 import { formatPageTitle } from '@shared/lib/pageTitle';
 import { AuthProvider, ProtectedRoute, useAuth } from '@modules/auth';
-import { SessionEventBusProvider } from '@modules/sessions';
 import { SidebarLayout } from '@modules/layout';
 import { ScopeProvider } from '@shared/contexts/ScopeContext';
 import { TargetVerifiedCelebration } from '@modules/scopes/ui/TargetVerifiedCelebration';
 import { PermissionsProvider, RouteGuard } from '@modules/permissions';
-import { getRouteMeta, navGroups, routeRegistry } from '@/routes/routeRegistry';
+import { getRouteMeta, routeRegistry } from '@/routes/routeRegistry';
 import type { RouteConfig } from '@/routes/routeRegistry';
 
 const AppLayout = ({ children }: { children: ReactNode }) => {
@@ -79,15 +76,9 @@ const UserDataProviders = ({ children }: { children: ReactNode }) => {
 
   return (
     <PermissionsProvider>
-      <SessionEventBusProvider>
-        <ScopeProvider enabled={enabled}>
-          <NavigationProvider navGroups={navGroups}>
-            <FeatureFlagsProvider>
-              <TooltipProvider>{children}</TooltipProvider>
-            </FeatureFlagsProvider>
-          </NavigationProvider>
-        </ScopeProvider>
-      </SessionEventBusProvider>
+      <ScopeProvider enabled={enabled}>
+        <TooltipProvider>{children}</TooltipProvider>
+      </ScopeProvider>
     </PermissionsProvider>
   );
 };

@@ -24,7 +24,7 @@ export function SeveritySummary({ findings }: { findings: Array<{ severity?: str
     <div>
       <div className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-extrabold tracking-tight text-heading">{findings.length}</span>
+          <span className="text-3xl font-extrabold tracking-tight text-foreground">{findings.length}</span>
           <span className="text-sm text-muted-foreground">{findings.length === 1 ? 'risk' : 'risks'}</span>
         </span>
         {counts.map(({ key, color, count }) => (

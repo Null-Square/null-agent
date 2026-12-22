@@ -11,6 +11,7 @@ import type {
 } from '@/modules/security-ops/types';
 import { COMPLIANCE_FRAMEWORK_SHORT_LABELS, type ComplianceFrameworkKey } from '@/modules/security-ops/complianceFrameworks';
 import { useProfile } from '@modules/auth/api/useProfile';
+import { isOpenRisk, riskPath } from '@modules/risks/riskState';
 import { targetName, targetStateOf } from '@modules/scopes/model/targetState';
 import TargetVerificationModal from '@modules/scopes/ui/components/TargetVerificationModal';
 import { DashboardFirstRun, DashboardVerificationGate } from './DashboardFirstRun';
@@ -124,7 +125,7 @@ function SecurityGradeProminent({
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <div className="flex cursor-help flex-col items-end">
+          <div className="flex cursor-help flex-col items-start sm:items-end">
             <span
               className={cn(
                 'text-[4.5rem] font-extrabold leading-[0.85] tracking-[-0.055em] tabular-nums',
@@ -301,10 +302,8 @@ export default function DashboardPage() {
   const verifyingCount = riskSummary?.byState.verifying ?? 0;
   const openKevCount = riskSummary?.openKev ?? 0;
   const potentialOrVerifyingCount = potentialCount + verifyingCount;
-  const topRisks = [...(risks ?? [])]
-    .filter((risk) => risk.state !== 'resolved' && risk.state !== 'dismissed' && risk.state !== 'accepted')
-    .sort((left, right) => (right.cvssScore ?? 0) - (left.cvssScore ?? 0))
-    .slice(0, 5);
+  // The server sends the worst ones first.
+  const topRisks = (risks ?? []).filter(isOpenRisk).slice(0, 5);
   const runsCount = v2Data?.posture.runsInWindow ?? 0;
   const securityGrade = (runsCount === 0) ? '--' : (securityPosture?.grade ?? '--');
   const securityConfidence = (runsCount === 0) ? 'N/A' : (securityPosture?.confidence ?? 'low');
@@ -389,7 +388,6 @@ export default function DashboardPage() {
 
   return (
     <ListPageShell
-        data-tour="dashboard-page"
         title={
           // The greeting stays — it is the one place the product speaks to a
           // person rather than about a system. What changed is that it is now
@@ -517,14 +515,14 @@ export default function DashboardPage() {
 
               <ChartBand>
                 <ChartFrame span={7} icon="findings"
-                  title="Top risks" caption="Ranked by highest CVSS impact" action={<button onClick={() => navigate(paths.risksList)} className="text-sm text-muted-foreground transition-colors hover:text-foreground">View all</button>}>
+                  title="Top risks" caption="Open, worst first" action={<button onClick={() => navigate(paths.risksList)} className="text-sm text-muted-foreground transition-colors hover:text-foreground">View all</button>}>
                                 <div className="flex-1 divide-y divide-border">
                                     {topRisks.map((risk) => (
                                         <button
                                           key={risk.key}
                                           type="button"
                                           className="group flex w-full items-center gap-4 py-3.5 text-left transition-colors hover:bg-foreground/[0.03]"
-                                          onClick={() => navigate(risk.recordKind === 'exposure' ? paths.exposureDetail(risk.id) : paths.findingDetail(risk.id))}
+                                          onClick={() => navigate(riskPath(paths, risk))}
                                         >
                                             <span
                                               aria-hidden

@@ -39,8 +39,8 @@ const STEPS = [
     id: ORGANIZATION_STEP,
     icon: 'orgs',
     label: 'Organization',
-    title: 'Create your organization',
-    description: 'Give your workspace a name. You can change it later.',
+    title: 'Name your organization',
+    description: 'The company or team you test for. You can change it later.',
   },
   {
     id: WEBSITE_STEP,

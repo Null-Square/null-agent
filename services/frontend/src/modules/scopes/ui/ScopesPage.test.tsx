@@ -8,8 +8,16 @@ const permissionMocks = vi.hoisted(() => ({
   has: vi.fn(() => true),
 }));
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const runs = [
+  { scopeId: 'scope-1', startedAt: null },
+  { scopeId: 'scope-1', startedAt: minutesAgo(5) },
+  { scopeId: 'scope-1', startedAt: minutesAgo(50) },
+];
+
 vi.mock('@/modules/security-ops/api', () => ({
   useAllScopesQuery: vi.fn(),
+  useRunsQuery: () => ({ data: runs }),
   useCreateScopeMutation: vi.fn().mockReturnValue({ mutate: vi.fn(), isPending: false }),
 }));
 
@@ -30,12 +38,10 @@ describe('ScopesPage', () => {
         {
           id: 'scope-1',
           name: 'Production',
-          executionNetwork: 'external',
           whiteboxEnabled: true,
           targetCount: 1,
           verifiedTargetCount: 1,
           status: 'active',
-          lastRunAt: new Date().toISOString(),
         },
         { id: 'scope-2', name: 'Old shop', status: 'archived', whiteboxEnabled: false },
       ],
@@ -52,10 +58,8 @@ describe('ScopesPage', () => {
 
     expect(await screen.findByText('Production')).toBeTruthy();
     expect(screen.getByText('Whitebox')).toBeTruthy();
-    // The shared table renders the execution cell twice — desktop column and
-    // mobile stack — and only one is ever displayed.
-    expect(screen.getAllByText('This computer').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Verified').length).toBeGreaterThan(0);
+    expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
     expect(screen.getAllByText('Scopes')).not.toHaveLength(0);
   });
 

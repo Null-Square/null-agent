@@ -45,6 +45,7 @@ import { downloadArtifactBlob } from '@/modules/sessions/api/artifacts';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
 import { ApiError, describeError, ERROR_CODES } from '@shared/lib/apiError';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { isRasterImagePath } from '@shared/lib/reportImages';
 import { saveBlob } from '@shared/lib/saveBlob';
 import { confirmAction } from '@shared/services/confirmAction';
@@ -182,7 +183,7 @@ function CodeSection({
 }) {
   return (
     <DetailSection label={label}>
-      <pre className="scrollbar-slim overflow-x-auto border border-border bg-surface-inset p-4 font-mono text-[11.5px] leading-[1.9] text-foreground">
+      <pre className="scrollbar-slim overflow-x-auto border border-border bg-muted p-4 font-mono text-[11.5px] leading-[1.9] text-foreground">
         {fallbackText(value, fallback)}
       </pre>
     </DetailSection>
@@ -333,7 +334,7 @@ function EvidenceViewer({
   if (error) {
     return (
       <div className="relative">
-        <pre className="scrollbar-slim overflow-x-auto bg-surface-inset p-4 font-mono text-[11px] leading-relaxed text-foreground">
+        <pre className="scrollbar-slim overflow-x-auto bg-muted p-4 font-mono text-[11px] leading-relaxed text-foreground">
           {ev.excerpt ?? 'No cached excerpt available.'}
         </pre>
 
@@ -347,7 +348,7 @@ function EvidenceViewer({
 
   if (isImage) {
     return (
-      <div className="bg-surface-inset p-4">
+      <div className="bg-muted p-4">
         {loading ? (
           <div className="flex min-h-[220px] items-center justify-center font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
             Loading image evidence...
@@ -375,17 +376,12 @@ function EvidenceViewer({
   }
 
   return (
-    <pre className="scrollbar-slim overflow-x-auto bg-surface-inset p-4 font-mono text-[11px] leading-relaxed text-foreground selection:bg-primary selection:text-primary-foreground">
+    <pre className="scrollbar-slim overflow-x-auto bg-muted p-4 font-mono text-[11px] leading-relaxed text-foreground selection:bg-primary selection:text-primary-foreground">
       {loading ? 'LOADING FULL EVIDENCE FILE...' : content ?? ev.excerpt ?? 'No content available.'}
     </pre>
 
   );
 }
-
-type FindingDetailPageProps = {
-  backPath?: string;
-  backLabel?: string;
-};
 
 const dispositionStatusLabel = (
   status: string,
@@ -412,10 +408,7 @@ const isTerminalDispositionStatus = (status: string): boolean =>
   || status === 'cancelled'
   || status === 'superseded';
 
-export default function FindingDetailPage({
-  backPath = '/risks',
-  backLabel = 'Risks',
-}: FindingDetailPageProps) {
+export default function FindingDetailPage() {
   const navigate = useNavigate();
   const { id: routeId, occurrenceId } = useParams<{ id: string; occurrenceId: string }>();
   const isOccurrence = Boolean(occurrenceId);
@@ -592,7 +585,7 @@ export default function FindingDetailPage({
 
   usePageTitle(finding?.title);
 
-  const backLink = <DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />;
+  const backLink = <DetailBackLink label="Risks" onClick={() => navigate(listAsLeft(paths.risksList))} />;
 
   if (!finding) {
     return (
@@ -673,7 +666,7 @@ export default function FindingDetailPage({
                       {dispositionCanceller?.fullName
                         ?? dispositionCanceller?.email
                         ?? latestDisposition.cancelledByUserId?.slice(0, 8)
-                        ?? 'an operator'}
+                        ?? 'somebody'}
                     </span>
                     {latestDisposition.cancelledAt ? (
                       <> <TimeAgo date={latestDisposition.cancelledAt} />.</>
@@ -686,11 +679,10 @@ export default function FindingDetailPage({
                     className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground/50"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    Run{' '}
+                    Assessment{' '}
                     {latestDisposition.runDisplayId
                       ? `#r${latestDisposition.runDisplayId}`
                       : latestDisposition.runId.slice(0, 8)}
-                    {' '}· live activity, usage, and cost
                   </Link>
                 ) : null}
                 {latestDisposition.waitReason
@@ -766,10 +758,9 @@ export default function FindingDetailPage({
                     Current Status
                   </label>
                   <select
-                    data-tour="finding-status"
                     value={effectiveState}
                     disabled={!canTriage}
-                    title={canTriage ? undefined : 'Your role does not permit triaging risks.'}
+                    title={canTriage ? undefined : 'Your account may not change risks.'}
                     onChange={async (e) => {
                       if (!canTriage) return;
                       const nextState = e.target.value as Finding['state'];
@@ -787,7 +778,7 @@ export default function FindingDetailPage({
                         { onError: (error) => toastService.error('Could not change the state', describeError(error)) },
                       );
                     }}
-                    className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    className="h-10 w-full border border-border bg-card px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                   >
                       {/* Resolved and dismissed are earned, not chosen: each
                           needs a verification run to prove it. */}
@@ -802,11 +793,10 @@ export default function FindingDetailPage({
                   </label>
                   <div className="flex gap-2">
                     <select
-                      data-tour="finding-assign"
                       value={selectedAssignee}
                       disabled={!canTriage}
                       onChange={(e) => setSelectedAssignee(e.target.value)}
-                      className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      className="h-10 w-full border border-border bg-card px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="" className="bg-background">Unassigned</option>
                       {availableMembers.map((member) => (
@@ -827,7 +817,7 @@ export default function FindingDetailPage({
                         assignFinding.mutate({ id: finding.id, userId: selectedAssignee || null });
                       }}
                       disabled={!canTriage || assignFinding.isPending}
-                      title={canTriage ? 'Assign User' : 'Your role does not permit triaging risks.'}
+                      title={canTriage ? 'Save the assignee' : 'Your account may not change risks.'}
                     >
                       <UserPlus className="h-4 w-4" />
                     </Button>
@@ -960,7 +950,6 @@ export default function FindingDetailPage({
           aria-label="Risk sections"
           value={activeTab}
           onChange={setActiveTab}
-          itemAttributes={(item) => ({ 'data-tour': `finding-tab-${item.value}` })}
           items={[
             { value: 'overview', label: 'Overview' },
             { value: 'evidence', label: 'Evidence' },
@@ -1140,7 +1129,7 @@ export default function FindingDetailPage({
                                 </div>
                               </div>
 
-                              <div className="border-b border-border/70 bg-surface-1/30 px-5 py-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+                              <div className="border-b border-border/70 bg-background/30 px-5 py-3 text-[11px] uppercase tracking-wider text-muted-foreground">
                                 {ev.displayPath ?? ev.path}
                               </div>
 
@@ -1164,7 +1153,6 @@ export default function FindingDetailPage({
                       finding.summary ? (
                         <Button
                           variant="outline"
-                          data-tour="finding-copy-fix"
                           onClick={() => handleCopyFixPrompt()}
                           className="h-8 border-border bg-muted px-4 text-xs font-semibold uppercase tracking-widest text-foreground hover:bg-muted hover:text-foreground"
                         >
@@ -1210,7 +1198,7 @@ export default function FindingDetailPage({
                             {loc.fixAfter && (
                               <div>
                                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Fix Suggestion</div>
-                                <pre className="scrollbar-slim overflow-x-auto rounded border border-success/30 bg-success/10 p-3 font-mono text-[11px] text-success">
+                                <pre className="scrollbar-slim overflow-x-auto border border-success/30 bg-success/10 p-3 font-mono text-[11px] text-success">
                                   {loc.fixAfter}
                                 </pre>
 

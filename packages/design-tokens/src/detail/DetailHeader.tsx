@@ -16,24 +16,9 @@ export interface DetailHeaderProps {
   title: React.ReactNode;
   /** Asset, endpoint, scope — anything that locates this record. */
   subline?: Array<React.ReactNode>;
-  /**
-   * The heading element. `h1` on a detail page, because the record's name IS
-   * the page — and that stays the default, so every app page is unchanged.
-   *
-   * It is a prop because the marketing site reproduces these surfaces INSIDE a
-   * page that already has an `h1`, which shipped three agent pages with two of
-   * them. The second was a 100-character SOC 2 control title competing with the
-   * page's actual subject. Nothing looked wrong; the outline was.
-   */
+  /** `h1`, because the name of a record is the name of its page. */
   as?: 'h1' | 'h2' | 'h3';
-  /**
-   * The page's verbs, beside the title.
-   *
-   * Normally a detail page's verbs live in the rail, and this stays empty. A
-   * page built on `InspectorSplit` has no rail — the stream owns the screen —
-   * so its verbs have nowhere else that is not a second band under the header.
-   * They sit on the title's line, where the eye already is.
-   */
+  /** What can be done here, beside the title. On a page with a rail it stands in the rail instead. */
   actions?: React.ReactNode;
   className?: string;
 }
@@ -73,7 +58,7 @@ export const DetailHeader: React.FC<DetailHeaderProps> = ({
             // The dot stays with the entry before it, so that no line begins with one.
             <span key={index} className="flex items-center gap-3">
               {item}
-              {index < items.length - 1 ? <span aria-hidden className="text-muted-foreground/40">·</span> : null}
+              {index < items.length - 1 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
             </span>
           ))}
         </div>

@@ -3,21 +3,9 @@ import React from 'react';
 import { cn } from '../cn';
 
 /**
- * SegmentedControl — a small set of choices, all of them visible.
+ * SegmentedControl — a few choices, all of them in sight. For more than five, use `Select`.
  *
- * The counterpart to `Stepper`, and the difference is how many there are.
- * Three options laid out are read in one glance and chosen in one click; a
- * stepper hides two of them behind arrows and makes you click twice to reach
- * the last. Past four or five the arithmetic reverses — the row gets wider
- * than it is useful and the stepper wins.
- *
- * Built from the same lattice as everything else: cells on a 1px seam inside
- * one hairline, no radius. The selected cell inverts to bone rather than
- * taking a tint, because a filled pill is a shape this brand does not have
- * and the signal colour belongs to the action at the bottom of the card.
- *
- * Values are real data, so they set in mono and tabular — the row does not
- * reflow when 9 becomes 10.
+ * The chosen one turns to the text colour, not to yellow: yellow belongs to the action below it.
  */
 
 export interface SegmentedControlOption<T extends string | number> {

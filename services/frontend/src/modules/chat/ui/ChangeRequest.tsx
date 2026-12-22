@@ -30,7 +30,6 @@ const CHANGES: Record<string, { title: string; fields: Record<string, string> }>
       goal: 'Goal of each assessment',
       triggerType: 'Starts',
       triggerConfig: 'When',
-      executionTarget: 'Runs on',
       modelCategory: 'Model',
       isActive: 'Active from the start',
     },
@@ -48,8 +47,6 @@ const VALUES: Record<string, string> = {
   scheduled: 'On a schedule',
   continuous: 'At a fixed interval',
   event: 'When something happens',
-  cloud: 'This computer',
-  scope_runner: 'The private runner of the scope',
 };
 
 const asWords = (key: string): string => {

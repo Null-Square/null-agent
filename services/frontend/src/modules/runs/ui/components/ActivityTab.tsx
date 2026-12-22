@@ -14,7 +14,7 @@ function Figure({ value, label }: { value: ReactNode; label: string }) {
   return (
     <div className="flex items-baseline gap-2">
       <dt className="order-2 text-sm text-muted-foreground">{label}</dt>
-      <dd className="order-1 text-2xl font-extrabold tracking-tight text-heading">{value}</dd>
+      <dd className="order-1 text-2xl font-extrabold tracking-tight text-foreground">{value}</dd>
     </div>
   );
 }

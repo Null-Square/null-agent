@@ -38,7 +38,7 @@ export default function Step3Authorize({
       <div className="border border-border/40 text-left">
         <div className="flex items-center justify-between gap-3 border-b border-border/40 px-6 py-4">
           <p className="text-sm text-primary">What you are authorizing</p>
-          <StatusPill tone={isVerified ? 'success' : 'warning'} showDot={false}>
+          <StatusPill tone={isVerified ? 'success' : 'warning'}>
             {isVerified ? 'Verified' : 'Not verified yet'}
           </StatusPill>
         </div>

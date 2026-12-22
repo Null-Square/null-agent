@@ -52,7 +52,7 @@ export default function Step2Target({
           autoCapitalize="none"
           spellCheck={false}
           // Same frame as step one; mono because a hostname is real data.
-          className="h-14 px-6 text-center text-base font-bold tracking-tight placeholder:text-muted-foreground/40 focus:border-primary focus-visible:ring-0"
+          className="h-14 px-6 text-center text-base font-bold tracking-tight placeholder:text-muted-foreground focus:border-primary focus-visible:ring-0"
         />
         {problem ? (
           <p id="target-value-problem" className="mt-3 text-sm text-muted-foreground">{problem}</p>

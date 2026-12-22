@@ -8,22 +8,13 @@ type ScopeCodeSource = NonNullable<
   paths['/api/app/scopes/{id}/code-source']['get']['responses'][200]['content']['application/json']['codeSource']
 >;
 
-export interface ScopeAttachedRunnerSummary {
-  id: string;
-  name: string;
-  status: string;
-  type: string;
-}
-
 export interface Scope {
   id: string;
   name: string;
   description: string | null;
-  attachedRunner?: ScopeAttachedRunnerSummary | null;
   complianceFrameworks?: ComplianceFrameworkKey[];
   targetCount?: number;
   verifiedTargetCount?: number;
-  lastRunAt?: string | null;
   status: string;
   /** Where Code Review reads this scope's code from: a folder or a git URL. */
   codeSource?: ScopeCodeSource | null;

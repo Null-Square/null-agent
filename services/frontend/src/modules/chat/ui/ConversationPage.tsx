@@ -28,7 +28,6 @@ const noticeFor = (presentation: ReturnType<typeof resolveSessionPresentation>, 
     case 'waiting_approval':
       return 'It goes on when you have approved or denied the change above.';
     case 'waiting_credits':
-    case 'waiting_runner':
       return `${presentation.label}. It goes on by itself.`;
     case 'waiting_prerequisite':
       return presentation.needsUser

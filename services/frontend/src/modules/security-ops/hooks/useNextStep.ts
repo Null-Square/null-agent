@@ -1,4 +1,5 @@
 import { useProfile } from '@modules/auth/api/useProfile';
+import { useModelMissing } from '@modules/model/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
 
@@ -18,6 +19,7 @@ export function useNextStep(): NextStep {
   const { profile } = useProfile();
   const { activeScopeId, scopes } = useScope();
   const scope = scopes.find((candidate) => candidate.id === activeScopeId);
+  const isModelMissing = useModelMissing();
 
   if (!scope) {
     // Setup that was put off goes on where it stopped.
@@ -31,5 +33,6 @@ export function useNextStep(): NextStep {
       to: paths.scopeDetail(scope.id),
     };
   }
+  if (isModelMissing) return { label: 'Connect a model', to: paths.modelSettings };
   return { label: 'Start an assessment', to: '/' };
 }

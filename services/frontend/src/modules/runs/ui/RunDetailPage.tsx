@@ -28,6 +28,7 @@ import { useOrgPermissions } from '@modules/permissions';
 import { SessionControl, useSessionDetailsQuery, useSessionImages } from '@modules/sessions';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { useTabParam } from '@shared/hooks/useTabParam';
 import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { Markdown } from '@shared/ui/Markdown';
@@ -167,7 +168,7 @@ export default function RunDetailPage() {
   const plan = useMemo(() => stripMissionEnvelopeFromPlan(run?.plan), [run?.plan]);
 
   usePageTitle(run?.title);
-  const backLink = <DetailBackLink label="Assessments" onClick={() => navigate('/runs')} />;
+  const backLink = <DetailBackLink label="Assessments" onClick={() => navigate(listAsLeft(paths.runsList))} />;
   if (!run) return <RecordPlaceholder kind="assessment" icon="runs" backLink={backLink} query={runQuery} />;
 
   const title = run.title || 'Untitled assessment';
@@ -220,10 +221,9 @@ export default function RunDetailPage() {
     run.startedAt ? (
       <span>Started <TimeAgo date={run.startedAt} /></span>
     ) : (
-      <span>Added <TimeAgo date={run.queuedAt ?? run.createdAt ?? null} /></span>
+      <span>Added <TimeAgo date={run.createdAt ?? null} /></span>
     ),
     duration ? <span>{isTerminal ? `Took ${duration}` : `Running for ${duration}`}</span> : null,
-    <span>{run.executionTarget === 'scope_runner' ? `On ${run.runnerName ?? 'a private runner'}` : 'On this computer'}</span>,
   ];
 
   return (

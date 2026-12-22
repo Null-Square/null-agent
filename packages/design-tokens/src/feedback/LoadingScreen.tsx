@@ -1,48 +1,28 @@
 import React from 'react';
 
+import onDark from '../../assets/null-ai-on-dark.svg';
+import onLight from '../../assets/null-ai-on-light.svg';
 import { cn } from '../cn';
-import { FullLogo } from '../FullLogo';
 
 /**
- * LoadingScreen — the boot screen, and the only one in the system.
+ * LoadingScreen — what is there before there is a page.
  *
- * The signature, breathing, over a bar that sweeps, so that every wait for the
- * app to start looks the same.
+ * One picture that holds still until the app is ready. It names no stages: a caption that changes
+ * reads as several things going wrong, not as one thing loading. Inside a page, use `ListSkeleton`.
  *
- * ── WHY THIS EXISTS RATHER THAN ANOTHER `PendingNote` ──
- * `PendingNote` is for waiting *inside* a page you can already see — a panel
- * fetching one number, a button mid-request. It names the act ("Reading your
- * invoices") because you are watching one thing happen in a page that is
- * otherwise there.
- *
- * This is the other case: there is no page yet. Sign-in used to run a sequence
- * of `PendingNote`s whose captions CHANGED as it progressed — "Preparing the
- * console", then "Reading your account" — which reads as several things going
- * wrong rather than one thing loading. A boot screen must be one image that
- * holds still until the app is ready, so `label` is optional here and off by
- * default. If you find yourself wanting to narrate the stages, that is the
- * instinct this component exists to refuse.
- *
- * ── IT CANNOT FLICKER ──
- * `ns-loader-reveal` delays the paint 150ms so fast loads show nothing, and
- * `useMinimumVisible` holds it once painted. Use both; either alone leaves a
- * window where the screen blinks.
- *
- * Changing the brand's loading animation is one edit to `ns-loader-*` in
- * `ui-styles.css`, and every surface changes with it. That is the point.
+ * It must not flicker. `ns-loader-reveal` keeps it away for the first 150 ms, and `useMinimumVisible`
+ * keeps it there once it was seen. Either alone leaves a wait that blinks.
  */
 
 export interface LoadingScreenProps {
-  /**
-   * Optional caption under the bar. Leave it off for boot — a word that changes
-   * between stages is what made the old sequence feel broken. Worth setting
-   * only when the wait is genuinely unusual and needs explaining.
-   */
+  /** Only for a wait that is out of the ordinary. */
   label?: string;
   /** `page` fills the viewport; `inline` fills its container. */
   variant?: 'page' | 'inline';
   className?: string;
 }
+
+const LOGO = 'ns-loader-breathe h-7 w-auto select-none md:h-9';
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   label,
@@ -60,19 +40,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
     )}
   >
     <div className="ns-loader-reveal flex flex-col items-center gap-7">
-      {/* Both lockups ship and CSS chooses. The boot screen paints before any
-          theme provider has mounted, so it cannot ask React which theme is on
-          — and a logo that swaps a frame later is its own kind of flicker. */}
-      <FullLogo
-        name="null-ai"
-        variant="light"
-        className="ns-loader-ink-light ns-loader-breathe h-7 w-auto select-none md:h-9"
-      />
-      <FullLogo
-        name="null-ai"
-        variant="dark"
-        className="ns-loader-ink-dark ns-loader-breathe h-7 w-auto select-none md:h-9"
-      />
+      {/* Both are here and CSS shows one: nothing has said yet which theme it is, and a logo that
+          changes a moment later flickers too. */}
+      <img src={onDark} alt="Null AI" className={cn('ns-loader-ink-light', LOGO)} />
+      <img src={onLight} alt="Null AI" className={cn('ns-loader-ink-dark', LOGO)} />
 
       <div className="relative h-[2px] w-44 overflow-hidden bg-border/60">
         <div className="ns-loader-sweep absolute inset-y-0 w-2/5 bg-primary" />

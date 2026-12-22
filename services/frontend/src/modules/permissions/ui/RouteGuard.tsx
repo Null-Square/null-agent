@@ -20,9 +20,8 @@ type RouteGuardProps = {
  *
  * Permissions still loading? Render children — `useOrgPermissions().has()` returns
  * false during load, but rendering a flash of access-denied while the permissions
- * fetch resolves is worse UX than letting the page mount briefly. Action-level
- * `CapabilityButton`/`PermissionGate` keep destructive controls disabled in
- * either case.
+ * fetch resolves is worse UX than letting the page mount briefly. The pages ask
+ * for the right of each of their own actions in either case.
  *
  * Permissions that could not be read are not a refusal either: telling the
  * owner of the installation to ask an admin for access is the wrong answer to
@@ -50,8 +49,8 @@ export function RouteGuard({ capability, anyOf, children }: RouteGuardProps) {
     <ListPageShell title="No access">
       <ListEmptyState
         icon="scope"
-        title="Your role does not include this page"
-        description="An admin of this organization can change your role."
+        title="You cannot open this page"
+        description="Your account has no right to it in this organization."
         action={
           <Button asChild>
             <Link to="/">Go to Home</Link>

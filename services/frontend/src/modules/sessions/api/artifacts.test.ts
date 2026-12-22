@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchArtifactContent,
   downloadArtifactUrl,
   downloadArtifactBlob,
   fetchArtifacts,
@@ -20,15 +19,6 @@ describe('artifacts API', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
-  });
-  it('fetches artifact content', async () => {
-    mockAuthenticatedFetch.mockResolvedValue({ content: 'data' });
-
-    const content = await fetchArtifactContent('s1', 'a1');
-    expect(content).toBe('data');
-    expect(mockAuthenticatedFetch).toHaveBeenCalledWith(
-      '/api/ai-agent/sessions/s1/artifacts/a1/content',
-    );
   });
 
   it('builds download URLs', () => {

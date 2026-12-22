@@ -1,6 +1,6 @@
 export { Logo } from './Logo';
-export type { LogoProps, LogoVariant } from './Logo';
-export { CellIcon, CELL_ICON_NAMES } from './CellIcon';
+export type { LogoProps } from './Logo';
+export { CellIcon } from './CellIcon';
 export type { CellIconProps, CellIconName } from './CellIcon';
 export { SeverityBadge } from './SeverityBadge';
 export type { SeverityBadgeProps, SeverityLevel } from './SeverityBadge';
@@ -8,8 +8,6 @@ export { StatusPill } from './StatusPill';
 export type { StatusPillProps, StatusTone } from './StatusPill';
 export { FacetSelect } from './FacetSelect';
 export type { FacetSelectProps, FacetOption } from './FacetSelect';
-export { FullLogo } from './FullLogo';
-export type { FullLogoProps, FullLogoName, FullLogoVariant, FullLogoScript } from './FullLogo';
 export { Button } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { IconButton } from './IconButton';
@@ -21,8 +19,6 @@ export type { AgentWorkbenchProps } from './AgentWorkbench';
 export {
   DetailPageShell,
   RailLayout,
-  InspectorSplit,
-  clampPaneWidth,
   DetailHeader,
   DetailSection,
   DetailBackLink,
@@ -30,14 +26,9 @@ export {
   DetailRailField,
   DetailRailNote,
   DisclosurePanel,
-  FactGrid,
-  Fact,
-  FigureLine,
-  RecordInspector,
 } from './detail';
 export type {
   DetailPageShellProps,
-  InspectorSplitProps,
   DetailHeaderProps,
   DetailSectionProps,
   DetailBackLinkProps,
@@ -45,12 +36,6 @@ export type {
   DetailRailBlockProps,
   DetailRailFieldProps,
   DetailRailNoteProps,
-  FactGridProps,
-  FactProps,
-  FigureLineProps,
-  FigureLineItem,
-  RecordInspectorProps,
-  RecordInspectorTab,
 } from './detail';
 
 // The list kit — the one query bar, the one status strip, the one data table.
@@ -68,26 +53,13 @@ export {
   ListNotice,
   ListMeta,
   ListMetrics,
-  ListPager,
-  TabbedListShell,
-  DashboardCell,
-  DashboardGrid,
   IdentityBand,
   SectionPanel,
   SecretValue,
-  ProviderPanel,
-  DisclosureList,
-  ToolCallRow,
-  EventLedger,
-  buildLedgerItems,
-  ledgerOffsets,
-  ledgerIndexAt,
 } from './lists';
 export type {
   QueryBarProps,
   StatusTabsProps,
-  DashboardCellProps,
-  DashboardGridProps,
   IdentityBandProps,
   IdentityBandStat,
   StackListProps,
@@ -108,27 +80,11 @@ export type {
   ListMetricsProps,
   ListMetricItem,
   ListMetricSeverity,
-  ListPagerProps,
-  TabbedListShellProps,
-  TabbedListSection,
   SectionPanelProps,
   SecretValueProps,
-  ProviderPanelProps,
-  ProviderFact,
-  DisclosureListProps,
-  DisclosureListItem,
-  DisclosureDensity,
-  ToolCallRowProps,
-  ToolCallState,
-  EventLedgerProps,
-  EventLedgerRow,
 } from './lists';
 export { RunFindingList } from './RunFindingList';
 export type { RunFindingListItem, RunFindingListProps } from './RunFindingList';
-export { StatBreakdownCard } from './StatBreakdownCard';
-export type { StatBreakdownCardProps, StatBreakdownItem, StatBreakdownHighlight } from './StatBreakdownCard';
-export { PhaseTimeline } from './PhaseTimeline';
-export type { PhaseTimelineProps, PhaseTimelineStep, PhaseTimelineStepState } from './PhaseTimeline';
 export { Code } from './Code';
 export type { CodeProps } from './Code';
 export { Input } from './Input';
@@ -137,34 +93,25 @@ export { Textarea } from './Textarea';
 export type { TextareaProps } from './Textarea';
 export { Label } from './Label';
 export type { LabelProps } from './Label';
-export { Checkbox } from './Checkbox';
-export type { CheckboxProps } from './Checkbox';
-export { ClauseCheckbox } from './ClauseCheckbox';
-export type { ClauseCheckboxProps } from './ClauseCheckbox';
-export { Switch } from './Switch';
-export type { SwitchProps } from './Switch';
 export { Badge } from './Badge';
-export type { BadgeProps, BadgeStatus, BadgeVariant } from './Badge';
+export type { BadgeProps } from './Badge';
 export { NativeSelect } from './NativeSelect';
 export type { NativeSelectProps } from './NativeSelect';
 export { Select, SelectGroup, SelectValue, SelectTrigger, SelectContent, SelectLabel, SelectItem, SelectSeparator, SelectScrollUpButton, SelectScrollDownButton } from './Select';
 export { Modal, ModalContent, ModalFooter } from './Modal';
 export type { ModalProps } from './Modal';
-export { Drawer } from './Drawer';
-export type { DrawerProps, DrawerSize } from './Drawer';
 export { Sheet, SheetPortal, SheetOverlay, SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription } from './Sheet';
 export { cn } from './cn';
 export { severityTone, SEVERITY_ORDER } from './severity';
-export { themeWipe, THEME_WIPE_MS } from './themeWipe';
+export { themeWipe } from './themeWipe';
 export { FindingStatusBadge, RunStatusBadge, ExposureStateBadge, KevBadge, MatchCaveatBadge } from './status';
 export type { SeverityKey, SeverityChannel } from './severity';
 
-// Component exports
 // Feedback
-export { Avatar, AvatarImage, AvatarFallback, Progress, AlertDialog, EmptyState, NotificationDot, PendingNote, ErrorNotice, CellMeter, CellField, CelebrationOverlay, WorkingOverlay, LoadingScreen, useMinimumVisible, BootScreenProvider, useBootScreen } from './feedback';
-export type { PendingNoteProps, ErrorNoticeProps, CellMeterProps, CellFieldProps, CellFieldMode, CelebrationOverlayProps, WorkingOverlayProps, LoadingScreenProps, BootScreenProviderProps } from './feedback';
+export { AlertDialog, NotificationDot, ErrorNotice, CellField, CelebrationOverlay, WorkingOverlay, LoadingScreen, useMinimumVisible, BootScreenProvider, useBootScreen } from './feedback';
+export type { ErrorNoticeProps, CellFieldProps, CellFieldMode, CelebrationOverlayProps, WorkingOverlayProps, LoadingScreenProps, BootScreenProviderProps } from './feedback';
 
-// Navigation — the shell every service sits in
+// Navigation
 export { AppShell, AppRail, railUtilityClass, RAIL_COLLAPSED_WIDTH, RAIL_EXPANDED_WIDTH } from './navigation';
 export type {
   AppShellProps,
@@ -176,18 +123,13 @@ export type {
   AppRailLinkProps,
 } from './navigation';
 
-// Theme — one provider, one wipe, both selectors
+// Theme
 export { ThemeProvider, useTheme } from './theme';
 export type { Theme, ThemeContextValue } from './theme';
 
-
 // Forms
-export { Stepper, SegmentedControl } from './forms';
-export type { StepperProps, SegmentedControlProps, SegmentedControlOption } from './forms';
-
-// Layout
-export { CornerFrame, ScrollArea, useFillHeight } from './layout';
-export type { CornerFrameProps, ScrollAreaProps, FillHeightOptions } from './layout';
+export { SegmentedControl } from './forms';
+export type { SegmentedControlProps, SegmentedControlOption } from './forms';
 
 // Data Display
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Popover } from './data';
@@ -203,14 +145,6 @@ export {
   RankedBars,
   RadarChart,
   StackedBars,
-  GaugeArc,
-  MatrixHeatmap,
-  ScatterMatrix,
-  TimingLanes,
-  TIMING_AXES,
-  deriveTimingModel,
-  spansInFocus,
-  zoomTimingFocus,
 } from './charts';
 export type {
   ChartFrameProps,
@@ -230,14 +164,4 @@ export type {
   StackedBarsProps,
   StackedBarColumn,
   StackedBarSegment,
-  GaugeArcProps,
-  MatrixHeatmapProps,
-  ScatterMatrixProps,
-  ScatterPoint,
-  TimingLanesProps,
-  TimingAxis,
-  TimingLane,
-  TimingSpanInput,
-  TimingModel,
-  TimingFocus,
 } from './charts';

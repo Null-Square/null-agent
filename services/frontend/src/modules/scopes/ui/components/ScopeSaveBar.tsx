@@ -11,6 +11,7 @@ import {
   ModalFooter,
 } from '@null-ai/design-tokens/ui';
 import type { ImpactTolerance } from '@/modules/security-ops/types';
+import { FormError } from '@shared/ui/FormField';
 import {
   FULL_EXPLOITATION_CONDITIONS,
   FULL_EXPLOITATION_HEADLINE,
@@ -25,6 +26,8 @@ interface ScopeSaveBarProps {
   /** The level being saved, so the confirm step can state what it means. */
   impactTolerance: ImpactTolerance;
   isSaving: boolean;
+  /** Why the last save was refused. Kept beside the button: it can name a step to do elsewhere first. */
+  error: string | null;
   onDiscard: () => void;
   onSave: (authorization: { accepted: true } | undefined) => void;
 }
@@ -47,6 +50,7 @@ export default function ScopeSaveBar({
   wideningReasons,
   impactTolerance,
   isSaving,
+  error,
   onDiscard,
   onSave,
 }: ScopeSaveBarProps) {
@@ -66,20 +70,23 @@ export default function ScopeSaveBar({
     <>
       <div
         data-testid="scope-save-bar"
-        className="sticky bottom-0 z-20 -mx-6 mt-10 flex flex-col gap-4 border-t border-border bg-background px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+        className="sticky bottom-0 z-20 -mx-6 mt-10 flex flex-col gap-4 border-t border-border bg-background px-6 py-4"
       >
-        <p className="min-w-0 text-sm text-muted-foreground">
-          <span className="font-mono text-foreground">{changes.length}</span>{' '}
-          unsaved {changes.length === 1 ? 'change' : 'changes'}
-          {needsStatement ? ' · widens what may be tested' : ''}
-        </p>
-        <div className="flex shrink-0 items-center gap-3">
-          <Button variant="ghost" onClick={onDiscard} disabled={isSaving}>
-            Discard
-          </Button>
-          <Button onClick={() => setIsConfirming(true)} loading={isSaving}>
-            Save changes
-          </Button>
+        <FormError>{error}</FormError>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 text-sm text-muted-foreground">
+            <span className="font-mono text-foreground">{changes.length}</span>{' '}
+            unsaved {changes.length === 1 ? 'change' : 'changes'}
+            {needsStatement ? ' · widens what may be tested' : ''}
+          </p>
+          <div className="flex shrink-0 items-center gap-3">
+            <Button variant="ghost" onClick={onDiscard} disabled={isSaving}>
+              Discard
+            </Button>
+            <Button onClick={() => setIsConfirming(true)} loading={isSaving}>
+              Save changes
+            </Button>
+          </div>
         </div>
       </div>
 

@@ -48,7 +48,6 @@ import {
 } from '@modules/chat/lib/sessionSnapshot';
 import { useSessionDetailsQuery, useSessionsQuery } from '@modules/sessions';
 import { resolveEffectiveSessionRuntime } from '@modules/sessions/lib/sessionStateUtils';
-import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 import { authenticatedFetch } from '@shared/api';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -75,9 +74,6 @@ type AIChatInternalContext = {
   desiredExecution: ChatSessionSnapshot['desiredExecution'];
   condition: ChatSessionSnapshot['condition'];
   conditionReason?: string | null;
-  executionTarget?: 'cloud' | 'scope_runner';
-  runnerId?: string | null;
-  runnerName?: string | null;
   coordination?: import('@/types/chat').SessionCoordination;
   workerTasks?: import('@/types/chat').WorkerTaskRecord[];
   workerResult?: import('@/types/chat').WorkerResultArtifact;
@@ -142,10 +138,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
     if (previousSessionIdRef.current === currentSessionId) {
       return;
     }
-    logWorkbenchDebug('session.changed', {
-      previousSessionId: previousSessionIdRef.current || null,
-      currentSessionId: currentSessionId || null,
-    });
     previousSessionIdRef.current = currentSessionId;
     appliedSnapshotVersionRef.current = -1;
     setPreferredSessionSnapshot(undefined);
@@ -163,36 +155,16 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
     if (!currentSessionSnapshot || currentSessionSnapshot.id !== currentSessionId) {
       return;
     }
-    setPreferredSessionSnapshot((previous) => {
-      const shouldAdopt = shouldPreferSessionSnapshot(previous, currentSessionSnapshot);
-      logWorkbenchDebug(shouldAdopt ? 'snapshot.adopted' : 'snapshot.ignored', {
-        currentSessionId,
-        incoming: summarizeSessionSnapshot(currentSessionSnapshot),
-        previous: summarizeSessionSnapshot(previous),
-      });
-      return shouldAdopt ? currentSessionSnapshot : previous;
-    });
+    setPreferredSessionSnapshot((previous) =>
+      shouldPreferSessionSnapshot(previous, currentSessionSnapshot) ? currentSessionSnapshot : previous,
+    );
   }, [currentSessionId, currentSessionSnapshot]);
 
   useEffect(() => {
     if (!currentSessionId) {
       return;
     }
-    logWorkbenchDebug('snapshot.refetch.requested', { currentSessionId });
-    void refetchCurrentSessionSnapshot()
-      .then((result) => {
-        logWorkbenchDebug('snapshot.refetch.resolved', {
-          currentSessionId,
-          hasData: Boolean(result.data),
-          snapshot: summarizeSessionSnapshot(result.data),
-        });
-      })
-      .catch((error: unknown) => {
-        logWorkbenchDebug('snapshot.refetch.failed', {
-          currentSessionId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
+    void refetchCurrentSessionSnapshot();
   }, [currentSessionId, refetchCurrentSessionSnapshot]);
 
   const subscribe = useCallback((listener: () => void) => store.subscribe(listener), [store]);
@@ -279,13 +251,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
       rootState.session.status,
     ],
   );
-
-  useEffect(() => {
-    if (!effectiveSessionSnapshot) {
-      return;
-    }
-    logWorkbenchDebug('snapshot.effective', summarizeSessionSnapshot(effectiveSessionSnapshot));
-  }, [effectiveSessionSnapshot]);
 
   useEffect(() => {
     if (!effectiveSessionSnapshot) {
@@ -384,27 +349,7 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
           snapshotVersion > highestAppliedVersion &&
           hydratedMessages.length >= currentMessages.length)
       );
-    logWorkbenchDebug('snapshot.hydrate.evaluate', {
-      currentSessionId,
-      snapshotVersion,
-      highestAppliedVersion,
-      currentMessages: currentMessages.length,
-      snapshotMessages: hydratedMessages.length,
-      currentPlan: currentPlan.length,
-      snapshotPlan: hydratedPlan.length,
-      currentToolStreams: Object.keys(currentToolStreams).length,
-      snapshotToolStreams: Object.keys(hydratedToolStreams).length,
-      currentTimeline: currentTimeline.length,
-      snapshotTimeline: hydratedTimeline.length,
-      hasCurrentTask: Boolean(currentTask),
-      hasSnapshotTask: Boolean(hydratedTask),
-      canHydrateMessages,
-    });
     if (canHydrateMessages) {
-      logWorkbenchDebug('snapshot.hydrate.messages', {
-        currentSessionId,
-        count: hydratedMessages.length,
-      });
       dispatch(messageActions.setMessages(hydratedMessages));
     }
 
@@ -421,10 +366,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
         (snapshotVersion > highestAppliedVersion &&
           hydratedPlan.length >= currentPlan.length);
       if (canHydratePlan) {
-        logWorkbenchDebug('snapshot.hydrate.plan', {
-          currentSessionId,
-          count: hydratedPlan.length,
-        });
         dispatch(planActions.setPlan(hydratedPlan));
       }
     }
@@ -444,10 +385,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
         (snapshotVersion > highestAppliedVersion &&
           snapshotToolCount >= currentToolCount);
       if (canHydrateTools) {
-        logWorkbenchDebug('snapshot.hydrate.tools', {
-          currentSessionId,
-          count: Object.keys(hydratedToolStreams).length,
-        });
         dispatch(toolActions.hydrateToolStreams(hydratedToolStreams));
       }
     }
@@ -465,10 +402,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
         (snapshotVersion > highestAppliedVersion &&
           hydratedTimeline.length >= currentTimeline.length);
       if (canHydrateTimeline) {
-        logWorkbenchDebug('snapshot.hydrate.timeline', {
-          currentSessionId,
-          count: hydratedTimeline.length,
-        });
         dispatch(activityActions.hydrateActivity(hydratedTimeline));
       }
     }
@@ -477,10 +410,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
       snapshotTaskFingerprint !== currentTaskFingerprint &&
       (hydratedTask || (!currentTask && snapshotVersion >= highestAppliedVersion))
     ) {
-      logWorkbenchDebug('snapshot.hydrate.task', {
-        currentSessionId,
-        hasTask: Boolean(hydratedTask),
-      });
       dispatch(taskActions.setTask(hydratedTask));
     }
 
@@ -617,9 +546,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
       desiredExecution: executionReadModel.desiredExecution,
       condition: executionReadModel.condition,
       conditionReason: executionReadModel.conditionReason,
-      executionTarget: effectiveSessionSnapshot?.executionTarget,
-      runnerId: effectiveSessionSnapshot?.runnerId ?? null,
-      runnerName: effectiveSessionSnapshot?.runnerName ?? null,
       coordination: effectiveSessionSnapshot?.coordination,
       workerTasks: effectiveSessionSnapshot?.workerTasks,
       workerResult: effectiveSessionSnapshot?.workerResult,
@@ -631,12 +557,9 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
     }),
     [
       actionsApi,
-      effectiveSessionSnapshot?.executionTarget,
       executionReadModel.condition,
       executionReadModel.conditionReason,
       executionReadModel.desiredExecution,
-      effectiveSessionSnapshot?.runnerId,
-      effectiveSessionSnapshot?.runnerName,
       effectiveSessionSnapshot?.coordination,
       effectiveSessionSnapshot?.workerTasks,
       effectiveSessionSnapshot?.workerResult,
@@ -683,9 +606,6 @@ export const useAIChat = (): AIChatContextType => {
     desiredExecution,
     condition,
     conditionReason,
-    executionTarget,
-    runnerId,
-    runnerName,
     coordination,
     workerTasks,
     workerResult,
@@ -727,9 +647,6 @@ export const useAIChat = (): AIChatContextType => {
     readOnlySession,
     sessionMode,
     runStatus,
-    executionTarget,
-    runnerId,
-    runnerName,
     coordination,
     workerTasks,
     workerResult,

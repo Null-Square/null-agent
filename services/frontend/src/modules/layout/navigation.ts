@@ -35,12 +35,11 @@ export const APP_NAV_ITEMS: NavItem[] = [
   { id: 'compliance', label: 'Compliance', path: '/compliance', icon: 'compliance', matcher: under('/compliance'), capability: 'org.scope.read' },
 ];
 
-/** What the work needs: targets, sign-ins, schedules, machines, settings. */
+/** What the work needs: targets, sign-ins, schedules, settings. */
 export const APP_CONFIG_ITEMS: NavItem[] = [
   { id: 'scopes', label: 'Scopes', path: '/scopes', icon: 'scope', matcher: under('/scopes'), capability: 'org.scope.read' },
   { id: 'credentials', label: 'Credentials', path: '/credentials', icon: 'credentials', matcher: under('/credentials'), capability: 'org.credentials.write' },
   { id: 'automations', label: 'Automations', path: '/automations', icon: 'automations', matcher: under('/automations'), capability: 'org.automation.manage' },
-  { id: 'runners', label: 'Runners', path: '/runners', icon: 'runner', matcher: under('/runners'), capability: 'org.runner.manage' },
   {
     id: 'settings',
     label: 'Settings',
