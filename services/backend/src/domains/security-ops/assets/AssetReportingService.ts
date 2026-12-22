@@ -172,6 +172,8 @@ export class AssetReportingService {
       await this.options.emitSecurityOpsEvent(organizationId, {
         type: 'asset_discovered',
         payload: {
+          runId: params.context.runId,
+          scopeId: params.context.scopeId,
           assetId: result.assetId,
           kind: parsed.kind,
           value: normalizedValue,

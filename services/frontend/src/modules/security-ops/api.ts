@@ -1216,10 +1216,18 @@ export const useRequestPlanFeedbackMutation = () => {
 // Scopes
 // ---------------------------------------------------------------------------
 
+/** The scopes in use. Archived ones are only on the Scopes page, through `useAllScopesQuery`. */
 export const useScopesQuery = () => {
   return useQuery({
     queryKey: ['scopes'],
     queryFn: () => apiGet<Scope[]>('/scopes'),
+  });
+};
+
+export const useAllScopesQuery = () => {
+  return useQuery({
+    queryKey: ['scopes', 'with-archived'],
+    queryFn: () => apiGet<Scope[]>('/scopes?include=archived'),
   });
 };
 
@@ -1278,6 +1286,28 @@ export const useCreateScopeMutation = () => {
   });
 };
 
+const useScopeStatusMutation = <T>(change: (scopeId: string) => Promise<T>) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: change,
+    onSuccess: () => {
+      // Archiving also stops assessments and automations, so their lists are out of date as well.
+      for (const queryKey of ['scopes', 'scope', 'runs', 'automations']) {
+        void qc.invalidateQueries({ queryKey: [queryKey] });
+      }
+      invalidateSetupReadinessQueries(qc);
+    },
+  });
+};
+
+export const useArchiveScopeMutation = () =>
+  useScopeStatusMutation((scopeId) =>
+    apiDelete<{ automationsTurnedOff: number; runsCancelled: number }>(`/scopes/${scopeId}`),
+  );
+
+export const useRestoreScopeMutation = () =>
+  useScopeStatusMutation((scopeId) => apiPost<void>(`/scopes/${scopeId}/restore`, {}));
+
 export const useUpdateScopeMutation = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -1287,7 +1317,6 @@ export const useUpdateScopeMutation = () => {
     }: {
       id: string;
       name?: string;
-      status?: string;
       /* The scope page stages its edits and commits them here, so one Save is
          one revision of the contract covered by one statement. */
       targets?: {

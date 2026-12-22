@@ -6,38 +6,38 @@ import {
 } from '@/domains/security-ops/scopes/scopeVerificationGate';
 import { ERROR_CODES } from '@/shared/errors';
 
-type Counts = { total: number; verified: number };
+type Counts = { total: number; verified: number; status?: string };
 
-/**
- * Minimal stand-in for the drizzle chain used by `getCounts`:
- * `db.select(...).from(...).where(...)` resolving to one row.
- */
+/** Minimal stand-in for the drizzle chain used by `getCounts`, resolving to one row. */
 const createDb = (result: Counts | (() => Counts)) => {
   const calls = { select: 0 };
+  const chain = {
+    from: () => chain,
+    leftJoin: () => chain,
+    where: () => chain,
+    groupBy: async () => [typeof result === 'function' ? result() : result],
+  };
   const db = {
     select: () => {
       calls.select += 1;
-      return {
-        from: () => ({
-          where: async () => [typeof result === 'function' ? result() : result],
-        }),
-      };
+      return chain;
     },
   };
   return { db: db as never, calls };
 };
 
-const createFailingDb = () => ({
-  select: () => ({
-    from: () => ({
-      where: async () => {
-        throw new Error('connection reset');
-      },
-    }),
-  }),
-}) as never;
+const createFailingDb = () => createDb(() => {
+  throw new Error('connection reset');
+}).db;
 
 describe('evaluateScopeVerification', () => {
+  it('blocks an archived scope whatever it has verified', () => {
+    expect(evaluateScopeVerification({ archived: true, totalTargetsCount: 3, verifiedTargetsCount: 3 })).toEqual({
+      verified: false,
+      reason: 'archived',
+    });
+  });
+
   it('blocks a scope with no targets', () => {
     expect(evaluateScopeVerification({ totalTargetsCount: 0, verifiedTargetsCount: 0 })).toEqual({
       verified: false,
@@ -64,6 +64,8 @@ describe('scopeVerificationMessage', () => {
     expect(scopeVerificationMessage('unverified', 'run')).toMatch(/before starting a run/i);
     expect(scopeVerificationMessage('unverified', 'assistant')).toMatch(/before using the assistant/i);
     expect(scopeVerificationMessage('no_target', 'assistant')).toMatch(/add a target/i);
+    expect(scopeVerificationMessage('archived', 'run')).toMatch(/restore it to test/i);
+    expect(scopeVerificationMessage('archived', 'assistant')).toMatch(/restore it to ask/i);
   });
 });
 
@@ -142,6 +144,18 @@ describe('ScopeVerificationGate', () => {
 
     gate.invalidate('scope-1');
     await expect(gate.check('scope-1')).resolves.toEqual({ verified: false, reason: 'no_target' });
+  });
+
+  it('stops a scope at once when it is archived', async () => {
+    let counts: Counts = { total: 1, verified: 1, status: 'active' };
+    const { db } = createDb(() => counts);
+    const gate = new ScopeVerificationGate(db, 60_000);
+    await expect(gate.check('scope-1')).resolves.toEqual({ verified: true });
+
+    counts = { ...counts, status: 'archived' };
+    gate.invalidate('scope-1');
+
+    await expect(gate.check('scope-1')).resolves.toEqual({ verified: false, reason: 'archived' });
   });
 
   it('expires the allow cache once the ttl elapses', async () => {

@@ -88,6 +88,8 @@ describe('AssetReportingService', () => {
           assetId: 'asset-1',
           kind: 'domain',
           value: 'app.example.test',
+          runId: 'run-1',
+          scopeId: 'scope-1',
         },
       }),
     );

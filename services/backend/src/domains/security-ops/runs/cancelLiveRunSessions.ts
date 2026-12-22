@@ -19,6 +19,23 @@ export type AbortLiveRunSessionsParams = {
 const log = logger.child({ scope: 'RunSessionCancellation' });
 const RUN_CANCELLED_REASON = 'run_cancelled_by_operator';
 
+/**
+ * Cancels a run: stops its work, then records it as cancelled. It is recorded even when a session
+ * did not settle in time, so a run someone stopped never goes back to "running".
+ */
+export const cancelRun = async (
+  params: AbortLiveRunSessionsParams & {
+    organizationId: string;
+    runService: { cancel: (organizationId: string, runId: string) => Promise<void> };
+  },
+): Promise<void> => {
+  try {
+    await abortLiveRunSessions(params);
+  } finally {
+    await params.runService.cancel(params.organizationId, params.runId);
+  }
+};
+
 export const abortLiveRunSessions = async (params: AbortLiveRunSessionsParams): Promise<void> => {
   const runId = params.runId.trim();
   if (!runId) {

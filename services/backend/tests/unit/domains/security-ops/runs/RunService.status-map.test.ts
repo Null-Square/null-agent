@@ -450,6 +450,18 @@ describe('evaluateRunPrerequisites', () => {
     expect(result.warnings).toHaveLength(0);
   });
 
+  it('hard-blocks an archived scope even when its targets are verified', () => {
+    const result = evaluateRunPrerequisites({
+      goal: 'Run external attack surface discovery',
+      scopeArchived: true,
+      totalTargetsCount: 1,
+      verifiedTargetsCount: 1,
+      assetsCount: 3,
+    });
+
+    expect(result.blockMessage).toContain('archived');
+  });
+
   it('hard-blocks all runs when the scope has no target configured', () => {
     const result = evaluateRunPrerequisites({
       goal: 'Assess discovered assets for vulnerabilities',

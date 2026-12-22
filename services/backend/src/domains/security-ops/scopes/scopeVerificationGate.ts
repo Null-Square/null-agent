@@ -5,8 +5,9 @@
  * Proven ownership is an authorization boundary, not a billing rule: a scope
  * with no verified target may not start runs, and may not run assistant chat
  * turns that inject that scope's targets, findings, assets, and RoE into a
- * model prompt. Every credit-consuming path resolves the answer here so a new
- * path cannot silently skip the check.
+ * model prompt. Nor may a scope someone archived: that is how they say "stop
+ * testing this". Every path that costs or touches something resolves the
+ * answer here so a new path cannot silently skip the check.
  *
  * Enforcement layers:
  *   1. `PreTurnChecks` (authoritative) — halts any turn on a scope-bound
@@ -18,15 +19,16 @@
 
 import { eq, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '@/db/client';
-import { scopeTargets } from '@/db/schema';
+import { scopes, scopeTargets } from '@/db/schema';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 
-export type ScopeVerificationBlockReason = 'no_target' | 'unverified' | 'lookup_failed';
+export type ScopeVerificationBlockReason = 'archived' | 'no_target' | 'unverified' | 'lookup_failed';
 
 /** Surface deciding the wording; the rule itself is identical everywhere. */
 export type ScopeVerificationSurface = 'run' | 'assistant';
 
 export interface ScopeTargetCounts {
+  archived?: boolean;
   totalTargetsCount: number;
   verifiedTargetsCount: number;
 }
@@ -41,11 +43,13 @@ export const SCOPE_VERIFICATION_MESSAGES: Record<
   Record<ScopeVerificationBlockReason, string>
 > = {
   run: {
+    archived: 'This scope is archived. Restore it to test its targets again.',
     no_target: 'Set the scope target and verify ownership before starting a run.',
     unverified: 'Target ownership must be verified before starting a run.',
     lookup_failed: 'Target ownership could not be confirmed for this scope. Try again shortly.',
   },
   assistant: {
+    archived: 'This scope is archived. Restore it to ask about it again.',
     no_target: 'Add a target to this scope and verify ownership before using the assistant.',
     unverified: 'Verify target ownership for this scope before using the assistant.',
     lookup_failed: 'Target ownership could not be confirmed for this scope. Try again shortly.',
@@ -62,6 +66,9 @@ export const scopeVerificationMessage = (
  * directly instead of re-querying.
  */
 export const evaluateScopeVerification = (counts: ScopeTargetCounts): ScopeVerificationStatus => {
+  if (counts.archived) {
+    return { verified: false, reason: 'archived' };
+  }
   if (counts.totalTargetsCount <= 0) {
     return { verified: false, reason: 'no_target' };
   }
@@ -86,13 +93,17 @@ export class ScopeVerificationGate {
   async getCounts(scopeId: string): Promise<ScopeTargetCounts> {
     const [row] = await this.db
       .select({
-        total: sql<number>`count(*)::int`,
+        status: scopes.status,
+        total: sql<number>`count(${scopeTargets.id})::int`,
         verified: sql<number>`count(*) filter (where ${scopeTargets.verified})::int`,
       })
-      .from(scopeTargets)
-      .where(eq(scopeTargets.scopeId, scopeId));
+      .from(scopes)
+      .leftJoin(scopeTargets, eq(scopeTargets.scopeId, scopes.id))
+      .where(eq(scopes.id, scopeId))
+      .groupBy(scopes.status);
 
     return {
+      archived: row?.status === 'archived',
       totalTargetsCount: Number(row?.total ?? 0),
       verifiedTargetsCount: Number(row?.verified ?? 0),
     };
@@ -141,7 +152,7 @@ export class ScopeVerificationGate {
     });
   }
 
-  /** Called whenever a scope's target set changes, so revocation is immediate. */
+  /** Called whenever a scope's targets or its status change, so revocation is immediate. */
   invalidate(scopeId: string): void {
     if (typeof scopeId === 'string' && scopeId.trim()) {
       this.allowCache.delete(scopeId.trim());

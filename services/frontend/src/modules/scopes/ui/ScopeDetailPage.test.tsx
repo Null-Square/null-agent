@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ScopeDetailPage from './ScopeDetailPage';
 import {
-  useOrganizationMembersQuery,
+  useArchiveScopeMutation,
+  useRestoreScopeMutation,
   useScopeDetailQuery,
   useScopeTargetsQuery,
   useRunsQuery,
@@ -18,14 +19,17 @@ import {
   useVerifyTargetMutation,
   useRemoveTargetMutation,
 } from '@/modules/security-ops/api';
-import { useAuth } from '@/modules/auth';
+import { confirmAction } from '@shared/services/confirmAction';
 
 const permissionMocks = vi.hoisted(() => ({
   has: vi.fn((_capability: string) => true),
 }));
 
+vi.mock('@shared/services/confirmAction', () => ({ confirmAction: vi.fn() }));
+
 vi.mock('@/modules/security-ops/api', () => ({
-  useOrganizationMembersQuery: vi.fn(),
+  useArchiveScopeMutation: vi.fn(),
+  useRestoreScopeMutation: vi.fn(),
   useScopeDetailQuery: vi.fn(),
   useScopeTargetsQuery: vi.fn(),
   useRunsQuery: vi.fn(),
@@ -39,10 +43,6 @@ vi.mock('@/modules/security-ops/api', () => ({
   useAutoVerifyTargetMutation: vi.fn(),
   useVerifyTargetMutation: vi.fn(),
   useRemoveTargetMutation: vi.fn(),
-}));
-
-vi.mock('@/modules/auth', () => ({
-  useAuth: vi.fn(),
 }));
 
 vi.mock('@modules/permissions', () => ({
@@ -61,17 +61,25 @@ vi.mock('./components/AccessMaterialsSection', () => ({
 }));
 
 const mockMutation = { mutate: vi.fn(), isPending: false } as any;
+const archiveScope = { mutate: vi.fn(), isPending: false } as any;
+const restoreScope = { mutate: vi.fn(), isPending: false } as any;
+
+const renderPage = () =>
+  render(
+    <MemoryRouter initialEntries={['/settings/scopes/scope-1']}>
+      <Routes>
+        <Route path="/settings/scopes/:id" element={<ScopeDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 
 describe('ScopeDetailPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permissionMocks.has.mockReturnValue(true);
     vi.mocked(useUpdateRunnerScopesMutation).mockReturnValue(mockMutation);
-    vi.mocked(useAuth).mockReturnValue({ user: { id: 'user-1' } } as any);
-    vi.mocked(useOrganizationMembersQuery).mockReturnValue({
-      data: [{ userId: 'user-1', role: 'admin' }],
-      isLoading: false,
-    } as any);
+    vi.mocked(useArchiveScopeMutation).mockReturnValue(archiveScope);
+    vi.mocked(useRestoreScopeMutation).mockReturnValue(restoreScope);
 
     vi.mocked(useScopeDetailQuery).mockReturnValue({
       data: {
@@ -132,40 +140,45 @@ describe('ScopeDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'OBSERVATIONS' })).not.toBeInTheDocument();
   });
 
-  it('hides danger zone for non-admin', async () => {
-    permissionMocks.has.mockImplementation((capability: string) => capability !== 'org.settings.write');
-    vi.mocked(useOrganizationMembersQuery).mockReturnValue({
-        data: [{ userId: 'user-1', role: 'viewer' }],
-        isLoading: false,
-    } as any);
+  it('archives the scope only after a yes', async () => {
+    renderPage();
+    const archive = screen.getByRole('button', { name: 'Archive scope' });
 
-    render(
-      <MemoryRouter initialEntries={['/settings/scopes/scope-1']}>
-        <Routes>
-          <Route path="/settings/scopes/:id" element={<ScopeDetailPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    vi.mocked(confirmAction).mockResolvedValueOnce(false);
+    fireEvent.click(archive);
+    await waitFor(() => expect(confirmAction).toHaveBeenCalledOnce());
+    expect(archiveScope.mutate).not.toHaveBeenCalled();
 
-    expect(await screen.findByRole('heading', { name: 'Production Environment' })).toBeTruthy();
-    expect(screen.queryByText('Danger Zone')).toBeNull();
+    vi.mocked(confirmAction).mockResolvedValueOnce(true);
+    fireEvent.click(archive);
+    await waitFor(() => expect(archiveScope.mutate).toHaveBeenCalledWith('scope-1', expect.anything()));
   });
 
-  it('shows danger zone for admin', async () => {
-    vi.mocked(useOrganizationMembersQuery).mockReturnValue({
-        data: [{ userId: 'user-1', role: 'admin' }],
-        isLoading: false,
+  it('is read-only while archived, and offers to restore', () => {
+    vi.mocked(useScopeDetailQuery).mockReturnValue({
+      data: { id: 'scope-1', name: 'Old shop', status: 'archived', whiteboxEnabled: false, attachedRunner: null },
     } as any);
+    renderPage();
 
-    render(
-      <MemoryRouter initialEntries={['/settings/scopes/scope-1']}>
-        <Routes>
-          <Route path="/settings/scopes/:id" element={<ScopeDetailPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    expect(screen.getByText('This scope is archived')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive scope' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore scope' }));
+    expect(restoreScope.mutate).toHaveBeenCalledWith('scope-1', expect.anything());
+  });
 
-    expect(await screen.findByRole('heading', { name: 'Production Environment' })).toBeTruthy();
-    expect(screen.getByText(/danger zone/i)).toBeInTheDocument();
+  it('offers neither to someone who may only read scopes', () => {
+    permissionMocks.has.mockReturnValue(false);
+    renderPage();
+
+    expect(screen.queryByRole('button', { name: 'Archive scope' })).toBeNull();
+  });
+
+  it('does not show a count it could not read as zero', () => {
+    vi.mocked(useAssetsQuery).mockReturnValue({ data: undefined, isError: true } as any);
+    vi.mocked(useScopeTargetsQuery).mockReturnValue({ data: undefined, isError: true } as any);
+    renderPage();
+
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText('Missing')).toBeNull();
   });
 });

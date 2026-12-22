@@ -36,7 +36,7 @@ import type { ScopeContext, ScopeService } from '@/domains/security-ops/scopes/S
 import { logger } from '@/shared/logger';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { RunPhaseStatus } from './PhaseProfileRegistry';
 import {
   AUTO_GENERATED_RUN_DIGEST_TITLE,
@@ -1361,7 +1361,7 @@ export class RunService {
           ...((nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'cancelled') ? { completedAt: now } : {}),
           updatedAt: now,
         })
-        .where(eq(runs.id, run.id))
+        .where(and(eq(runs.id, run.id), notInArray(runs.status, [...RUN_TERMINAL_STATUSES])))
         .returning();
     } catch (error) {
       if (isRuntimeOnlyRunStatus(nextStatus) && hasRunsStatusCheckViolation(error)) {
@@ -1431,7 +1431,10 @@ export class RunService {
       return updated;
     }
 
-    return run;
+    // Somebody ended the run in the meantime, and their word stands: a late report from its worker
+    // must not bring a cancelled run back.
+    const [current] = await this.db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
+    return current ?? run;
   }
 
 }

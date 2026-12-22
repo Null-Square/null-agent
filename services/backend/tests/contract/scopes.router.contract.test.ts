@@ -39,6 +39,13 @@ const scopeServiceMocks = vi.hoisted(() => ({
   autoVerifyTarget: vi.fn(),
 }));
 
+const scopeArchiveServiceMocks = vi.hoisted(() => ({
+  archive: vi.fn(),
+  restore: vi.fn(),
+}));
+
+const auditLog = vi.hoisted(() => vi.fn());
+
 const accessMaterialServiceMocks = vi.hoisted(() => ({
   listForScope: vi.fn(),
   createForScope: vi.fn(),
@@ -98,6 +105,13 @@ vi.mock('@/domains/security-ops/scopes/ScopeService', () => ({
   },
 }));
 
+vi.mock('@/domains/security-ops/scopes/ScopeArchiveService', () => ({
+  ScopeArchiveService: class MockScopeArchiveService {
+    archive = scopeArchiveServiceMocks.archive;
+    restore = scopeArchiveServiceMocks.restore;
+  },
+}));
+
 vi.mock('@/domains/security-ops/scopes/ScopeAccessMaterialService', () => ({
   ScopeAccessMaterialService: class MockScopeAccessMaterialService {
     listForScope = accessMaterialServiceMocks.listForScope;
@@ -117,7 +131,7 @@ vi.mock('@/domains/security-ops/scopes/ScopeAuthorizationRecorder', () => ({
 
 vi.mock('@/domains/security-ops/audit/AuditService', () => ({
   AuditService: class MockAuditService {
-    log = vi.fn();
+    log = auditLog;
   },
 }));
 
@@ -130,6 +144,7 @@ describe('scopes.router contract', () => {
     vi.clearAllMocks();
     process.env.NODE_ENV = 'test';
     orgServiceMocks.getForUser.mockResolvedValue({ id: 'org-1' });
+    auditLog.mockResolvedValue(undefined);
     scopeServiceMocks.list.mockResolvedValue([
       {
         id: 'scope-1',
@@ -316,7 +331,43 @@ describe('scopes.router contract', () => {
         verifiedTargetCount: 1,
       }),
     ]);
-    expect(scopeServiceMocks.list).toHaveBeenCalledWith('org-1');
+    expect(scopeServiceMocks.list).toHaveBeenCalledWith('org-1', { includeArchived: false });
+
+    await request(app).get('/api/app/scopes?include=archived');
+    expect(scopeServiceMocks.list).toHaveBeenLastCalledWith('org-1', { includeArchived: true });
+  });
+
+  it('archives and restores a scope, and records both', async () => {
+    scopeArchiveServiceMocks.archive.mockResolvedValue({ automationsTurnedOff: 2, runsCancelled: 1 });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/app/scopes', createScopesRouter());
+
+    const archived = await request(app).delete('/api/app/scopes/scope-1');
+    const restored = await request(app).post('/api/app/scopes/scope-1/restore');
+
+    expect(archived.body).toEqual({ automationsTurnedOff: 2, runsCancelled: 1 });
+    expect(restored.status).toBe(204);
+    expect(scopeArchiveServiceMocks.archive).toHaveBeenCalledWith('org-1', 'scope-1');
+    expect(scopeArchiveServiceMocks.restore).toHaveBeenCalledWith('org-1', 'scope-1');
+    expect(auditLog.mock.calls.map(([entry]) => entry.action)).toEqual(['scope.archived', 'scope.restored']);
+    expect(auditLog.mock.calls[0][0].changes.after).toEqual({
+      status: 'archived',
+      automationsTurnedOff: 2,
+      runsCancelled: 1,
+    });
+  });
+
+  it('does not let a plain update archive or revive a scope', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/app/scopes', createScopesRouter());
+
+    const response = await request(app).put('/api/app/scopes/scope-1').send({ status: 'active' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.userMessage).toContain('/restore');
+    expect(auditLog).not.toHaveBeenCalled();
   });
 
   it('returns scope detail including access material count', async () => {

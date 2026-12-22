@@ -1,5 +1,5 @@
 import { type Router } from 'express';
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import {
@@ -107,7 +107,7 @@ export function registerDashboardSummaryRoutes(router: Router, context: Dashboar
       const [scopeCountRow] = await db
         .select({ count: count() })
         .from(scopes)
-        .where(eq(scopes.organizationId, orgId));
+        .where(and(eq(scopes.organizationId, orgId), ne(scopes.status, 'archived')));
       const [activeRunsRow] = await db
         .select({ count: count() })
         .from(runs)

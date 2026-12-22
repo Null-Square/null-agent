@@ -89,13 +89,12 @@ export function ScopeProvider({
   }, [activeScopeId]);
 
   useEffect(() => {
-    if (!enabled || !scopes || scopes.length === 0) return;
+    if (!enabled || !scopes) return;
 
-    // If no active scope, or active scope not in list, select first
-    const currentIsValid = activeScopeId && scopes.some((s) => s.id === activeScopeId);
-    
-    if (!currentIsValid) {
-      setActiveScopeId(scopes[0].id);
+    // The chosen scope can be gone: archived, or saved by an older install. Then the first one is it,
+    // or none when there is none.
+    if (!scopes.some((s) => s.id === activeScopeId)) {
+      setActiveScopeId(scopes[0]?.id ?? null);
     }
   }, [activeScopeId, enabled, scopes]);
 

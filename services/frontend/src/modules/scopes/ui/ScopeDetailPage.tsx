@@ -7,6 +7,7 @@ import {
   DetailPageShell,
   DisclosurePanel,
   ListMetrics,
+  ListNotice,
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +21,8 @@ import {
   useRunsQuery,
   useRunnersQuery,
   useAssetsQuery,
+  useArchiveScopeMutation,
+  useRestoreScopeMutation,
   useUpdateRunnerScopesMutation,
   useUpdateScopeMutation,
   type Runner,
@@ -32,6 +35,8 @@ import ScopeComplianceFrameworks from './components/ScopeComplianceFrameworks';
 import ScopeCodeSourcePanel from './components/ScopeCodeSource';
 import ScopeExclusionsPanel from './components/ScopeExclusionsPanel';
 import { TimeAgo } from '@shared/ui/TimeAgo';
+import { toApiError } from '@shared/lib/apiError';
+import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { usePageTitle } from '@shared/hooks/usePageTitle';
@@ -70,15 +75,17 @@ export default function ScopeDetailPage() {
   const { data: allRunners } = useRunnersQuery();
   const updateRunnerScopes = useUpdateRunnerScopesMutation();
   const updateScope = useUpdateScopeMutation();
+  const archiveScope = useArchiveScopeMutation();
+  const restoreScope = useRestoreScopeMutation();
   const boundary = useScopeDraft(scope, targets ?? [], scope?.exclusions ?? []);
-  // Capability-driven gating. `org.scope.write` covers create/edit/delete scope
-  // + add/remove targets; `org.settings.write` is admin-only and gates Danger
-  // Zone actions like "Delete scope". Falls back to deny while the snapshot
+  // Capability-driven gating. `org.scope.write` covers creating, editing and
+  // archiving a scope and its targets. Falls back to deny while the snapshot
   // loads, then resolves to the real value (sidebar already hid this route for
-  // users without `org.scope.read`).
-  const permissions = useOrgPermissions();
-  const canManageScope = permissions.has('org.scope.write');
-  const isAdmin = permissions.has('org.settings.write');
+  // users without `org.scope.read`). An archived scope is read-only until
+  // someone restores it.
+  const mayEditScopes = useOrgPermissions().has('org.scope.write');
+  const isArchived = scope?.status === 'archived';
+  const canManageScope = mayEditScopes && !isArchived;
   const canManageRunnerBinding = canManageScope;
 
   const backLink = <DetailBackLink label="Scopes" onClick={() => navigate(paths.scopesList)} />;
@@ -93,8 +100,8 @@ export default function ScopeDetailPage() {
   const attachedRunnerRecord = privateRunners.find((runner) => runner.id === attachedRunnerId) ?? null;
   const attachedRunner = attachedRunnerRecord ?? scope.attachedRunner ?? null;
   const availableRunners = privateRunners.filter((runner) => runner.id !== attachedRunnerId);
-  const scopeTarget = targets?.[0] ?? null;
-  const targetStatus = !scopeTarget ? 'Missing' : scopeTarget.verified ? 'Verified' : 'Pending';
+  const hasVerifiedTarget = Boolean(targets?.some((target) => target.verified));
+  const targetStatus = !targets ? 'Unknown' : hasVerifiedTarget ? 'Verified' : targets.length > 0 ? 'Pending' : 'Missing';
   const hasOnlineRunner = attachedRunner ? ['online', 'busy'].includes(attachedRunner.status) : false;
   const runnerOffline = Boolean(attachedRunner && !hasOnlineRunner);
   const showRunnerBindingControls = !attachedRunner;
@@ -145,9 +152,37 @@ export default function ScopeDetailPage() {
           boundary.actions.discard();
           toastService.success('Scope saved', 'The testing boundary is updated.');
         },
-        onError: (error) => toastService.error('Could not save this scope', error.message),
+        onError: (error) => toastService.error('Could not save this scope', toApiError(error).message),
       },
     );
+  };
+
+  const handleArchive = async () => {
+    const confirmed = await confirmAction({
+      title: `Archive ${scope.name}?`,
+      description:
+        'Nothing in it is tested any more: running assessments stop and its automations are switched off. Everything it found stays, and you can restore it at any time.',
+      confirmLabel: 'Archive scope',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
+    archiveScope.mutate(scopeId, {
+      onSuccess: ({ runsCancelled, automationsTurnedOff }) => {
+        const effects = [
+          runsCancelled > 0 ? `${runsCancelled} running ${runsCancelled === 1 ? 'assessment' : 'assessments'} stopped` : null,
+          automationsTurnedOff > 0 ? `${automationsTurnedOff} ${automationsTurnedOff === 1 ? 'automation' : 'automations'} switched off` : null,
+        ].filter(Boolean);
+        toastService.success('Scope archived', effects.length > 0 ? `${effects.join(', ')}.` : undefined);
+      },
+      onError: (error) => toastService.error('Could not archive this scope', toApiError(error).message),
+    });
+  };
+
+  const handleRestore = () => {
+    restoreScope.mutate(scopeId, {
+      onSuccess: () => toastService.success('Scope restored', 'Its automations stay off until you switch them on.'),
+      onError: (error) => toastService.error('Could not restore this scope', toApiError(error).message),
+    });
   };
 
   const assignRunner = (runnerId: string) => {
@@ -160,10 +195,10 @@ export default function ScopeDetailPage() {
       {
         onSuccess: () => {
           setSelectedRunnerId('');
-          toastService.success('Runner assigned', `Runner ${runner.name} is now handling this scope.`);
+          toastService.success('Runner attached', `${runner.name} can now test this scope.`);
         },
         onError: (error) => {
-          toastService.error('Assignment failed', error.message);
+          toastService.error('Could not attach the runner', toApiError(error).message);
         },
       },
     );
@@ -174,8 +209,8 @@ export default function ScopeDetailPage() {
     updateRunnerScopes.mutate(
       { runnerId: runner.id, scopeIds: runner.assignedScopes.filter((item) => item !== scopeId) },
       {
-        onSuccess: () => toastService.success('Runner unassigned', `Runner ${runner.name} removed from scope.`),
-        onError: (error) => toastService.error('Unassignment failed', error.message),
+        onSuccess: () => toastService.success('Runner detached', `${runner.name} no longer tests this scope.`),
+        onError: (error) => toastService.error('Could not detach the runner', toApiError(error).message),
       },
     );
   };
@@ -186,7 +221,11 @@ export default function ScopeDetailPage() {
         title={scope.name}
         badges={
           <>
-            <StatusPill tone={scopeTarget?.verified ? 'success' : 'warning'}>{targetStatus}</StatusPill>
+            {isArchived ? (
+              <StatusPill tone="neutral">Archived</StatusPill>
+            ) : (
+              <StatusPill tone={hasVerifiedTarget ? 'success' : 'warning'}>{targetStatus}</StatusPill>
+            )}
             <StatusPill tone={scope.whiteboxEnabled ? 'signal' : 'neutral'} showDot={false}>
               {scope.whiteboxEnabled ? 'Whitebox' : 'Blackbox'}
             </StatusPill>
@@ -197,12 +236,25 @@ export default function ScopeDetailPage() {
         ]}
       />
 
+      {isArchived ? (
+        <ListNotice
+          className="mt-8"
+          title="This scope is archived"
+          description="Nothing in it is tested. Everything it found is still here."
+          action={
+            mayEditScopes ? (
+              <Button loading={restoreScope.isPending} onClick={handleRestore}>Restore scope</Button>
+            ) : null
+          }
+        />
+      ) : null}
+
       <ListMetrics
         className="mt-8"
         label="Scope coverage"
         items={[
-          { label: 'Assets discovered', value: assets?.length ?? 0 },
-          { label: 'Total runs', value: (runs ?? []).length },
+          { label: 'Assets discovered', value: assets?.length ?? '—' },
+          { label: 'Assessments', value: runs?.length ?? '—' },
         ]}
       />
 
@@ -214,9 +266,9 @@ export default function ScopeDetailPage() {
         <DisclosurePanel
           title="Targets & execution"
           description="What this scope authorises testing against, and where those tests run from."
-          defaultOpen={!scopeTarget}
+          defaultOpen={!hasVerifiedTarget}
           state={
-            <StatusPill tone={runnerOffline || !scopeTarget?.verified ? 'warning' : 'success'}>
+            <StatusPill tone={runnerOffline || !hasVerifiedTarget ? 'warning' : 'success'}>
               {runnerOffline ? 'Runner offline' : targetStatus}
             </StatusPill>
           }
@@ -236,7 +288,7 @@ export default function ScopeDetailPage() {
 
             <div className="flex flex-col gap-4 border-t border-border pt-6">
               <p className="text-sm text-muted-foreground">
-                Runs execute on this computer. Bind a private node for internal operations.
+                Tests run from this computer. Attach a private runner to test a network that only it can reach.
               </p>
 
               {attachedRunner ? (
@@ -261,7 +313,7 @@ export default function ScopeDetailPage() {
                     disabled={!canManageRunnerBinding || !attachedRunnerRecord}
                     onClick={() => (attachedRunnerRecord ? removeRunner(attachedRunnerRecord) : undefined)}
                   >
-                    Unbind
+                    Detach
                   </Button>
                 </div>
               ) : (
@@ -276,7 +328,7 @@ export default function ScopeDetailPage() {
                       >
                         <SelectTrigger className="w-full sm:w-[240px]">
                           <SelectValue
-                            placeholder={availableRunners.length === 0 ? 'No private nodes' : 'Select a node'}
+                            placeholder={availableRunners.length === 0 ? 'No private runners' : 'Choose a runner'}
                           />
                         </SelectTrigger>
                         <SelectContent>
@@ -293,7 +345,7 @@ export default function ScopeDetailPage() {
                         loading={updateRunnerScopes.isPending}
                         onClick={() => assignRunner(selectedRunnerId)}
                       >
-                        Bind
+                        Attach
                       </Button>
                     </div>
                   ) : null}
@@ -302,7 +354,7 @@ export default function ScopeDetailPage() {
 
               {runnerOffline ? (
                 <p className="border-l-2 border-warning pl-4 text-sm leading-relaxed text-muted-foreground">
-                  Runner-targeted runs and automations will queue until the attached runner reconnects.
+                  Assessments that need this runner wait until it is connected again.
                 </p>
               ) : null}
             </div>
@@ -382,24 +434,24 @@ export default function ScopeDetailPage() {
         />
       ) : null}
 
-      {isAdmin ? (
+      {canManageScope ? (
         <div className="mt-10 flex flex-col gap-4 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-[15px] font-semibold text-foreground">Danger zone</h3>
+            <h2 className="text-[15px] font-semibold text-foreground">Stop testing this scope</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Permanently removes this scope and all associated data.
+              Archiving keeps everything it found, and you can restore it at any time.
             </p>
           </div>
           <Button
             variant="outline"
-            className="shrink-0 text-destructive hover:border-destructive/50"
-            disabled={!canManageScope}
+            className="shrink-0"
+            loading={archiveScope.isPending}
+            onClick={() => void handleArchive()}
           >
-            {canManageScope ? 'Delete scope' : 'Read only'}
+            Archive scope
           </Button>
         </div>
       ) : null}
-
     </DetailPageShell>
   );
 }

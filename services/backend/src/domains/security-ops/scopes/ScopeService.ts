@@ -1,4 +1,4 @@
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, ne } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import type { DatabaseClient } from '@/db/client';
 import {
@@ -70,9 +70,9 @@ export interface CreateScopeInput extends ScopeEngagementBriefInput {
   name: string;
 }
 
+/** A scope's status is not a field to write: see ScopeArchiveService. */
 export interface UpdateScopeInput extends ScopeEngagementBriefInput {
   name?: string;
-  status?: string;
 }
 
 export type ScopeTargetType = 'domain' | 'cidr';
@@ -130,6 +130,8 @@ export interface ScopeConnectedRepository {
 
 export interface ScopeContext {
   name: string;
+  /** Someone took this scope out of use. Nothing may be tested in it. */
+  archived?: boolean;
   executionNetwork: 'external' | 'internal';
   attachedRunner: ScopeAttachedRunnerSummary | null;
   targets: Array<{ type: string; value: string; verified: boolean }>;
@@ -186,10 +188,10 @@ export const isValidDomainTarget = (value: string): boolean => {
 // Strip protocol, www prefix, and trailing slashes/paths so users can paste
 // a URL or www-prefixed domain and still get a correct apex domain stored.
 // Examples:
-//   "https://www.adu.ac.ae"  → "adu.ac.ae"
-//   "www.example.com"        → "example.com"
-//   "http://example.com/"    → "example.com"
-//   "192.168.1.0/24"         → "192.168.1.0/24"  (CIDRs pass through unchanged)
+//   "https://www.example.com" → "example.com"
+//   "www.example.com"         → "example.com"
+//   "http://example.com/"     → "example.com"
+//   "192.168.1.0/24"          → "192.168.1.0/24"  (CIDRs pass through unchanged)
 export const normalizeScopeTargetValue = (type: 'domain' | 'cidr', value: string): string => {
   const trimmed = value.toLowerCase().trim();
   if (type !== 'domain') {
@@ -269,11 +271,15 @@ export class ScopeService {
     this.codeSourceStore = createDrizzleCodeSourceStore(db);
   }
 
-  async list(orgId: string): Promise<ScopeWithSummary[]> {
+  /** The scopes in use. Archived ones are left out unless asked for. */
+  async list(orgId: string, options: { includeArchived?: boolean } = {}): Promise<ScopeWithSummary[]> {
     const rows = await this.db
       .select()
       .from(scopes)
-      .where(eq(scopes.organizationId, orgId))
+      .where(and(
+        eq(scopes.organizationId, orgId),
+        options.includeArchived ? undefined : ne(scopes.status, 'archived'),
+      ))
       .orderBy(scopes.createdAt);
 
     const summaries = await this.getScopeSummaryMap(rows.map((row) => row.id));
@@ -351,10 +357,6 @@ export class ScopeService {
     }
 
     return this.withScopeSummary(updated, await this.getScopeSummary(updated.id));
-  }
-
-  async archive(orgId: string, scopeId: string): Promise<void> {
-    await this.update(orgId, scopeId, { status: 'archived' });
   }
 
   // ---- Targets ----
@@ -785,6 +787,7 @@ export class ScopeService {
 
     return {
       name: scope.name,
+      archived: scope.status === 'archived',
       executionNetwork: (scope.executionNetwork === 'internal' ? 'internal' : 'external'),
       attachedRunner: await this.getAttachedRunnerSummary(scopeId),
       targets: targets.map((t) => ({

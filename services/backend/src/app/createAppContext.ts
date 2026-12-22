@@ -748,6 +748,7 @@ export const createAppContext = async (
         const fingerprintRefresh = new RefreshFingerprintJob(
           db,
           new ComponentInventoryService(db),
+          securityOpsScopeService,
         );
         const threatWatchCycle = new ThreatWatchCycleService(
           db,

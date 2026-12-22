@@ -105,6 +105,7 @@ export interface RunPrerequisiteWarning {
 
 export interface EvaluateRunPrerequisitesInput {
   goal: string;
+  scopeArchived?: boolean;
   totalTargetsCount: number;
   verifiedTargetsCount: number;
   assetsCount: number;
@@ -300,9 +301,9 @@ export function evaluateRunPrerequisites(
   const cloudBlockedTargetValues = input.cloudBlockedTargetValues ?? [];
   const networkActivityRequired = input.networkActivityRequired ?? true;
 
-  if (input.totalTargetsCount === 0) {
+  if (input.scopeArchived || input.totalTargetsCount === 0) {
     return {
-      blockMessage: scopeVerificationMessage('no_target', 'run'),
+      blockMessage: scopeVerificationMessage(input.scopeArchived ? 'archived' : 'no_target', 'run'),
       warnings,
     };
   }

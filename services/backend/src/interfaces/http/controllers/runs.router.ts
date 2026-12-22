@@ -33,7 +33,7 @@ import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/Wor
 import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { securityOpsRunSkillContextService } from '@/domains/security-ops/runs/RunSkillContextService';
-import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
@@ -1518,18 +1518,16 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const detail = await runService.getById(orgId, req.params.id);
       const reason = 'run_cancelled_by_operator';
 
-      try {
-        await abortLiveRunSessions({
-          runId: detail.id,
-          services: deps.services,
-          sessionRepository,
-          caller: 'runs.router.cancel',
-        });
-      } finally {
-        // A run is terminal only after active turns were asked to abort and
-        // given a bounded opportunity to settle their provider accounting.
-        await runService.cancel(orgId, req.params.id);
-      }
+      // A run is terminal only after active turns were asked to abort and
+      // given a bounded opportunity to settle their provider accounting.
+      await cancelRun({
+        organizationId: orgId,
+        runId: detail.id,
+        runService,
+        services: deps.services,
+        sessionRepository,
+        caller: 'runs.router.cancel',
+      });
 
       if (actorId) {
         try {

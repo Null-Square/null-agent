@@ -6,7 +6,7 @@
  * fail closed: if the status cannot be determined, report unverified.
  */
 
-export type ScopeVerificationBlockReason = 'no_target' | 'unverified' | 'lookup_failed';
+export type ScopeVerificationBlockReason = 'archived' | 'no_target' | 'unverified' | 'lookup_failed';
 
 export interface ScopeVerificationResult {
   verified: boolean;

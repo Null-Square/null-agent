@@ -11,7 +11,7 @@ import {
   StatusPill,
 } from '@null-ai/design-tokens/ui';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
-import { useScopesQuery } from '@/modules/security-ops/api';
+import { useAllScopesQuery } from '@/modules/security-ops/api';
 import { LoadError } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import CreateScopeModal from './components/CreateScopeModal';
@@ -19,7 +19,7 @@ import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useOrgPermissions } from '@modules/permissions';
 
 type TargetState = 'verified' | 'pending' | 'missing';
-type StateFilter = 'all' | TargetState;
+type StateFilter = 'all' | TargetState | 'archived';
 type ModeFilter = 'all' | 'whitebox' | 'blackbox';
 
 const TARGET_STATE: Record<TargetState, { label: string; tone: 'success' | 'warning' | 'neutral' }> = {
@@ -35,22 +35,29 @@ const targetState = (scope: { targetCount?: number | null; verifiedTargetCount?:
 
 /**
  * ScopesPage — the scopes list: target verification, execution mode, coverage.
+ *
+ * It shows the scopes in use. Archived ones wait behind the state filter, so that the page answers
+ * "what may be tested" first and still leads back to everything else.
  */
 export default function ScopesPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: scopes, isLoading, error, refetch } = useScopesQuery();
+  const { data: scopes, isLoading, error, refetch } = useAllScopesQuery();
   const canCreateScope = useOrgPermissions().has('org.scope.write');
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
 
-  const rawScopes = useMemo(() => scopes ?? [], [scopes]);
-  const countState = (state: TargetState) => rawScopes.filter((scope) => targetState(scope) === state).length;
+  const [inUse, archived] = useMemo(() => {
+    const isArchived = (scope: { status: string }) => scope.status === 'archived';
+    return [(scopes ?? []).filter((scope) => !isArchived(scope)), (scopes ?? []).filter(isArchived)];
+  }, [scopes]);
+  const rawScopes = stateFilter === 'archived' ? archived : inUse;
+  const countState = (state: TargetState) => inUse.filter((scope) => targetState(scope) === state).length;
 
   const filtered = useMemo(() => rawScopes.filter((scope) => {
-    if (stateFilter !== 'all' && targetState(scope) !== stateFilter) return false;
+    if (stateFilter !== 'all' && stateFilter !== 'archived' && targetState(scope) !== stateFilter) return false;
     if (modeFilter === 'whitebox' && scope.whiteboxEnabled !== true) return false;
     if (modeFilter === 'blackbox' && scope.whiteboxEnabled === true) return false;
     if (!search.trim()) return true;
@@ -73,15 +80,15 @@ export default function ScopesPage() {
     <SettingsLayout
       title="Scopes"
       description="A scope says what may be tested: its targets, its limits, and who authorized it. Nothing outside it is touched."
-      actions={rawScopes.length > 0 ? newScope : null}
+      actions={scopes && scopes.length > 0 ? newScope : null}
     >
-      {rawScopes.length > 0 ? (
+      {scopes && scopes.length > 0 ? (
         <>
           <ListMetrics
             className="mb-8"
             label="Scope coverage"
             items={[
-              { label: 'Scopes', value: rawScopes.length },
+              { label: 'Scopes', value: inUse.length },
               { label: 'Verified targets', value: countState('verified') },
               { label: 'Missing targets', value: countState('missing'), severity: 'high' },
             ]}
@@ -101,10 +108,11 @@ export default function ScopesPage() {
                   value={stateFilter}
                   onChange={(value) => setStateFilter(value as StateFilter)}
                   options={[
-                    { value: 'all', label: 'All states', count: rawScopes.length },
+                    { value: 'all', label: 'All states', count: inUse.length },
                     { value: 'verified', label: 'Verified', count: countState('verified'), swatchClass: 'bg-success' },
                     { value: 'pending', label: 'Pending', count: countState('pending'), swatchClass: 'bg-warning' },
                     { value: 'missing', label: 'Missing', count: countState('missing'), swatchClass: 'bg-warning' },
+                    { value: 'archived', label: 'Archived', count: archived.length },
                   ]}
                 />
                 <FacetSelect
@@ -132,7 +140,7 @@ export default function ScopesPage() {
             variant="filtered"
             icon="search"
             title="No scopes match this query"
-            description={`Your filters narrow ${rawScopes.length} scopes down to none.`}
+            description="Change the search or the filters to see more."
             onClear={() => {
               setSearch('');
               setStateFilter('all');
@@ -142,9 +150,17 @@ export default function ScopesPage() {
         ) : (
           <ListEmptyState
             icon="scope"
-            title="No scopes yet"
-            description="Add the first website or network you are allowed to test."
-            action={newScope}
+            title={archived.length > 0 ? 'No scope in use' : 'No scopes yet'}
+            description={
+              archived.length > 0
+                ? 'Every scope is archived, so nothing is being tested. Restore one, or add what you want to test next.'
+                : 'Add the first website or network you are allowed to test.'
+            }
+            action={
+              archived.length > 0 ? (
+                <Button variant="outline" onClick={() => setStateFilter('archived')}>Show archived scopes</Button>
+              ) : newScope
+            }
           />
         )
       ) : (
@@ -168,6 +184,7 @@ export default function ScopesPage() {
               header: 'Targets',
               width: '150px',
               render: (scope) => {
+                if (scope.status === 'archived') return <StatusPill tone="neutral">Archived</StatusPill>;
                 const state = TARGET_STATE[targetState(scope)];
                 return <StatusPill tone={state.tone}>{state.label}</StatusPill>;
               },
@@ -175,7 +192,7 @@ export default function ScopesPage() {
             },
             {
               key: 'last-run',
-              header: 'Last run',
+              header: 'Last assessment',
               width: '140px',
               mono: true,
               align: 'end',

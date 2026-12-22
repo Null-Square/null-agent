@@ -299,7 +299,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
       appUrl: appUrl(),
     }),
   );
-  app.use('/api/app/scopes', authMiddleware, createScopesRouter());
+  app.use('/api/app/scopes', authMiddleware, createScopesRouter({ services: appContext.agentServices }));
 
   // Mounted at the /api/app root: one endpoint the sidebar calls on every page.
   app.use('/api/app', createAttentionRouter({ orgService: securityOpsOrganizationService }));

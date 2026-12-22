@@ -1006,6 +1006,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
           const stateChangePayload = {
             findingId: findingRow.id,
+            scopeId: findingRow.scopeId,
             fromState: findingRow.state,
             toState: nextState,
           };
@@ -1210,6 +1211,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       let updatedCount = 0;
       const stateChangeEvents: Array<{
         findingId: string;
+        scopeId: string | null;
         title: string;
         fromState: RiskState;
         toState: RiskState;
@@ -1300,6 +1302,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             });
             stateChangeEvents.push({
               findingId: findingRow.id,
+              scopeId: findingRow.scopeId,
               title: findingRow.title,
               fromState: findingRow.state,
               toState: stateToApply,
@@ -1331,6 +1334,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       for (const event of stateChangeEvents) {
         const stateChangePayload = {
           findingId: event.findingId,
+          scopeId: event.scopeId,
           fromState: event.fromState,
           toState: event.toState,
         };

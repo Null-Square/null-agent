@@ -31,33 +31,27 @@ export const createAutomationRunExecutor = (deps: RunExecutorDeps): AutomationRu
       throw new AppError(ERROR_CODES.INTERNAL_CONFIGURATION, 'Run execution is not available on this node');
     }
 
-    const sourceScopeOverride =
-      typeof vars?.__source_scope_id === 'string' ? vars.__source_scope_id.trim() : '';
-    const effectiveScopeId = sourceScopeOverride || scopeId;
     const normalizedGoal = goal.trim();
     if (!normalizedGoal) {
       throw new AppError(ERROR_CODES.VALIDATION_MISSING_REQUIRED, 'goal is required');
     }
 
-    await deps.scopeService.getById(orgId, effectiveScopeId);
+    await deps.scopeService.getById(orgId, scopeId);
     // Automation triggers (scheduled / event / webhook) always run unattended,
     // so they auto-approve the planner output. Safe Mode applies to manual runs
     // only; see runs.router.ts for the manual-run derivation.
     const autoApproveOnPlanning = trigger !== 'manual';
 
-    const runVars: Record<string, unknown> = { ...(vars ?? {}) };
-    delete runVars.__source_scope_id;
-
     const startResult = await deps.startRunService.startPlannerRun({
       orgId,
       userId,
-      scopeId: effectiveScopeId,
+      scopeId,
       goal: normalizedGoal,
       modelId: modelId ?? undefined,
       modelCategory: modelCategory ?? undefined,
       executionTarget,
       trigger,
-      vars: runVars,
+      vars: vars ?? {},
       toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
       idempotency: 'disabled',
       workflowDiscipline,

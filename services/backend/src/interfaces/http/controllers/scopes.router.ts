@@ -1,10 +1,15 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
+import { createAgentRepositories } from '@/app/services/agent/agentRepositories';
+import type { AgentApiServices } from '@/app/services/agent/types';
 import { db } from '@/db/client';
 import { inventoryNotes } from '@/db/schema';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
+import { cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { RunService } from '@/domains/security-ops/runs/RunService';
+import { ScopeArchiveService } from '@/domains/security-ops/scopes/ScopeArchiveService';
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import type {
   ScopeTargetType,
@@ -229,8 +234,21 @@ const buildScopeDocumentAuditSnapshot = (document: {
   updatedAt: document.updatedAt,
 });
 
-export function createScopesRouter(): Router {
+type ScopesRouterDeps = {
+  services?: AgentApiServices;
+};
+
+export function createScopesRouter(deps: ScopesRouterDeps = {}): Router {
   const router = Router();
+  const runService = new RunService(db, orgService, scopeService);
+  const scopeArchiveService = new ScopeArchiveService(db, ({ organizationId, runId }) => cancelRun({
+    organizationId,
+    runId,
+    runService,
+    services: deps.services,
+    sessionRepository: createAgentRepositories().sessionRepository,
+    caller: 'scopes.router.archive',
+  }));
 
   router.use(authMiddleware);
 
@@ -321,11 +339,11 @@ export function createScopesRouter(): Router {
     return orgId;
   }
 
-  // GET /api/app/scopes — list scopes
+  // GET /api/app/scopes — the scopes in use; ?include=archived adds the archived ones
   router.get('/', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const list = await scopeService.list(orgId);
+      const list = await scopeService.list(orgId, { includeArchived: req.query.include === 'archived' });
       res.json(list);
     } catch (error) {
       const err = toAppError(error);
@@ -922,6 +940,10 @@ export function createScopesRouter(): Router {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const { name, status } = req.body;
+      if (status !== undefined) {
+        const message = 'Archive a scope with DELETE /api/app/scopes/:id and bring it back with POST /api/app/scopes/:id/restore.';
+        return sendApiError(res, { code: ERROR_CODES.VALIDATION_INVALID_FORMAT, message, userMessage: message });
+      }
       const before = await scopeService.getById(orgId, req.params.id);
 
       const brief = parseEngagementBrief(req.body);
@@ -951,7 +973,6 @@ export function createScopesRouter(): Router {
         const applied = await txScopeService.update(orgId, req.params.id, {
           ...(name !== undefined && { name }),
           ...brief.fields,
-          ...(status !== undefined && { status }),
         });
 
         /* Removals first: dropping a root and adding a narrower one in the same
@@ -1086,7 +1107,6 @@ export function createScopesRouter(): Router {
                 mission: before.scope.mission,
                 impactTolerance: before.scope.impactTolerance,
                 complianceFrameworks: before.scope.complianceFrameworks,
-                status: before.scope.status,
               },
               after: {
                 name: updated.name,
@@ -1094,7 +1114,6 @@ export function createScopesRouter(): Router {
                 mission: updated.mission,
                 impactTolerance: updated.impactTolerance,
                 complianceFrameworks: updated.complianceFrameworks,
-                status: updated.status,
               },
             },
             metadata: buildAuditMetadata(req),
@@ -1124,13 +1143,13 @@ export function createScopesRouter(): Router {
     }
   });
 
-  // DELETE /api/app/scopes/:id — archive scope
+  // DELETE /api/app/scopes/:id — archive scope: nothing it found is deleted, nothing in it is tested
   router.delete('/:id', requireScopeOrgContext(), requireCapability('scopes.manage'), async (req, res) => {
     try {
       const orgId = await getOrgId(req);
       const actorId = req.user?.id ?? null;
       const before = await scopeService.getById(orgId, req.params.id);
-      await scopeService.archive(orgId, req.params.id);
+      const result = await scopeArchiveService.archive(orgId, req.params.id);
 
       if (actorId) {
         try {
@@ -1148,6 +1167,7 @@ export function createScopesRouter(): Router {
               },
               after: {
                 status: 'archived',
+                ...result,
               },
             },
             metadata: buildAuditMetadata(req),
@@ -1158,11 +1178,42 @@ export function createScopesRouter(): Router {
         }
       }
 
-      res.status(204).end();
+      res.json(result);
     } catch (error) {
       const err = toAppError(error);
       logger.error({ err }, '[scopes] Failed to archive scope');
       sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to archive scope' });
+    }
+  });
+
+  // POST /api/app/scopes/:id/restore — bring an archived scope back; its automations stay off
+  router.post('/:id/restore', requireScopeOrgContext(), requireCapability('scopes.manage'), async (req, res) => {
+    try {
+      const orgId = await getOrgId(req);
+      const actorId = req.user?.id ?? null;
+      const before = await scopeService.getById(orgId, req.params.id);
+      await scopeArchiveService.restore(orgId, req.params.id);
+
+      if (actorId) {
+        await auditService.log({
+          organizationId: orgId,
+          actorId,
+          actorType: 'user',
+          action: 'scope.restored',
+          resourceType: 'scope',
+          resourceId: req.params.id,
+          changes: { before: { status: before.scope.status }, after: { status: 'active' } },
+          metadata: buildAuditMetadata(req),
+        }).catch((error) => {
+          logger.error({ err: toAppError(error), scopeId: req.params.id }, '[scopes] Failed to write audit log for scope restore');
+        });
+      }
+
+      res.status(204).end();
+    } catch (error) {
+      const err = toAppError(error);
+      logger.error({ err }, '[scopes] Failed to restore scope');
+      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to restore scope' });
     }
   });
 

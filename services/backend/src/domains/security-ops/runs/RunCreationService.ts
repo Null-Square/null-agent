@@ -394,6 +394,7 @@ export class RunCreationService {
 
     const evaluation = evaluateRunPrerequisites({
       goal: normalizedGoal,
+      scopeArchived: params.scopeContext.archived,
       totalTargetsCount,
       verifiedTargetsCount,
       assetsCount,
