@@ -6,8 +6,10 @@ import {
   findingEvents,
   inventoryNotes,
   runEvents,
+  runners,
   runPhases,
   runs,
+  scopes,
   type CodeReviewContext,
   type CodeReviewOperation,
   type RunEventRow,
@@ -36,7 +38,7 @@ import type { ScopeContext, ScopeService } from '@/domains/security-ops/scopes/S
 import { logger } from '@/shared/logger';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
-import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { RunPhaseStatus } from './PhaseProfileRegistry';
 import {
   AUTO_GENERATED_RUN_DIGEST_TITLE,
@@ -351,70 +353,37 @@ export class RunService {
     return run ? { run, relatedSession: true } : null;
   }
 
+  /**
+   * The assessments of an organization, newest first, without the long texts only their own pages need.
+   * The plan comes along while somebody has to approve it, because the state depends on it.
+   */
   async list(
     orgId: string,
-    filters?: { scopeId?: string; status?: string; statuses?: string[]; trigger?: string; limit?: number },
+    filters: { scopeId?: string; statuses?: readonly string[]; trigger?: RunTrigger; limit: number },
   ): Promise<RunListItem[]> {
     await this.reconcileActiveRuns(orgId);
 
-    const conditions = [eq(runs.organizationId, orgId)];
-
-    if (filters?.scopeId) {
-      conditions.push(eq(runs.scopeId, filters.scopeId));
-    }
-    const statusFilters = (filters?.statuses ?? (filters?.status ? [filters.status] : []))
-      .map((value) => value.trim())
-      .filter((value) => value.length > 0);
-    const useFailedFallbackForStatus = statusFilters.some((value) => isRuntimeOnlyRunStatus(value));
-
-    if (statusFilters.length === 1) {
-      const [statusFilter] = statusFilters;
-      if (useFailedFallbackForStatus) {
-        conditions.push(inArray(runs.status, [statusFilter, 'failed']));
-      } else {
-        conditions.push(eq(runs.status, statusFilter));
-      }
-    } else if (statusFilters.length > 1) {
-      const expanded = useFailedFallbackForStatus
-        ? Array.from(new Set([...statusFilters, 'failed']))
-        : statusFilters;
-      conditions.push(inArray(runs.status, expanded));
-    }
-    if (filters?.trigger) {
-      // The filter arrives as a free string from HTTP query params, so it is
-      // narrowed here rather than trusted; an unrecognised value simply matches
-      // nothing instead of widening the column's type.
-      conditions.push(eq(runs.trigger, filters.trigger as RunTrigger));
-    }
-
-    const query = this.db
-      .select()
+    const { missionEnvelope: _missionEnvelope, launchPayload: _launchPayload, ...columns } = getTableColumns(runs);
+    return this.db
+      .select({
+        ...columns,
+        plan: sql<string | null>`case when ${runs.status} = 'awaiting_approval' then ${runs.plan} end`,
+        scopeName: scopes.name,
+        runnerName: runners.name,
+      })
       .from(runs)
-      .where(and(...conditions))
-      .orderBy(desc(runs.createdAt));
-
-    const normalizedLimit =
-      typeof filters?.limit === 'number' && Number.isFinite(filters.limit) && filters.limit > 0
-        ? Math.floor(filters.limit)
-        : null;
-
-    const listedRuns =
-      normalizedLimit !== null
-        ? await query.limit(useFailedFallbackForStatus ? normalizedLimit * 2 : normalizedLimit)
-        : await query;
-
-    // Reads expose the persisted business-run aggregate. Session execution is
-    // a separate projection and must never overwrite run status during list hydration.
-    const runtimeHydratedRuns = listedRuns;
-    const filteredRuns = statusFilters.length > 0
-      ? runtimeHydratedRuns.filter((run) => statusFilters.includes(run.status))
-      : runtimeHydratedRuns;
-
-    if (normalizedLimit !== null) {
-      return filteredRuns.slice(0, normalizedLimit);
-    }
-
-    return filteredRuns;
+      .innerJoin(scopes, eq(scopes.id, runs.scopeId))
+      .leftJoin(runners, eq(runners.id, runs.runnerId))
+      .where(
+        and(
+          eq(runs.organizationId, orgId),
+          filters.scopeId ? eq(runs.scopeId, filters.scopeId) : undefined,
+          filters.statuses ? inArray(runs.status, [...filters.statuses]) : undefined,
+          filters.trigger ? eq(runs.trigger, filters.trigger) : undefined,
+        ),
+      )
+      .orderBy(desc(runs.createdAt))
+      .limit(filters.limit);
   }
 
   getScopeConcurrencyLimit(): number {

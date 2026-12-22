@@ -338,33 +338,19 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         trigger: trigger === 'all' ? undefined : trigger,
         limit: safeLimit,
       });
-      const runnerNameById = new Map(
-        (await runnerService.listRunners(orgId)).map((runner) => [runner.id, runner.name]),
+
+      res.json(
+        list.map((run) => {
+          const { plan: _plan, ...listed } = withRunUiFlags(run);
+          return {
+            ...listed,
+            displayId: `#r${run.displayId}`,
+            findingsDiscovered: run.findingsCount,
+            inventoryChanges: `+${run.inventoryAdded}`,
+            runnerName: customerRunnerName(run, run.runnerName),
+          };
+        }),
       );
-
-      // Batch-fetch scope names for all unique scopeIds
-      const scopeIds = [...new Set(list.map((r) => r.scopeId))];
-      const scopeNames = new Map<string, string>();
-      for (const sid of scopeIds) {
-        try {
-          const detail = await scopeService.getById(orgId, sid);
-          scopeNames.set(sid, detail.scope.name);
-        } catch {
-          scopeNames.set(sid, 'Unknown');
-        }
-      }
-
-      const enriched = list.map((r) => ({
-        ...withRunUiFlags(r),
-        displayId: typeof r.displayId === 'number' ? `#r${r.displayId}` : `#r${r.id.slice(0, 4)}`,
-        scopeName: scopeNames.get(r.scopeId) ?? 'Unknown',
-        findingsDiscovered: r.findingsCount,
-        inventoryChanges: `+${r.inventoryAdded}`,
-        runnerId: customerRunnerId(r),
-        runnerName: customerRunnerName(r, r.runnerId ? runnerNameById.get(r.runnerId) : null),
-      }));
-
-      res.json(enriched);
     } catch (error) {
       sendRouteError(res, error, 'Failed to list runs');
     }

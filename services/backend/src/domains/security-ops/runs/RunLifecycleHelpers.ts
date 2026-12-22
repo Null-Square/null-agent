@@ -29,7 +29,10 @@ export interface CreateRunParams {
   vars?: Record<string, unknown>;
 }
 
-export type RunListItem = RunRow;
+export type RunListItem = Omit<RunRow, 'missionEnvelope' | 'launchPayload'> & {
+  scopeName: string;
+  runnerName: string | null;
+};
 
 export interface RunUsageTotals {
   promptTokens: number;
