@@ -17,7 +17,8 @@
 #                   no address on the host side, so its only way out is sandbox-gateway, which sends
 #                   it to the internet and to the private networks you name in NULL_AI_PRIVATE_NETWORKS,
 #                   and drops anything for another private or local address, Docker Desktop's
-#                   host.docker.internal included. Requires Docker Engine 28.2 or later.
+#                   host.docker.internal included. Requires Docker Engine 28.1 and Docker
+#                   Compose 2.36 or later.
 #   sandbox-egress  sandbox-gateway's way out, with nothing else on it.
 name: null-ai
 

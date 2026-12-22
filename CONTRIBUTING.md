@@ -34,6 +34,10 @@ Where things live:
 
 Keep fixtures synthetic and credentials out of the tree, and never commit a `.env` file.
 
+## The license of your contribution
+
+Null AI is under the [Functional Source License](LICENSE) (FSL-1.1-ALv2). By sending a contribution you put it under the same license, and you allow NullSquare, Inc. to offer it under other terms too, as part of Null AI. Send only work you may pass on this way. If it contains material of others, say so in the pull request, so that it can be named in [NOTICE](NOTICE).
+
 ## Releasing
 
 1. Set the version everywhere at once: `npm version 3.2.1 --workspaces --include-workspace-root --no-git-tag-version`, and move the CHANGELOG's Unreleased section under it.

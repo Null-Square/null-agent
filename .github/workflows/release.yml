@@ -23,7 +23,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # null-ai-backend is the private platform's package, so the open-source backend is null-ai-server.
+          # null-ai-backend is the private platform's package, so the backend of this repository is null-ai-server.
           - name: backend
             image: null-ai-server
             dockerfile: services/backend/Dockerfile
@@ -74,7 +74,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/Null-Square/null-agent
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
-            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.licenses=FSL-1.1-ALv2
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
