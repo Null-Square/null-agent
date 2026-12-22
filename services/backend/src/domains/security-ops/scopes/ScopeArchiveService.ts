@@ -1,9 +1,9 @@
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { DatabaseClient } from '@/db/client';
 import { automations, runs, scopes } from '@/db/schema';
+import { cancelEachRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { RUN_TERMINAL_STATUSES } from '@/domains/security-ops/runs/lifecyclePredicates';
 import { AppError, ERROR_CODES } from '@/shared/errors';
-import { logger } from '@/shared/logger';
 import type { ScopeVerificationGate } from './scopeVerificationGate';
 import { scopeVerificationGate } from './securityOpsScopeVerificationGate';
 
@@ -50,14 +50,7 @@ export class ScopeArchiveService {
         eq(runs.scopeId, scopeId),
         notInArray(runs.status, [...RUN_TERMINAL_STATUSES]),
       ));
-    const outcomes = await Promise.allSettled(
-      live.map((run) => this.cancelRun({ organizationId, runId: run.id })),
-    );
-    outcomes.forEach((outcome, index) => {
-      if (outcome.status === 'rejected') {
-        logger.warn({ err: outcome.reason, scopeId, runId: live[index].id }, '[scopes] A run of an archived scope did not stop cleanly');
-      }
-    });
+    await cancelEachRun(live.map((run) => run.id), (runId) => this.cancelRun({ organizationId, runId }));
 
     return { automationsTurnedOff, runsCancelled: live.length };
   }

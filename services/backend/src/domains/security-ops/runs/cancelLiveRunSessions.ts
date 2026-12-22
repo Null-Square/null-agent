@@ -36,6 +36,19 @@ export const cancelRun = async (
   }
 };
 
+/** Cancels several runs at once. One that does not stop cleanly is logged and does not hold up the others. */
+export const cancelEachRun = async (
+  runIds: readonly string[],
+  cancel: (runId: string) => Promise<void>,
+): Promise<void> => {
+  const outcomes = await Promise.allSettled(runIds.map((runId) => cancel(runId)));
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === 'rejected') {
+      log.warn({ err: outcome.reason, runId: runIds[index] }, '[runs] A run did not stop cleanly');
+    }
+  });
+};
+
 export const abortLiveRunSessions = async (params: AbortLiveRunSessionsParams): Promise<void> => {
   const runId = params.runId.trim();
   if (!runId) {

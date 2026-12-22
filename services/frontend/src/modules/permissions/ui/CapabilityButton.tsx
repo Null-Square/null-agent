@@ -1,10 +1,11 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { cn } from "@shared/lib/utils";
+import type { OrgCapability } from "../api/types";
 import { useOrgPermissions } from "./PermissionsProvider";
 
 type CapabilityButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  capability: string;
+  capability: OrgCapability;
   children: ReactNode;
   /** Override the disabled tooltip when denied. */
   deniedTooltip?: string;

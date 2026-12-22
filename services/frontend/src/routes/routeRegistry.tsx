@@ -8,6 +8,7 @@ import type { NavGroup, NavItem } from '@shared/types/navigation';
 
 import { HomePage } from '@modules/dashboard';
 import { SetupWizard } from '@modules/onboarding';
+import type { OrgCapability } from '@modules/permissions';
 import { Terminal } from 'lucide-react';
 import {
   LegacyExposureDetailRedirect,
@@ -62,7 +63,7 @@ export type RouteConfig = {
    * an access-denied screen for users without the cap; the sidebar also hides
    * the nav entry. Omit for routes the person can always see (agent home, etc.).
    */
-  requiredCapability?: string;
+  requiredCapability?: OrgCapability;
 };
 
 export const routeRegistry: RouteConfig[] = [

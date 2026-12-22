@@ -1224,8 +1224,8 @@ export interface RunnerDetail extends Runner {
 
 export interface DeployRunnerResponse {
   runner: Runner;
-  token?: string;
-  installCommand?: string;
+  token: string;
+  installCommand: string;
 }
 
 // --- Automations ---

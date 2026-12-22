@@ -10,12 +10,12 @@ import {
   QueryBar,
   RecordTable,
 } from '@null-ai/design-tokens/ui';
-import { useAuth } from '@/modules/auth';
-import { useOrganizationMembersQuery, useRunnersQuery } from '@/modules/security-ops/api';
+import { useOrgPermissions } from '@modules/permissions';
+import { useRunnersQuery } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { LoadError } from '@shared/ui/LoadState';
 import { RunnerStatusBadge } from './components/RunnerStatusBadge';
-import DeployRunnerModal from './components/DeployRunnerModal';
+import AddRunnerModal from './components/AddRunnerModal';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 
 type StatusFilter = 'all' | 'active' | 'offline';
@@ -25,14 +25,10 @@ const isActive = (status: string | null | undefined) => status === 'online' || s
 export default function RunnersPage() {
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: runners, isLoading, error, refetch } = useRunnersQuery();
-  const { data: members } = useOrganizationMembersQuery({ enabled: true });
-  const { user } = useAuth();
+  const { data: runners, isLoading, error, refetch } = useRunnersQuery(undefined, { refetchInterval: 10_000 });
+  const canAdd = useOrgPermissions().has('org.runner.manage');
 
-  const currentMember = members?.find((m) => m.userId === user?.id);
-  const isAdmin = currentMember?.role === 'admin';
-
-  const [showDeploy, setShowDeploy] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
@@ -53,10 +49,6 @@ export default function RunnersPage() {
     return [runner.name, runner.platform].filter(Boolean).some((value) => String(value).toLowerCase().includes(query));
   }), [privateRunners, search, statusFilter]);
 
-  const deployRunner = () => {
-    setShowDeploy(true);
-  };
-
   const hasQuery = Boolean(search.trim()) || statusFilter !== 'all';
 
   if (error && !runners) {
@@ -71,7 +63,7 @@ export default function RunnersPage() {
     <ListPageShell
       title="Runners"
       subtitle="A runner tests from inside another network, such as an office or a private cloud. Without one, this computer does the testing."
-      actions={isAdmin && privateRunners.length > 0 ? <Button onClick={deployRunner}>Add a runner</Button> : null}
+      actions={canAdd && privateRunners.length > 0 ? <Button onClick={() => setIsAdding(true)}>Add a runner</Button> : null}
     >
       {privateRunners.length > 0 ? (
         <>
@@ -128,7 +120,7 @@ export default function RunnersPage() {
             icon="runner"
             title="No runners"
             description="You do not need one to test anything this computer can reach. Add a runner to test systems that only answer inside another network."
-            action={isAdmin ? <Button onClick={deployRunner}>Add a runner</Button> : undefined}
+            action={canAdd ? <Button onClick={() => setIsAdding(true)}>Add a runner</Button> : undefined}
           />
         )
       ) : (
@@ -137,9 +129,10 @@ export default function RunnersPage() {
           getRowKey={(runner) => runner.id}
           titleHeader="Runner"
           title={(runner) => runner.name}
-          subtitle={(runner) =>
-            `${runner.platform ?? 'Unknown platform'} · ${(runner.assignedScopes ?? []).length} scopes assigned`
-          }
+          subtitle={(runner) => {
+            const scopes = (runner.assignedScopes ?? []).length;
+            return `${runner.platform ?? 'Unknown platform'} · ${scopes === 1 ? '1 scope' : `${scopes} scopes`}`;
+          }}
           rowActionLabel={(runner) => `Open runner: ${runner.name}`}
           onRowClick={(runner) => navigate(paths.runnerDetail(runner.id))}
           columns={[
@@ -154,7 +147,7 @@ export default function RunnersPage() {
             },
             {
               key: 'heartbeat',
-              header: 'Heartbeat',
+              header: 'Last heard',
               width: '150px',
               mono: true,
               align: 'end',
@@ -164,7 +157,7 @@ export default function RunnersPage() {
         />
       )}
 
-      <DeployRunnerModal open={showDeploy} onClose={() => setShowDeploy(false)} />
+      <AddRunnerModal open={isAdding} onClose={() => setIsAdding(false)} />
     </ListPageShell>
   );
 }

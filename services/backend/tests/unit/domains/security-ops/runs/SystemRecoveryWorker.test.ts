@@ -40,6 +40,7 @@ const buildHarness = (options: {
   capacity?: 'owned' | 'not_required' | 'missing' | 'wrong_host' | 'runner_unavailable';
   closeout?: 'completed' | 'retry';
   interruptedTurn?: boolean;
+  connectedRunners?: string[];
   journal?: {
     desiredExecution: 'running' | 'stopped';
     continuation:
@@ -154,6 +155,9 @@ const buildHarness = (options: {
       orchestrator,
     } as never,
     journalRecovery: { reconcile } as never,
+    ...(options.connectedRunners
+      ? { runnerConnections: { isConnected: (runnerId) => options.connectedRunners!.includes(runnerId) } }
+      : {}),
     workerId: 'test-worker',
     now: () => new Date('2026-08-15T10:00:01.000Z'),
     random: () => 0.5,
@@ -519,6 +523,63 @@ describe('SystemRecoveryWorker', () => {
       expect(live.flags).not.toHaveProperty(blockedReason);
     },
   );
+
+  describe('work on a private runner', () => {
+    const metadata = {
+      flags: { securityops: { executionTarget: 'scope_runner', runnerId: 'runner-1', runnerName: 'Office network' } },
+    };
+    const run = { status: 'runner_unavailable', executionTarget: 'scope_runner' };
+
+    const expectQuietWait = (harness: ReturnType<typeof buildHarness>) => {
+      expect(harness.sessions.deferClaimedContinuation).toHaveBeenCalledExactlyOnceWith({
+        sessionId: 'session-1',
+        claimToken: expect.any(String),
+        nextAttemptAt: new Date('2026-08-15T10:00:16.000Z'),
+      });
+      expect(harness.runService.authorizeRecoveryExecution).not.toHaveBeenCalled();
+      expect(harness.runService.recordRunEvent).not.toHaveBeenCalled();
+      expect(harness.sessionStore.recordExecutionDeferredAsync).not.toHaveBeenCalled();
+      expect(harness.orchestrator.processClaimedMessage).not.toHaveBeenCalled();
+      expect(harness.orchestrator.recoverClaimedCloseout).not.toHaveBeenCalled();
+    };
+
+    it('looks again later, without a word, while the runner is away', async () => {
+      const harness = buildHarness({
+        session: { blockedReason: 'runner_unavailable', metadata },
+        run,
+        connectedRunners: [],
+      });
+
+      await expect(harness.worker.tick()).resolves.toMatchObject({ sessionsRecovered: 0 });
+
+      expectQuietWait(harness);
+    });
+
+    it('goes on when the runner is back', async () => {
+      const harness = buildHarness({
+        session: { blockedReason: 'runner_unavailable', metadata },
+        run,
+        connectedRunners: ['runner-1'],
+      });
+
+      await expect(harness.worker.tick()).resolves.toMatchObject({ sessionsRecovered: 1 });
+
+      expect(harness.orchestrator.processClaimedMessage).toHaveBeenCalledOnce();
+    });
+
+    it('closes a session only when the runner can hand over its files', async () => {
+      const harness = buildHarness({
+        session: { blockedReason: null, metadata },
+        run: { ...run, status: 'running' },
+        journal: { desiredExecution: 'running', continuation: 'none', pendingCloseout: true },
+        connectedRunners: [],
+      });
+
+      await harness.worker.tick();
+
+      expectQuietWait(harness);
+    });
+  });
 
   it('automatically retries a provider subscription prerequisite while the run remains running', async () => {
     const harness = buildHarness({ run: { status: 'running' } });

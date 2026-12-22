@@ -1,76 +1,155 @@
-import { describe, expect, it } from 'vitest';
-import { EventEmitter } from 'events';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
+import { connectFakeRunner } from '../../../helpers/fakeRunner.helper';
 
-class FakeWs extends EventEmitter {
-  static OPEN = 1;
-  OPEN = 1;
-  readyState = 1;
-  sent: string[] = [];
-
-  send(payload: string): void {
-    this.sent.push(payload);
-  }
-
-  close(): void {
-    this.readyState = 3;
-    this.emit('close');
-  }
-}
+const READ = { type: 'file_read', path: 'report.md' };
+const readAnswer = { responseTypes: ['file_read_result'], timeoutMs: 5_000 };
 
 describe('RunnerConnectionRegistry', () => {
-  it('registers and unregisters connections', () => {
-    const registry = new RunnerConnectionRegistry();
-    const ws = new FakeWs() as any;
+  let registry: RunnerConnectionRegistry;
 
-    registry.register('runner-1', ws);
-    expect(registry.isConnected('runner-1')).toBe(true);
-
-    registry.unregister('runner-1', ws);
-    expect(registry.isConnected('runner-1')).toBe(false);
+  beforeEach(() => {
+    registry = new RunnerConnectionRegistry();
   });
 
-  it('resolves request when matching response arrives', async () => {
-    const registry = new RunnerConnectionRegistry();
-    const ws = new FakeWs() as any;
-    registry.register('runner-1', ws);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    const promise = registry.request(
-      'runner-1',
-      { type: 'file_read', path: 'report.md' },
-      { responseTypes: ['file_read_result'], timeoutMs: 1000 },
-    );
+  it('knows who is connected', () => {
+    const runner = connectFakeRunner(registry);
+    expect(registry.isConnected('runner-1')).toBe(true);
 
-    const sent = JSON.parse((ws as unknown as FakeWs).sent[0] || '{}');
-    expect(typeof sent.requestId).toBe('string');
+    runner.loseConnection();
+    expect(registry.isConnected('runner-1')).toBe(false);
+    expect(runner.onLeave).toHaveBeenCalledExactlyOnceWith('lost');
+  });
 
-    registry.handleIncomingMessage(
-      'runner-1',
-      JSON.stringify({
-        type: 'file_read_result',
-        requestId: sent.requestId,
-        content: 'ok',
-      }),
-    );
+  it('hands an answer to whoever asked', async () => {
+    const runner = connectFakeRunner(registry);
+    const answer = registry.request('runner-1', READ, readAnswer);
 
-    await expect(promise).resolves.toMatchObject({
-      type: 'file_read_result',
-      content: 'ok',
+    runner.say({ type: 'file_read_result', content: 'ok' });
+
+    await expect(answer).resolves.toMatchObject({ type: 'file_read_result', content: 'ok' });
+  });
+
+  it('gives up on open requests when the runner leaves', async () => {
+    const runner = connectFakeRunner(registry);
+    const answer = registry.request('runner-1', READ, readAnswer);
+
+    runner.loseConnection();
+
+    await expect(answer).rejects.toThrow('runner_disconnected');
+  });
+
+  it('takes no answer from a runner that was not asked', async () => {
+    const asked = connectFakeRunner(registry, 'runner-1');
+    const other = connectFakeRunner(registry, 'runner-2');
+    const answer = registry.request('runner-1', READ, readAnswer);
+    const { requestId } = asked.lastRequest();
+
+    other.say({ type: 'file_read_result', requestId, content: 'forged' });
+    asked.say({ type: 'file_read_result', requestId, content: 'true' });
+
+    await expect(answer).resolves.toMatchObject({ content: 'true' });
+  });
+
+  describe('when the same runner signs in again', () => {
+    it('keeps the newer connection and tells the older one', async () => {
+      const older = connectFakeRunner(registry);
+      const answer = registry.request('runner-1', READ, readAnswer);
+      const newer = connectFakeRunner(registry);
+
+      await expect(answer).rejects.toThrow('runner_disconnected');
+      expect(older.fake.close).toHaveBeenCalledWith(4000, expect.any(String));
+
+      // The runner never left, so nothing has to wait for it.
+      older.loseConnection();
+      expect(older.onLeave).not.toHaveBeenCalled();
+      expect(newer.onLeave).not.toHaveBeenCalled();
+      expect(registry.isConnected('runner-1')).toBe(true);
+    });
+
+    it('takes no answer over the older connection', async () => {
+      const older = connectFakeRunner(registry);
+      const newer = connectFakeRunner(registry);
+      const answer = registry.request('runner-1', READ, readAnswer);
+      const { requestId } = newer.lastRequest();
+
+      older.say({ type: 'file_read_result', requestId, content: 'old' });
+      newer.say({ type: 'file_read_result', requestId, content: 'new' });
+
+      await expect(answer).resolves.toMatchObject({ content: 'new' });
     });
   });
 
-  it('rejects request when runner disconnects', async () => {
-    const registry = new RunnerConnectionRegistry();
-    const ws = new FakeWs() as any;
-    registry.register('runner-1', ws);
+  describe('when a runner may no longer be there', () => {
+    it('gives it no command and takes no answer, before it even says goodbye', async () => {
+      const runner = connectFakeRunner(registry);
+      const answer = registry.request('runner-1', READ, readAnswer);
 
-    const promise = registry.request(
-      'runner-1',
-      { type: 'file_read', path: 'report.md' },
-      { responseTypes: ['file_read_result'], timeoutMs: 5000 },
-    );
+      registry.revoke('runner-1');
 
-    registry.unregister('runner-1', ws);
-    await expect(promise).rejects.toThrow('runner_disconnected');
+      await expect(answer).rejects.toThrow('runner_disconnected');
+      await expect(registry.request('runner-1', READ, readAnswer)).rejects.toThrow('runner_not_connected');
+      expect(registry.isConnected('runner-1')).toBe(false);
+      expect(runner.onLeave).toHaveBeenCalledExactlyOnceWith('revoked');
+      expect(runner.fake.close).toHaveBeenCalledWith(4001, expect.any(String));
+
+      runner.loseConnection();
+      expect(runner.onLeave).toHaveBeenCalledOnce();
+    });
+
+    it('cuts it off when it does not say goodbye', () => {
+      vi.useFakeTimers();
+      const runner = connectFakeRunner(registry);
+
+      registry.revoke('runner-1');
+      expect(runner.fake.terminate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1_000);
+
+      expect(runner.fake.terminate).toHaveBeenCalledOnce();
+    });
+
+    it('leaves a runner alone that signed in with its new token meanwhile', () => {
+      connectFakeRunner(registry, 'runner-1', 'new-token');
+
+      registry.revoke('runner-1', 'old-token');
+
+      expect(registry.isConnected('runner-1')).toBe(true);
+    });
+  });
+
+  it('drops a runner that stopped answering', () => {
+    vi.useFakeTimers();
+    const silent = connectFakeRunner(registry, 'silent');
+    const alive = connectFakeRunner(registry, 'alive');
+
+    vi.advanceTimersByTime(60_000);
+    registry.signOfLife('alive', alive.socket);
+    registry.checkSignsOfLife(75_000);
+    expect(silent.fake.ping).toHaveBeenCalledOnce();
+
+    vi.advanceTimersByTime(20_000);
+    registry.checkSignsOfLife(75_000);
+    expect(silent.fake.terminate).toHaveBeenCalledOnce();
+    expect(alive.fake.terminate).not.toHaveBeenCalled();
+    expect(alive.fake.ping).toHaveBeenCalledTimes(2);
+  });
+
+  it('says goodbye to all when the server stops, which is no outage of theirs', () => {
+    const first = connectFakeRunner(registry, 'runner-1');
+    const second = connectFakeRunner(registry, 'runner-2');
+
+    registry.closeAll();
+    first.loseConnection();
+    second.loseConnection();
+
+    expect(first.fake.close).toHaveBeenCalledWith(1001, expect.any(String));
+    expect(second.fake.close).toHaveBeenCalledWith(1001, expect.any(String));
+    expect(first.onLeave).not.toHaveBeenCalled();
+    expect(second.onLeave).not.toHaveBeenCalled();
+    expect(registry.connected()).toEqual([]);
   });
 });

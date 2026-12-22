@@ -1,9 +1,14 @@
 import { Router } from 'express';
+import { createAgentRepositories } from '@/app/services/agent/agentRepositories';
+import type { AgentApiServices } from '@/app/services/agent/types';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { db } from '@/db/client';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { RunnerService, type RunnerDetail, type RunnerSummary } from '@/domains/security-ops/runners/RunnerService';
+import { cancelEachRun, cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { RunService } from '@/domains/security-ops/runs/RunService';
+import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import {
   requirePrimaryOrgContext,
@@ -65,10 +70,11 @@ const resolveRunnerApiUrl = (req: { protocol: string; get: (name: string) => str
   return parsed.toString().replace(/\/$/, '');
 };
 
-export function createRunnersRouter(): Router {
+export function createRunnersRouter(deps: { services?: AgentApiServices } = {}): Router {
   const router = Router();
   const orgService = new OrganizationService(db);
   const runnerService = new RunnerService(db);
+  const runService = new RunService(db, orgService, new ScopeService(db));
   const auditService = new AuditService(db);
 
   router.use(authMiddleware);
@@ -161,6 +167,17 @@ export function createRunnersRouter(): Router {
     try {
       const orgId = await getOrgId(req);
       const existing = await runnerService.getRunner(orgId, req.params.id);
+      // Without this runner they could only wait forever.
+      const unfinishedRunIds = await runnerService.listUnfinishedRunIds(orgId, req.params.id);
+      const { sessionRepository } = createAgentRepositories();
+      await cancelEachRun(unfinishedRunIds, (runId) => cancelRun({
+        organizationId: orgId,
+        runId,
+        runService,
+        services: deps.services,
+        sessionRepository,
+        caller: 'runners.router.delete',
+      }));
       await runnerService.deleteRunner(orgId, req.params.id);
 
       await auditRequest(auditService, req, orgId, {
@@ -175,6 +192,7 @@ export function createRunnersRouter(): Router {
             assignedScopes: existing.assignedScopes,
           },
         },
+        metadata: { assessmentsStopped: unfinishedRunIds.length },
       });
 
       res.status(204).end();

@@ -256,7 +256,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
       enableWorkers: appContext.enableWorkers,
     }),
   );
-  app.use('/api/app/runners', authMiddleware, createRunnersRouter());
+  app.use('/api/app/runners', authMiddleware, createRunnersRouter({ services: appContext.agentServices }));
   app.use(
     '/api/app/automations',
     authMiddleware,

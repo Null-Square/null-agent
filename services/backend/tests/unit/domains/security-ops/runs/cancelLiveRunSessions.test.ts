@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { abortLiveRunSessions, cancelEachRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 
 describe('abortLiveRunSessions', () => {
   it('stops live sessions before cleaning the shared run workspace', async () => {
@@ -167,5 +167,17 @@ describe('abortLiveRunSessions', () => {
       publishSignal: false,
     })).rejects.toThrow('run_sessions_did_not_settle');
     expect(services.sessionStore.cleanupRunWorkspaceAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelEachRun', () => {
+  it('stops the others when one does not stop', async () => {
+    const cancel = vi.fn(async (runId: string) => {
+      if (runId === 'stuck') throw new Error('sandbox does not answer');
+    });
+
+    await expect(cancelEachRun(['first', 'stuck', 'last'], cancel)).resolves.toBeUndefined();
+
+    expect(cancel.mock.calls).toEqual([['first'], ['stuck'], ['last']]);
   });
 });

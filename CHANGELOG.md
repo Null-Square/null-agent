@@ -44,6 +44,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - API: `GET /api/app/runs/{id}/helpers` lists the agents that got a part of the work, over all phases. The PDF of a report is also made for code reviews.
 - API: a paused assessment that only a person can help has the `pauseReason` `awaiting_user`; it was `manual` before. A session names its scope and its assessment. `GET /api/app/chat/sessions` no longer sends along everything the server holds of a session.
 - API: a web page of another address is refused, the port included, and there are no CORS answers any more. Scripts and command-line tools are not affected. `GET /health/extended` needs the owner key. The web app always calls its own address, so its build option `VITE_API_BASE_URL` is gone.
+- Deleting a private runner stops the assessments that are still going on it.
+- An automation for a runner that goes offline starts once the runner has been away for a minute, not at every short break.
+- Commands on a private runner use bash, as they do in the local sandbox.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
 
 ### Fixed
@@ -60,6 +63,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The workbench showed the memory of the model as nearly empty, because input from the provider's cache was not counted.
 - Looking at a conversation with the assistant moved it to the top of the list, as if somebody had just written in it.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
+- An assessment on a private runner never went on after the runner had lost its connection, not even when the runner was back. It now waits, says so, and goes on by itself.
+- A command on a private runner went on after you stopped it or after the runner lost its connection, and what a command had started went on after its time was up. All of it now ends.
+- A command on a private runner that ran out of time lost everything it had printed until then.
+- The server did not stop while a private runner was connected to it.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
 - Companies with a one- or two-letter name could not finish setup.
@@ -74,6 +81,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A page of another program on this computer could use the app as you.** A browser sends your sign-in to every port of `localhost`, so a vulnerable practice shop open on `localhost:3000` could have read your results and started assessments. The app now answers its own pages only. A link to it still opens it.
 - The browser gets a second set of rules (a content security policy): only the app's own scripts run, nothing is loaded from or sent to another server, and no other page can frame the app.
 - A link to the assistant could start a conversation, and with it costs for the model, as soon as you opened it. It now only fills in the question.
+- **Anyone who could reach the server could stop it, without a key**, by breaking off a connection to the address private runners sign in at.
+- A private runner stayed connected after its token was replaced and after it was deleted. It is now signed out within a minute, or at once when you delete it.
+- A private runner could answer in the place of another one, and its commands found its token among their settings.
 
 ## [3.2.2] - 2026-12-02
 

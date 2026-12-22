@@ -1500,7 +1500,10 @@ export interface RunnerScopeInfo {
   status: string;
 }
 
-export const useRunnersQuery = (filters?: { status?: string; type?: string }, options?: { enabled?: boolean }) => {
+export const useRunnersQuery = (
+  filters?: { status?: string; type?: string },
+  options?: { enabled?: boolean; refetchInterval?: number },
+) => {
   return useQuery({
     queryKey: ['runners', filters],
     queryFn: () =>
@@ -1509,6 +1512,7 @@ export const useRunnersQuery = (filters?: { status?: string; type?: string }, op
         ...(filters?.type ? { type: filters.type } : {}),
       }),
     enabled: options?.enabled ?? true,
+    refetchInterval: options?.refetchInterval,
   });
 };
 

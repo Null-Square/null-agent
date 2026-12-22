@@ -1,399 +1,158 @@
-import type { IncomingMessage } from 'http';
+import type { IncomingMessage, Server } from 'http';
 import type { Duplex } from 'stream';
-import type { Server } from 'http';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { WebSocketServer } from 'ws';
-import type WebSocket from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import type { AppContext } from '@/app/createAppContext';
 import { db } from '@/db/client';
-import { agentSessions, runEvents, runs } from '@/db/schema';
-import { SessionRepository } from '@/domains/agent-brain/adapters/persistence';
-import { RunnerService, type RunnerAuthContext } from '@/domains/security-ops/runners/RunnerService';
-import { runnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
-import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
-import { deriveSessionStatusForEvent, emitSessionStatusEvent } from '@/domains/agent-brain/application/orchestration/utils/sessionStatusEvents';
+import { pauseWorkOfRunner } from '@/domains/security-ops/runners/pauseWorkOfRunner';
+import { runnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
+import { PRESENCE_CHECK_MS, RunnerPresenceService } from '@/domains/security-ops/runners/RunnerPresenceService';
+import { RunnerService, type RunnerAuthContext } from '@/domains/security-ops/runners/RunnerService';
 import { logger } from '@/shared/logger';
 
 const RUNNER_CONNECT_PATH = '/api/app/runner-agent/connect';
-const parseCsvHeader = (value: string | string[] | undefined): string[] => {
-  const text = Array.isArray(value) ? value[0] : value;
-  return String(text ?? '')
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-};
-
-const parseBearerToken = (headerValue: string | string[] | undefined): string | null => {
-  const value = Array.isArray(headerValue) ? headerValue[0] : headerValue;
-  if (!value) return null;
-  const parts = value.trim().split(/\s+/);
-  if (parts.length !== 2 || parts[0]?.toLowerCase() !== 'bearer') {
-    return null;
-  }
-  const token = parts[1];
-  return token?.trim().length ? token.trim() : null;
-};
-
-const getPathname = (req: IncomingMessage): string => {
-  try {
-    const parsed = new URL(req.url || '/', 'http://localhost');
-    return parsed.pathname;
-  } catch {
-    return '/';
-  }
-};
-
-const writeHttpError = (socket: Duplex, statusCode: number, statusText: string, body: string): void => {
-  socket.write(
-    `HTTP/1.1 ${statusCode} ${statusText}\r\n` +
-      'Content-Type: text/plain; charset=utf-8\r\n' +
-      'Connection: close\r\n' +
-      `Content-Length: ${Buffer.byteLength(body, 'utf-8')}\r\n` +
-      '\r\n' +
-      body,
-  );
-  socket.destroy();
-};
 
 export type RunnerWebSocketServerHandle = {
   close: () => Promise<void>;
 };
 
-const RUNNER_AFFECTED_RUN_STATUSES = [
-  'running',
-] as const;
+const pathOf = (req: IncomingMessage): string => (req.url ?? '/').split('?')[0];
 
+const headerOf = (req: IncomingMessage, name: string): string => req.headers[name]?.toString().trim() ?? '';
+
+const listOf = (req: IncomingMessage, name: string): string[] =>
+  headerOf(req, name).split(',').map((entry) => entry.trim()).filter(Boolean);
+
+const bearerTokenOf = (req: IncomingMessage): string | null =>
+  /^bearer\s+(\S+)$/i.exec(headerOf(req, 'authorization'))?.[1] ?? null;
+
+/** The address the reverse proxy saw. Only the last entry is the proxy's own; a client can write the others. */
+const addressOf = (req: IncomingMessage): string | null =>
+  listOf(req, 'x-forwarded-for').at(-1) ?? req.socket.remoteAddress ?? null;
+
+const refuse = (socket: Duplex, status: string, message: string): void => {
+  socket.once('finish', () => socket.destroy());
+  socket.end(
+    `HTTP/1.1 ${status}\r\n` +
+      'Content-Type: text/plain; charset=utf-8\r\n' +
+      'Connection: close\r\n' +
+      `Content-Length: ${Buffer.byteLength(message, 'utf-8')}\r\n` +
+      '\r\n' +
+      message,
+  );
+};
+
+/** The address private runners connect to. It is the only WebSocket this server offers. */
 export const attachRunnerAgentWebSocketServer = (
   server: Server,
-  appContext?: Pick<AppContext, 'agentServices' | 'sessionStore'>,
+  appContext: Pick<AppContext, 'agentServices' | 'sessionStore'>,
 ): RunnerWebSocketServerHandle => {
   const log = logger.child({ scope: 'RunnerAgentWebSocket' });
   const runnerService = new RunnerService(db);
-  const automationService = new AutomationService({ db });
-  const auditService = new AuditService(db);
-  const sessionRepository = new SessionRepository(db);
+  const presence = new RunnerPresenceService({
+    runners: runnerService,
+    connections: runnerConnectionRegistry,
+    audit: new AuditService(db),
+    pauseWork: (runnerId) => pauseWorkOfRunner({
+      sessionStore: appContext.sessionStore,
+      events: appContext.agentServices.ports.events,
+      traceRecorder: appContext.agentServices.traceRecorder,
+    }, runnerId),
+  });
   const wss = new WebSocketServer({ noServer: true, clientTracking: false });
 
-  const notifyRunnerOffline = async (auth: RunnerAuthContext): Promise<void> => {
-    const runnerName = await runnerService
-      .getRunner(auth.organizationId, auth.runnerId)
-      .then((runner) => runner.name)
-      .catch(() => auth.runnerId);
-
-    const payload = {
-      runnerId: auth.runnerId,
-      runnerName,
-      status: 'offline',
-      lastHeartbeatAt: new Date().toISOString(),
-    };
-
-    try {
-      await automationService.evaluateEvent(auth.organizationId, {
-        type: 'runner_offline',
-        payload,
-      });
-    } catch (error) {
-      log.warn(
-        { err: error, runnerId: auth.runnerId, organizationId: auth.organizationId },
-        '[runner-agent] Failed to dispatch runner_offline automation event',
-      );
+  const findUpgradeNeeded = async (req: IncomingMessage, auth: RunnerAuthContext): Promise<string | null> => {
+    const protocolVersion = Number(headerOf(req, 'x-runner-protocol-version')) || 0;
+    const capabilities = listOf(req, 'x-runner-capabilities');
+    const required = runnerService.getRequiredRunnerCapabilities();
+    if (
+      protocolVersion >= runnerService.getRequiredRunnerProtocolVersion() &&
+      required.every((capability) => capabilities.includes(capability))
+    ) {
+      return null;
     }
-
+    const message = `This runner is older than the server. Start it again with the current image. Expected protocol ${runnerService.getRequiredRunnerProtocolVersion()} and capabilities ${required.join(', ')}.`;
+    await runnerService
+      .markConnectionRejected(auth, { reason: 'upgrade_required', message, protocolVersion, capabilities })
+      .catch((err: unknown) => {
+        log.warn({ err, runnerId: auth.runnerId }, '[runner-agent] Could not note that a runner is too old');
+      });
+    return message;
   };
 
-  const markRunnerBackedRunsUnavailable = async (auth: RunnerAuthContext): Promise<void> => {
-    const impactedRuns = await db
-      .select({
-        id: runs.id,
-        organizationId: runs.organizationId,
-        sessionId: runs.sessionId,
-        plannerSessionId: runs.plannerSessionId,
-        executorSessionId: runs.executorSessionId,
-      })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.runnerId, auth.runnerId),
-          inArray(runs.status, [...RUNNER_AFFECTED_RUN_STATUSES]),
-        ),
-      );
+  const welcome = (ws: WebSocket, wire: Duplex, req: IncomingMessage, auth: RunnerAuthContext): void => {
+    const { runnerId } = auth;
+    const userAgent = headerOf(req, 'user-agent');
+    const platform = headerOf(req, 'x-runner-platform');
+    const networkAddresses = headerOf(req, 'x-runner-network-addresses');
 
-    if (impactedRuns.length === 0) {
-      return;
+    // Any byte is a sign of life, also those of a large file that is still on its way.
+    wire.on('data', () => runnerConnectionRegistry.signOfLife(runnerId, ws));
+    ws.on('message', (payload) => runnerConnectionRegistry.handleIncomingMessage(runnerId, ws, payload));
+    ws.on('close', () => runnerConnectionRegistry.unregister(runnerId, ws));
+    ws.on('error', (err) => log.warn({ err, runnerId }, '[runner-agent] The connection of a runner failed'));
+
+    void presence.arrive(auth, ws, {
+      version: headerOf(req, 'x-runner-version') || userAgent || 'shell-server',
+      ipAddress: addressOf(req),
+      metadata: {
+        transport: 'websocket',
+        runnerProtocolVersion: headerOf(req, 'x-runner-protocol-version'),
+        capabilities: listOf(req, 'x-runner-capabilities').join(','),
+        ...(userAgent ? { userAgent } : {}),
+        ...(platform ? { platform } : {}),
+        ...(networkAddresses ? { runnerNetworkAddresses: networkAddresses } : {}),
+      },
+    });
+    ws.send(JSON.stringify({ type: 'connected', runnerId }));
+  };
+
+  const admit = async (req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+    const token = bearerTokenOf(req);
+    if (!token) return refuse(socket, '401 Unauthorized', 'Runner bearer token is required');
+
+    let auth: RunnerAuthContext;
+    try {
+      auth = await runnerService.authenticateToken(token);
+    } catch (err) {
+      log.warn({ err }, '[runner-agent] A runner was refused');
+      return refuse(socket, '401 Unauthorized', 'Invalid runner token');
     }
 
-    const runIds = impactedRuns.map((run) => run.id);
-    const primarySessionIds = Array.from(
-      new Set(
-        impactedRuns.flatMap((run) =>
-          [run.sessionId, run.plannerSessionId, run.executorSessionId].filter(
-            (value): value is string => typeof value === 'string' && value.length > 0,
-          ),
-        ),
-      ),
-    );
-    const additionalSessionIds = (
-      await Promise.all(impactedRuns.map((run) => sessionRepository.listIdsByRunId(run.id)))
-    ).flat();
-    const sessionIds = Array.from(new Set([...primarySessionIds, ...additionalSessionIds]));
-    const now = new Date();
+    const upgradeNeeded = await findUpgradeNeeded(req, auth);
+    if (upgradeNeeded) return refuse(socket, '426 Upgrade Required', upgradeNeeded);
 
-    await db
-      .update(runs)
-      .set({
-        status: 'runner_unavailable',
-        updatedAt: now,
-      })
-      .where(
-        and(
-          inArray(runs.id, runIds),
-          inArray(runs.status, [...RUNNER_AFFECTED_RUN_STATUSES]),
-        ),
-      );
-
-    await db.insert(runEvents).values(
-      runIds.map((runId) => ({
-        runId,
-        type: 'runner_unavailable',
-        note: 'Assigned private runner disconnected during execution.',
-      })),
-    );
-
-    if (sessionIds.length > 0) {
-      await db
-        .update(agentSessions)
-        .set({
-          blockedReason: 'runner_unavailable',
-          updatedAt: now,
-        })
-        .where(
-          and(
-            inArray(agentSessions.id, sessionIds),
-            eq(agentSessions.completed, false),
-            isNull(agentSessions.blockedReason),
-          ),
-        );
-    }
-
-    if (!appContext) {
-      return;
-    }
-
-    for (const sessionId of sessionIds) {
-      const liveSession = appContext.sessionStore.get(sessionId);
-      if (!liveSession) {
-        continue;
-      }
-
-      const previousStatus = deriveSessionStatusForEvent(liveSession);
-
-      try {
-        await appContext.sessionStore.abortCurrentTurnAsync(sessionId, 'runner_unavailable');
-      } catch (error) {
-        log.warn(
-          { err: error, runnerId: auth.runnerId, sessionId },
-          '[runner-agent] Failed to abort active turn after runner disconnect',
-        );
-      }
-
-      await appContext.sessionStore.setAsync(
-        sessionId,
-        {
-          ...liveSession,
-          blockedReason: 'runner_unavailable',
-        },
-        'runner.disconnected',
-      );
-
-      const updatedSession = appContext.sessionStore.get(sessionId);
-      emitSessionStatusEvent(
-        appContext.agentServices.ports.events,
-        updatedSession ?? {
-          ...liveSession,
-          blockedReason: 'runner_unavailable',
-        },
-        previousStatus,
-        'runner.unavailable',
-        appContext.agentServices.traceRecorder,
-      );
-    }
+    wss.handleUpgrade(req, socket, head, (ws) => welcome(ws, socket, req, auth));
   };
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    if (getPathname(req) !== RUNNER_CONNECT_PATH) {
+    // Anyone can open a connection and drop it while the token is looked up. Without a listener that
+    // error would end this process.
+    socket.on('error', () => socket.destroy());
+    if (pathOf(req) !== RUNNER_CONNECT_PATH) {
+      refuse(socket, '404 Not Found', 'Nothing here');
       return;
     }
-
-    const token = parseBearerToken(req.headers.authorization);
-    if (!token) {
-      writeHttpError(socket, 401, 'Unauthorized', 'Runner bearer token is required');
-      return;
-    }
-
-    void (async () => {
-      let auth: RunnerAuthContext;
-      try {
-        auth = await runnerService.authenticateToken(token);
-      } catch (error) {
-        log.warn({ err: error }, '[runner-agent] WebSocket token auth failed');
-        writeHttpError(socket, 401, 'Unauthorized', 'Invalid runner token');
-        return;
-      }
-
-      const protocolVersionHeader = req.headers['x-runner-protocol-version']?.toString().trim();
-      const protocolVersion = Number(protocolVersionHeader ?? '0');
-      const capabilities = parseCsvHeader(req.headers['x-runner-capabilities']);
-      const missingCapabilities = runnerService
-        .getRequiredRunnerCapabilities()
-        .filter((capability) => !capabilities.includes(capability));
-      if (
-        !Number.isFinite(protocolVersion) ||
-        protocolVersion < runnerService.getRequiredRunnerProtocolVersion() ||
-        missingCapabilities.length > 0
-      ) {
-        const message = `Runner upgrade required. Expected protocol ${runnerService.getRequiredRunnerProtocolVersion()} and capabilities ${runnerService.getRequiredRunnerCapabilities().join(', ')}.`;
-        void runnerService.markConnectionRejected(auth, {
-          reason: 'upgrade_required',
-          message,
-          protocolVersion: Number.isFinite(protocolVersion) ? protocolVersion : 0,
-          capabilities,
-        }).catch((error) => {
-          log.warn(
-            { err: error, runnerId: auth.runnerId, organizationId: auth.organizationId },
-            '[runner-agent] Failed to persist runner upgrade-required health state',
-          );
-        });
-        writeHttpError(
-          socket,
-          426,
-          'Upgrade Required',
-          message,
-        );
-        return;
-      }
-
-      wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
-        const ipAddress =
-          req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ||
-          req.socket.remoteAddress ||
-          null;
-        const userAgent = req.headers['user-agent']?.toString().trim();
-        const versionHeader = req.headers['x-runner-version']?.toString().trim();
-        const platformHeader = req.headers['x-runner-platform']?.toString().trim();
-        const networkAddressesHeader = req.headers['x-runner-network-addresses']?.toString().trim();
-
-        runnerConnectionRegistry.register(auth.runnerId, ws);
-
-        void runnerService
-          .markOnline(auth, {
-            version: versionHeader || userAgent || 'shell-server',
-            ipAddress,
-            metadata: {
-              transport: 'websocket',
-              runnerProtocolVersion: String(protocolVersion),
-              capabilities: capabilities.join(','),
-              ...(userAgent ? { userAgent } : {}),
-              ...(platformHeader ? { platform: platformHeader } : {}),
-              ...(networkAddressesHeader ? { runnerNetworkAddresses: networkAddressesHeader } : {}),
-            },
-          })
-          .then(() => {
-            return auditService.log({
-              organizationId: auth.organizationId,
-              actorId: auth.runnerId,
-              actorType: 'runner',
-              action: 'runner.connected',
-              resourceType: 'runner',
-              resourceId: auth.runnerId,
-              metadata: { ipAddress, version: versionHeader || userAgent || 'shell-server' },
-            });
-          })
-          .catch((error) => {
-            log.warn(
-              { err: error, runnerId: auth.runnerId },
-              '[runner-agent] Failed to mark runner online or write audit log',
-            );
-          });
-
-        ws.on('message', (payload) => {
-          runnerConnectionRegistry.handleIncomingMessage(auth.runnerId, payload);
-          void runnerService.touchHeartbeat(auth.runnerId).catch((error) => {
-            log.warn(
-              { err: error, runnerId: auth.runnerId },
-              '[runner-agent] Failed to touch runner heartbeat',
-            );
-          });
-        });
-
-        ws.on('ping', () => {
-          void runnerService.touchHeartbeat(auth.runnerId).catch((error) => {
-            log.warn(
-              { err: error, runnerId: auth.runnerId },
-              '[runner-agent] Failed to touch heartbeat from ping',
-            );
-          });
-        });
-
-        ws.on('close', () => {
-          runnerConnectionRegistry.unregister(auth.runnerId, ws);
-          if (runnerConnectionRegistry.isConnected(auth.runnerId)) {
-            return;
-          }
-          void (async () => {
-            try {
-              await runnerService.markOffline(auth.runnerId, {
-                state: 'offline',
-                reason: 'runner_disconnected',
-                message: 'Runner disconnected from control plane. Waiting for reconnect.',
-              });
-            } catch (error) {
-              log.warn(
-                { err: error, runnerId: auth.runnerId },
-                '[runner-agent] Failed to mark runner offline',
-              );
-              return;
-            }
-
-            void auditService
-              .log({
-                organizationId: auth.organizationId,
-                actorId: auth.runnerId,
-                actorType: 'runner',
-                action: 'runner.disconnected',
-                resourceType: 'runner',
-                resourceId: auth.runnerId,
-                metadata: {},
-              })
-              .catch((error) => {
-                log.warn(
-                  { err: error, runnerId: auth.runnerId },
-                  '[runner-agent] Failed to write runner disconnect audit log',
-                );
-              });
-
-            await notifyRunnerOffline(auth);
-            await markRunnerBackedRunsUnavailable(auth);
-          })();
-        });
-
-        ws.on('error', (error) => {
-          log.warn({ err: error, runnerId: auth.runnerId }, '[runner-agent] Runner websocket error');
-        });
-
-        ws.send(JSON.stringify({ type: 'connected', runnerId: auth.runnerId }));
-      });
-    })();
+    void admit(req, socket, head).catch((err: unknown) => {
+      log.error({ err }, '[runner-agent] A connection could not be set up');
+      socket.destroy();
+    });
   };
 
   server.on('upgrade', onUpgrade);
+  const checking = setInterval(() => {
+    void presence.check().catch((err: unknown) => {
+      log.warn({ err }, '[runner-agent] The runners could not be checked; the next round tries again');
+    });
+  }, PRESENCE_CHECK_MS);
+  checking.unref();
 
   return {
     close: async () => {
+      clearInterval(checking);
       server.off('upgrade', onUpgrade);
-      await new Promise<void>((resolve) => {
-        wss.close(() => resolve());
-      });
+      runnerConnectionRegistry.closeAll();
+      wss.close();
     },
   };
 };

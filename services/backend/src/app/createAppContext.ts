@@ -39,6 +39,7 @@ import { SessionJournalRecoveryService } from '@/domains/agent-brain/application
 import { SessionLifecycleService } from '@/domains/agent-brain/application/services/SessionLifecycleService';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SESSION_RETENTION_INTERVAL_MS } from '@/config/timeouts';
+import { runnerConnectionRegistry } from '@/domains/security-ops/runners/RunnerConnectionRegistry';
 import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { AdvisoryRepository } from '@/domains/security-ops/advisories/AdvisoryRepository';
@@ -606,6 +607,7 @@ export const createAppContext = async (
         leases: capacityLeaseService,
         config: cloudSchedulingConfig,
         agentServices,
+        runnerConnections: runnerConnectionRegistry,
         journalRecovery: new SessionJournalRecoveryService(
           sessionEventJournal,
           new ToolExecutionAdapter(db),
@@ -857,49 +859,37 @@ export const createAppContext = async (
         );
       }
 
-      // Phase 5: quarantine stale private runners that stop heartbeating.
-      const runnerQuarantineInterval = setInterval(() => {
-        void securityOpsRunnerService
-          .quarantineStaleRunners()
-          .then(async (quarantined) => {
-            if (quarantined.length > 0) {
-              logger.warn({ count: quarantined.length }, '[Runners] Quarantined stale private runners');
-            }
-
-            for (const runner of quarantined) {
-              const runnerOfflinePayload = {
-                runnerId: runner.id,
-                runnerName: runner.name,
-                status: 'quarantined',
-                lastHeartbeatAt: runner.lastHeartbeatAt?.toISOString() ?? null,
-              };
-              try {
-                await automationService.evaluateEvent(runner.organizationId, {
-                  type: 'runner_offline',
-                  payload: runnerOfflinePayload,
-                });
-              } catch (error) {
-                logger.error(
-                  { err: error, runnerId: runner.id, organizationId: runner.organizationId },
-                  '[Runners] Failed to dispatch runner-offline automation event',
-                );
-                await failedEventService.recordFailure({
-                  organizationId: runner.organizationId,
-                  eventType: 'automation.evaluate_event',
-                  payload: {
-                    channel: 'automation',
-                    source: 'workers.runner_quarantine',
-                    eventType: 'runner_offline',
-                    eventPayload: runnerOfflinePayload,
-                  },
-                  error,
-                });
-              }
-            }
-          })
-          .catch((err) => logger.error({ err }, '[Runners] Failed stale-runner quarantine tick'));
-      }, 60_000);
-      lifecycle.trackInterval(runnerQuarantineInterval);
+      // Automations can start when a private runner has been away for a while.
+      repeat(lifecycle, { label: 'Runners', everyMs: 60_000 }, async () => {
+        for (const runner of await securityOpsRunnerService.findNewlyAbsentRunners()) {
+          logger.warn({ runnerId: runner.id, organizationId: runner.organizationId }, '[Runners] A private runner is away');
+          const payload = {
+            runnerId: runner.id,
+            runnerName: runner.name,
+            status: 'offline',
+            lastHeartbeatAt: runner.lastHeartbeatAt?.toISOString() ?? null,
+          };
+          try {
+            await automationService.evaluateEvent(runner.organizationId, { type: 'runner_offline', payload });
+          } catch (error) {
+            logger.error(
+              { err: error, runnerId: runner.id, organizationId: runner.organizationId },
+              '[Runners] Failed to dispatch runner-offline automation event',
+            );
+            await failedEventService.recordFailure({
+              organizationId: runner.organizationId,
+              eventType: 'automation.evaluate_event',
+              payload: {
+                channel: 'automation',
+                source: 'workers.runner_absence',
+                eventType: 'runner_offline',
+                eventPayload: payload,
+              },
+              error,
+            });
+          }
+        }
+      });
 
       // Automation and notification events that failed are tried again.
       repeat(lifecycle, { label: 'FailedEvents', everyMs: 60_000 }, async () => {

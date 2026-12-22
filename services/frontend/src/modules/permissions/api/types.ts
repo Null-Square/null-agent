@@ -36,5 +36,5 @@ export type OrgPermissions = {
     expiresAt?: string | null;
   }>;
   /** Flat list of capability keys the user can exercise right now. */
-  capabilities: string[];
+  capabilities: OrgCapability[];
 };

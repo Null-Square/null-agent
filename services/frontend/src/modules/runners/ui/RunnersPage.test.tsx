@@ -1,82 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import RunnersPage from './RunnersPage';
-import { useAuth } from '@/modules/auth';
-import { useRunnersQuery, useOrganizationMembersQuery } from '@/modules/security-ops/api';
+import type { OrgCapability } from '@modules/permissions';
+import { useRunnersQuery } from '@/modules/security-ops/api';
+
+const permissions = vi.hoisted(() => ({ has: vi.fn<(capability: OrgCapability) => boolean>() }));
+vi.mock('@modules/permissions', () => ({ useOrgPermissions: () => permissions }));
 
 vi.mock('@/modules/security-ops/api', () => ({
   useRunnersQuery: vi.fn(),
-  useOrganizationMembersQuery: vi.fn(),
-  useDeployRunnerMutation: vi.fn().mockReturnValue({ mutate: vi.fn(), isPending: false }),
-  useRunnerDetailQuery: vi.fn().mockReturnValue({ data: null, isLoading: false }),
+  useDeployRunnerMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useRunnerDetailQuery: () => ({ data: undefined }),
 }));
 
-vi.mock('@/modules/auth', () => ({
-  useAuth: vi.fn(),
-}));
+const runner = (fields: Record<string, unknown>) => ({
+  id: 'r1', name: 'Berlin office', type: 'private', status: 'online', platform: 'docker', metadata: {}, assignedScopes: [], ...fields,
+});
 
-// Mock SettingsLayout
-vi.mock('@/modules/settings/ui/SettingsLayout', () => ({
-  default: ({ children, actions }: any) => <div>{actions}{children}</div>,
-}));
+const show = (runners: unknown[]) => {
+  vi.mocked(useRunnersQuery).mockReturnValue({ data: runners, isLoading: false } as never);
+  render(<MemoryRouter><RunnersPage /></MemoryRouter>);
+};
 
-// Mock UI components
-// The design system is NOT mocked — the page is composition over the shared
-// list kit, so these tests render the real components.
-
-const mockUseRunnersQuery = vi.mocked(useRunnersQuery);
-const mockUseOrganizationMembersQuery = vi.mocked(useOrganizationMembersQuery);
-const mockUseAuth = vi.mocked(useAuth);
-
-describe('RunnersPage RBAC', () => {
+describe('RunnersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseRunnersQuery.mockReturnValue({ data: [], isLoading: false } as any);
+    permissions.has.mockImplementation((capability) => capability === 'org.runner.manage');
   });
 
-  it('shows Deploy button for Admin', () => {
-    mockUseAuth.mockReturnValue({ user: { id: 'admin-id' } } as any);
-    mockUseOrganizationMembersQuery.mockReturnValue({ 
-      data: [{ userId: 'admin-id', role: 'admin' }] 
-    } as any);
-
-    render(
-      <MemoryRouter>
-        <RunnersPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByRole('button', { name: 'Add a runner' })).toBeInTheDocument();
+  it('opens the dialog that adds a runner', () => {
+    show([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a runner' }));
+    expect(screen.getByRole('dialog', { name: 'Add a runner' })).toBeInTheDocument();
   });
 
-  it('hides Deploy button for Lead', () => {
-    mockUseAuth.mockReturnValue({ user: { id: 'lead-id' } } as any);
-    mockUseOrganizationMembersQuery.mockReturnValue({ 
-      data: [{ userId: 'lead-id', role: 'lead' }] 
-    } as any);
+  it.each([['without runners', []], ['with runners', [runner({})]]])(
+    'offers nothing that the server would refuse, %s',
+    (_name, runners) => {
+      permissions.has.mockReturnValue(false);
+      show(runners);
+      expect(screen.queryByRole('button', { name: 'Add a runner' })).toBeNull();
+    },
+  );
 
-    render(
-      <MemoryRouter>
-        <RunnersPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.queryByRole('button', { name: 'Add a runner' })).toBeNull();
-  });
-
-  it('hides Deploy button for Viewer', () => {
-    mockUseAuth.mockReturnValue({ user: { id: 'viewer-id' } } as any);
-    mockUseOrganizationMembersQuery.mockReturnValue({ 
-      data: [{ userId: 'viewer-id', role: 'viewer' }] 
-    } as any);
-
-    render(
-      <MemoryRouter>
-        <RunnersPage />
-      </MemoryRouter>
-    );
-
-    expect(screen.queryByRole('button', { name: 'Add a runner' })).toBeNull();
+  it.each([
+    [{ status: 'online' }, 'Connected'],
+    [{ status: 'online', metadata: { healthState: 'awaiting_redeploy' } }, 'Connected'],
+    [{ status: 'offline', metadata: { healthState: 'awaiting_redeploy' } }, 'Needs its new token'],
+    [{ status: 'offline', metadata: { healthState: 'awaiting_connect' } }, 'Not started yet'],
+    [{ status: 'offline', metadata: { healthState: 'upgrade_required' } }, 'Upgrade required'],
+    [{ status: 'offline', metadata: { healthState: 'offline' } }, 'Offline'],
+  ])('says how it stands with a runner: %j', (fields, words) => {
+    show([runner({ assignedScopes: ['s1'], ...fields })]);
+    expect(screen.getByRole('button', { name: /Berlin office/ })).toHaveTextContent(words);
+    expect(screen.getByText('docker · 1 scope')).toBeInTheDocument();
   });
 });

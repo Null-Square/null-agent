@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
+import type { OrgCapability } from "../api/types";
 import { useOrgPermissions } from "./PermissionsProvider";
 
 type PermissionGateProps = {
-  capability?: string;
+  capability?: OrgCapability;
   /** Render if user has any of these. Combined with `capability` via AND. */
-  anyOf?: string[];
+  anyOf?: OrgCapability[];
   /** Render only if user has all of these. Combined with `capability` via AND. */
-  allOf?: string[];
+  allOf?: OrgCapability[];
   children: ReactNode;
   /** What to render when denied. Null hides completely. */
   fallback?: ReactNode;

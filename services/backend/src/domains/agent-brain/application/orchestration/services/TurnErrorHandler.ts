@@ -45,6 +45,12 @@ export interface TurnErrorHandlerDeps {
     traceRecorder?: SessionTraceRecorder;
 }
 
+/** Turns the system interrupts itself. All others were stopped by the operator. */
+const SYSTEM_ABORTS = new Map([
+    ['runner_unavailable', 'The private runner is not connected. The work goes on when it is back.'],
+    ['application_shutdown', 'The server is restarting. The work goes on afterwards.'],
+]);
+
 /**
  * Check if an error is an AbortError (from AbortController).
  */
@@ -85,14 +91,10 @@ export class TurnErrorHandler {
     }): Promise<TurnErrorResult> {
         const { sessionId, sessionState, turnNumber, turnStream, recorder, doneEmitted } = params;
 
-        // Use simple abort reason if available in session
-        const reason = 'Aborted by operator.';
-        const alreadyEmitted = false; // Simplified - just emit abort event
-
-        if (!alreadyEmitted) {
-            turnStream.aborted(reason);
-            await this.deps.sessionStore.markAbortEventEmittedAsync(sessionId, reason);
-        }
+        const cause = this.deps.sessionStore.getCurrentTurn(sessionId)?.reason;
+        const reason = SYSTEM_ABORTS.get(cause ?? '') ?? 'Aborted by operator.';
+        turnStream.aborted(reason);
+        await this.deps.sessionStore.markAbortEventEmittedAsync(sessionId, reason);
 
         let finalDoneEmitted = doneEmitted;
         if (!doneEmitted) {

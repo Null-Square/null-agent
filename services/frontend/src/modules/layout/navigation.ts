@@ -1,4 +1,5 @@
 import type { CellIconName } from '@null-ai/design-tokens/ui';
+import type { OrgCapability } from '@modules/permissions';
 
 export type NavItem = {
   id: string;
@@ -9,7 +10,7 @@ export type NavItem = {
   preview?: boolean;
   matcher: (pathname: string) => boolean;
   /** Org capability this page needs. Without one, the item is always open. */
-  capability?: string;
+  capability?: OrgCapability;
 };
 
 const under = (path: string) => (pathname: string) =>

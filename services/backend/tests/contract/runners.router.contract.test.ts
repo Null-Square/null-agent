@@ -9,7 +9,13 @@ const orgServiceMocks = vi.hoisted(() => ({
 const runnerServiceMocks = vi.hoisted(() => ({
   listRunners: vi.fn(),
   deployRunner: vi.fn(),
+  getRunner: vi.fn(),
+  deleteRunner: vi.fn(),
+  listUnfinishedRunIds: vi.fn(),
 }));
+
+const cancelRun = vi.hoisted(() => vi.fn());
+const auditLog = vi.hoisted(() => vi.fn());
 
 vi.mock('@/db/client', () => ({
   db: {},
@@ -57,8 +63,9 @@ vi.mock('@/domains/security-ops/runners/RunnerService', () => ({
   RunnerService: class MockRunnerService {
     listRunners = runnerServiceMocks.listRunners;
     deployRunner = runnerServiceMocks.deployRunner;
-    getRunner = vi.fn();
-    deleteRunner = vi.fn();
+    getRunner = runnerServiceMocks.getRunner;
+    deleteRunner = runnerServiceMocks.deleteRunner;
+    listUnfinishedRunIds = runnerServiceMocks.listUnfinishedRunIds;
     updateScopeAssignments = vi.fn();
     rotateToken = vi.fn();
   },
@@ -66,8 +73,13 @@ vi.mock('@/domains/security-ops/runners/RunnerService', () => ({
 
 vi.mock('@/domains/security-ops/audit/AuditService', () => ({
   AuditService: class MockAuditService {
-    log = vi.fn();
+    log = auditLog;
   },
+}));
+
+vi.mock('@/domains/security-ops/runs/cancelLiveRunSessions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/domains/security-ops/runs/cancelLiveRunSessions')>()),
+  cancelRun,
 }));
 
 import { createRunnersRouter } from '@/interfaces/http/controllers/runners.router';
@@ -186,6 +198,41 @@ describe('runners.router contract', () => {
         'org-1',
         expect.objectContaining({ apiUrl: 'https://api.nullsquare.net' }),
       );
+    });
+  });
+
+  describe('deleting a runner', () => {
+    const deleteRunner = () => {
+      const app = express();
+      app.use('/api/app/runners', createRunnersRouter());
+      return request(app).delete('/api/app/runners/3f0c1c9e-5d0b-4a8e-9d0e-0a1b2c3d4e5f');
+    };
+
+    beforeEach(() => {
+      cancelRun.mockReset().mockResolvedValue(undefined);
+      runnerServiceMocks.getRunner.mockResolvedValue({ id: 'runner-1', name: 'Office network', type: 'private' });
+      runnerServiceMocks.listUnfinishedRunIds.mockResolvedValue(['run-1', 'run-2']);
+    });
+
+    it('first stops the assessments that would wait for it forever', async () => {
+      const response = await deleteRunner();
+
+      expect(response.status).toBe(204);
+      expect(runnerServiceMocks.listUnfinishedRunIds).toHaveBeenCalledWith('org-1', '3f0c1c9e-5d0b-4a8e-9d0e-0a1b2c3d4e5f');
+      expect(cancelRun.mock.calls.map(([params]) => params.runId)).toEqual(['run-1', 'run-2']);
+      expect(cancelRun.mock.invocationCallOrder[1]).toBeLessThan(
+        runnerServiceMocks.deleteRunner.mock.invocationCallOrder[0],
+      );
+      expect(auditLog).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'runner.deleted', metadata: expect.objectContaining({ assessmentsStopped: 2 }) }),
+      );
+    });
+
+    it('goes through even if an assessment does not stop cleanly', async () => {
+      cancelRun.mockRejectedValueOnce(new Error('sandbox does not answer'));
+
+      expect((await deleteRunner()).status).toBe(204);
+      expect(runnerServiceMocks.deleteRunner).toHaveBeenCalledWith('org-1', '3f0c1c9e-5d0b-4a8e-9d0e-0a1b2c3d4e5f');
     });
   });
 });

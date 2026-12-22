@@ -17,6 +17,8 @@ import {
 } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
 import type { SessionJournalRecoveryService } from '@/domains/agent-brain/application/services/SessionJournalRecoveryService';
 import { workCancellationRegistry } from '@/domains/agent-brain/application/orchestration/services/WorkContinuationGuard';
+import { RUNNER_RECHECK_MS } from '@/domains/security-ops/runners/pauseWorkOfRunner';
+import { findMissingRunner, type RunnerConnections } from '@/domains/security-ops/runners/runnerSession';
 import { logger } from '@/shared/logger';
 
 import type { RunService } from './RunService';
@@ -58,6 +60,7 @@ type RecoveryWorkerDeps = {
   config: CloudRunSchedulingConfig;
   agentServices: Pick<AgentApiServices, 'sessionStore' | 'orchestrator'>;
   journalRecovery: Pick<SessionJournalRecoveryService, 'reconcile'>;
+  runnerConnections?: RunnerConnections;
   workerId?: string;
   now?: () => Date;
   random?: () => number;
@@ -330,6 +333,21 @@ export class SystemRecoveryWorker {
       && releasedPrerequisite !== run.status
     ) {
       await this.deferJournalContinuation(session.id, claimToken, `run_prerequisite:${run.status}`, 30_000);
+      return 'deferred';
+    }
+
+    // Looking again whether a runner is back is no news: it leaves no trace in the history, and the
+    // assessment does not flicker between "running" and "waiting". A session that does not know yet
+    // that its runner is missing goes on and finds out before its next turn (PreTurnChecks).
+    if (
+      (session.blockedReason === 'runner_unavailable' || recovery.fold.pendingCloseout)
+      && findMissingRunner(session.metadata?.flags as Record<string, unknown> | undefined, this.deps.runnerConnections)
+    ) {
+      await this.deps.sessions.deferClaimedContinuation({
+        sessionId: session.id,
+        claimToken,
+        nextAttemptAt: new Date(this.now().getTime() + RUNNER_RECHECK_MS),
+      });
       return 'deferred';
     }
 

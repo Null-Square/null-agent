@@ -106,9 +106,7 @@ describe('RunnerDetailPage', () => {
       </MemoryRouter>,
     );
 
-    // The badge and the page heading now use the same sentence-case wording,
-    // so the state appears twice — which is the point of one vocabulary.
-    expect((await screen.findAllByText(/^Upgrade required$/i)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Upgrade required')).length).toBeGreaterThan(0);
     expect(screen.getByText('Runner upgrade required.')).toBeInTheDocument();
   });
 
@@ -136,9 +134,10 @@ describe('RunnerDetailPage', () => {
       });
     });
 
-    expect((await screen.findAllByText(/new credentials/i)).length).toBeGreaterThan(0);
-    expect(screen.getByText('new-rotated-token')).toBeInTheDocument();
+    expect(await screen.findByText('new-rotated-token')).toBeInTheDocument();
     expect(screen.getByText('docker run ...')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText('new-rotated-token')).toBeNull();
   });
 
   it('changes nothing when the question is answered with no', async () => {
@@ -155,7 +154,9 @@ describe('RunnerDetailPage', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Delete runner' }));
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalled());
+    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining('Assessments that are still going on it are stopped.'),
+    })));
     expect(mutateMock).not.toHaveBeenCalled();
   });
 

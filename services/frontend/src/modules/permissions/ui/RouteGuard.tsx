@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { Button, ListEmptyState, ListPageShell } from '@null-ai/design-tokens/ui';
 
 import { LoadError } from '@shared/ui/LoadState';
+import type { OrgCapability } from '../api/types';
 import { useOrgPermissions } from './PermissionsProvider';
 
 type RouteGuardProps = {
-  capability?: string;
+  capability?: OrgCapability;
   /** Render if user has any of these. */
-  anyOf?: string[];
+  anyOf?: OrgCapability[];
   children: ReactNode;
 };
 

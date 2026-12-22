@@ -1,19 +1,17 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useAuth } from "@modules/auth";
 import { useOrgPermissionsQuery } from "../api/usePermissions";
-import type { OrgPermissions } from "../api/types";
-
-type Capability = string;
+import type { OrgCapability, OrgPermissions } from "../api/types";
 
 type PermissionsContextValue = {
-  capabilities: Set<Capability>;
-  capabilityList: Capability[];
+  capabilities: Set<OrgCapability>;
+  capabilityList: OrgCapability[];
   roleKeys: string[];
   user: OrgPermissions["user"] | null;
   /** True when the user has the capability (or every capability in the list). */
-  has: (capability: Capability | Capability[]) => boolean;
-  hasAny: (capabilities: Capability[]) => boolean;
-  hasAll: (capabilities: Capability[]) => boolean;
+  has: (capability: OrgCapability | OrgCapability[]) => boolean;
+  hasAny: (capabilities: OrgCapability[]) => boolean;
+  hasAll: (capabilities: OrgCapability[]) => boolean;
   /** Highest-privilege org role the user holds, or null. */
   primaryRole: string | null;
   isLoading: boolean;
@@ -108,7 +106,7 @@ export function PermissionsOverrideProvider({
   capabilities,
   children,
 }: {
-  capabilities: Capability[];
+  capabilities: OrgCapability[];
   children: ReactNode;
 }) {
   const value = useMemo<PermissionsContextValue>(() => {
@@ -142,6 +140,6 @@ export function useOrgPermissions(): PermissionsContextValue {
   return ctx ?? empty;
 }
 
-export function useHasCapability(capability: Capability): boolean {
+export function useHasCapability(capability: OrgCapability): boolean {
   return useOrgPermissions().has(capability);
 }

@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'crypto';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '@/db/client';
 import {
   runnerScopeAssignments,
@@ -18,11 +18,13 @@ import { logger } from '@/shared/logger';
 import {
   runnerConnectionRegistry,
   type RunnerConnectionRegistry,
+  type RunnerLeaveReason,
 } from './RunnerConnectionRegistry';
 import {
   DEFAULT_EXECUTION_TARGET,
   type ExecutionTarget,
 } from '@/domains/security-ops/runs/executionTargets';
+import { RUN_TERMINAL_STATUSES } from '@/domains/security-ops/runs/lifecyclePredicates';
 
 export type RunnerType = 'cloud' | 'private';
 export type RunnerStatus = 'online' | 'busy' | 'offline' | 'quarantined';
@@ -52,6 +54,7 @@ const DEFAULT_RUNNER_API_URL = 'http://127.0.0.1:3001';
 const DEFAULT_RUNNER_IMAGE = 'null-ai-sandbox:local';
 const DEFAULT_LOCAL_RUNNER_IMAGE = 'nullsquare-runner-local:latest';
 const TOKEN_ROTATION_GRACE_MS = 30_000;
+const ABSENCE_IS_NEWS_FOR_MS = 24 * 60 * 60_000;
 const LOCAL_API_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0']);
 const RUNNER_PROTOCOL_VERSION = 2;
 const REQUIRED_RUNNER_CAPABILITIES = ['session_init', 'session_destroy', 'file_stat', 'browser_action'] as const;
@@ -214,6 +217,12 @@ const sanitizeDockerName = (value: string): string => {
 
 const quoteShellArg = (value: string): string => `"${value.replace(/"/g, '\\"')}"`;
 
+/** A token is good while it is the current one, and for a short time after it was replaced. */
+const isAcceptedToken = (now: Date) => and(
+  or(eq(runnerTokens.isActive, true), gt(runnerTokens.gracePeriodUntil, now)),
+  or(isNull(runnerTokens.expiresAt), gt(runnerTokens.expiresAt, now)),
+);
+
 const mergeRunnerMetadata = (
   existing: Record<string, string> | null | undefined,
   updates: Record<string, string | null | undefined>,
@@ -240,11 +249,11 @@ const buildInstallCommand = (runnerId: string, token: string, apiUrl: string): s
     `--name ${containerName}`,
     `-v ${volumeName}:/workspace`,
     '--restart unless-stopped',
+    '--init',
     target.useHostNetwork ? '--network host' : null,
     target.addHostGateway ? '--add-host=host.docker.internal:host-gateway' : null,
     `-e TOKEN=${token}`,
     `-e API_URL=${target.apiUrl}`,
-    `-e RUNNER_PROTOCOL_VERSION=${RUNNER_PROTOCOL_VERSION}`,
   ].filter(Boolean);
 
   if (shouldUseLocalRunnerBuild(target.isLocalApi)) {
@@ -362,7 +371,7 @@ export class RunnerService {
         metadata: {
           healthState: 'awaiting_connect',
           healthReason: 'awaiting_connect',
-          healthMessage: 'Awaiting first runner connection. Copy the deployment command and start the container.',
+          healthMessage: 'This runner has not signed in yet. Start it with the command you got when you added it.',
           requiredRunnerProtocolVersion: String(RUNNER_PROTOCOL_VERSION),
           requiredRunnerCapabilities: REQUIRED_RUNNER_CAPABILITIES.join(','),
         },
@@ -477,6 +486,20 @@ export class RunnerService {
     if (deleted.length === 0) {
       throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Runner not found');
     }
+    this.connectionRegistry.revoke(runnerId);
+  }
+
+  /** The assessments on this runner that are not over. Without it they cannot go on. */
+  async listUnfinishedRunIds(orgId: string, runnerId: string): Promise<string[]> {
+    const unfinished = await this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(
+        eq(runs.organizationId, orgId),
+        eq(runs.runnerId, runnerId),
+        notInArray(runs.status, [...RUN_TERMINAL_STATUSES]),
+      ));
+    return unfinished.map((run) => run.id);
   }
 
   async updateScopeAssignments(
@@ -586,7 +609,7 @@ export class RunnerService {
     const metadata = mergeRunnerMetadata(runner.metadata, {
       healthState: 'awaiting_redeploy',
       healthReason: 'awaiting_redeploy',
-      healthMessage: 'Token rotated. Re-run the deployment command to reconnect this runner.',
+      healthMessage: 'The token of this runner was replaced. Start it again with the new command.',
       lastConnectionErrorCode: null,
       lastConnectionErrorAt: null,
     });
@@ -624,8 +647,7 @@ export class RunnerService {
       .where(
         and(
           eq(runnerTokens.tokenHash, hashToken(tokenValue)),
-          or(eq(runnerTokens.isActive, true), sql`${runnerTokens.gracePeriodUntil} > ${now}`),
-          or(isNull(runnerTokens.expiresAt), sql`${runnerTokens.expiresAt} > ${now}`),
+          isAcceptedToken(now),
         ),
       )
       .limit(1);
@@ -647,6 +669,20 @@ export class RunnerService {
     };
   }
 
+  /** Ends the connections of runners whose token was replaced, has expired or is gone. */
+  async dropConnectionsWithoutToken(): Promise<void> {
+    const connected = this.connectionRegistry.connected();
+    if (connected.length === 0) return;
+    const accepted = await this.db
+      .select({ id: runnerTokens.id })
+      .from(runnerTokens)
+      .where(and(inArray(runnerTokens.id, connected.map(({ tokenId }) => tokenId)), isAcceptedToken(new Date())));
+    const acceptedIds = new Set(accepted.map(({ id }) => id));
+    for (const { runnerId, tokenId } of connected) {
+      if (!acceptedIds.has(tokenId)) this.connectionRegistry.revoke(runnerId, tokenId);
+    }
+  }
+
   async markOnline(
     auth: RunnerAuthContext,
     payload?: {
@@ -666,9 +702,10 @@ export class RunnerService {
       ...(payload?.metadata ?? {}),
       healthState: 'connected',
       healthReason: 'connected',
-      healthMessage: 'Runner connected to control plane.',
+      healthMessage: 'This runner is connected.',
       lastConnectionErrorCode: null,
       lastConnectionErrorAt: null,
+      absenceAnnounced: null,
       requiredRunnerProtocolVersion: String(RUNNER_PROTOCOL_VERSION),
       requiredRunnerCapabilities: REQUIRED_RUNNER_CAPABILITIES.join(','),
     });
@@ -691,34 +728,27 @@ export class RunnerService {
     }
   }
 
-  async markOffline(
-    runnerId: string,
-    health?: {
-      state?: string;
-      reason?: string;
-      message?: string;
-    },
-  ): Promise<void> {
+  /** @param reason `revoked`: the page already says what to do, because the token was replaced. */
+  async markOffline(runnerId: string, reason: RunnerLeaveReason): Promise<void> {
     const now = new Date();
     const [existing] = await this.db
       .select({ metadata: runners.metadata })
       .from(runners)
       .where(eq(runners.id, runnerId))
       .limit(1);
-    const metadata = mergeRunnerMetadata(existing?.metadata, {
-      healthState: health?.state ?? 'offline',
-      healthReason: health?.reason ?? 'runner_disconnected',
-      healthMessage: health?.message ?? 'Runner disconnected from control plane.',
-      lastConnectionErrorCode: health?.reason ?? 'runner_disconnected',
-      lastConnectionErrorAt: now.toISOString(),
-    });
+    if (!existing) return;
+    const metadata = reason === 'revoked'
+      ? existing.metadata
+      : mergeRunnerMetadata(existing.metadata, {
+          healthState: 'offline',
+          healthReason: 'runner_disconnected',
+          healthMessage: 'This runner lost its connection. It signs in again by itself as soon as it can reach this server.',
+          lastConnectionErrorCode: 'runner_disconnected',
+          lastConnectionErrorAt: now.toISOString(),
+        });
     await this.db
       .update(runners)
-      .set({
-        status: 'offline',
-        metadata,
-        updatedAt: now,
-      })
+      .set({ status: 'offline', metadata, updatedAt: now })
       .where(eq(runners.id, runnerId));
   }
 
@@ -764,15 +794,18 @@ export class RunnerService {
       .where(and(eq(runners.id, auth.runnerId), eq(runners.organizationId, auth.organizationId)));
   }
 
-  async touchHeartbeat(runnerId: string): Promise<void> {
+  /** Writes down which runners were heard from since `since`. */
+  async touchHeartbeats(since: Date): Promise<void> {
+    const heardFrom = this.connectionRegistry
+      .connected()
+      .filter(({ lastSignOfLife }) => lastSignOfLife >= since.getTime())
+      .map(({ runnerId }) => runnerId);
+    if (heardFrom.length === 0) return;
     const now = new Date();
     await this.db
       .update(runners)
-      .set({
-        lastHeartbeatAt: now,
-        updatedAt: now,
-      })
-      .where(eq(runners.id, runnerId));
+      .set({ status: 'online', lastHeartbeatAt: now, updatedAt: now })
+      .where(inArray(runners.id, heardFrom));
   }
 
   isRunnerConnected(runnerId: string): boolean {
@@ -908,46 +941,38 @@ export class RunnerService {
     return attachedRunner;
   }
 
-  async quarantineStaleRunners(
-    maxHeartbeatAgeMs: number = 5 * 60 * 1000,
+  /**
+   * The runners that have been away for a while, each of them once until it is back. A short break of
+   * its network is no news, and neither is a runner that was given up long ago. This goes by when a
+   * runner was last heard from, because nobody sees one leave while this server restarts.
+   */
+  async findNewlyAbsentRunners(
+    awayForMs: number = 60_000,
   ): Promise<Array<{ id: string; organizationId: string; name: string; lastHeartbeatAt: Date | null }>> {
-    const cutoff = new Date(Date.now() - maxHeartbeatAgeMs);
-    const candidates = await this.db
-      .select({
-        id: runners.id,
-        organizationId: runners.organizationId,
-        name: runners.name,
-        lastHeartbeatAt: runners.lastHeartbeatAt,
+    const connectedIds = this.connectionRegistry.connected().map(({ runnerId }) => runnerId);
+    const absent = await this.db
+      .update(runners)
+      .set({
+        status: 'offline',
+        metadata: sql`${runners.metadata} || '{"absenceAnnounced":"true"}'::jsonb`,
+        updatedAt: new Date(),
       })
-      .from(runners)
       .where(
         and(
           eq(runners.type, 'private'),
           eq(runners.ownership, 'organization'),
-          ne(runners.status, 'offline'),
-          ne(runners.status, 'quarantined'),
-          lt(runners.lastHeartbeatAt, cutoff),
+          lt(runners.lastHeartbeatAt, new Date(Date.now() - awayForMs)),
+          gt(runners.lastHeartbeatAt, new Date(Date.now() - ABSENCE_IS_NEWS_FOR_MS)),
+          sql`${runners.metadata} ->> 'absenceAnnounced' IS DISTINCT FROM 'true'`,
+          connectedIds.length > 0 ? notInArray(runners.id, connectedIds) : undefined,
         ),
-      );
-
-    const stale = candidates
-      .filter((runner): runner is typeof runner & { organizationId: string } => Boolean(runner.organizationId))
-      .filter((runner) => !this.connectionRegistry.isConnected(runner.id));
-    if (stale.length === 0) {
-      return [];
-    }
-
-    const staleIds = stale.map((runner) => runner.id);
-    const now = new Date();
-    await this.db
-      .update(runners)
-      .set({
-        status: 'quarantined',
-        metadata: sql`jsonb_set(${runners.metadata}, '{healthState}', '"quarantined"', true)`,
-        updatedAt: now,
-      })
-      .where(inArray(runners.id, staleIds));
-
-    return stale;
+      )
+      .returning({
+        id: runners.id,
+        organizationId: runners.organizationId,
+        name: runners.name,
+        lastHeartbeatAt: runners.lastHeartbeatAt,
+      });
+    return absent.filter((runner): runner is typeof runner & { organizationId: string } => Boolean(runner.organizationId));
   }
 }

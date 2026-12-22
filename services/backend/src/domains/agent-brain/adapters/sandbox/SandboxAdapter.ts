@@ -255,10 +255,11 @@ export class SandboxAdapter {
           onStderr: callbacks.onStderr,
         });
         return {
-          success: result.exitCode === 0,
+          success: !result.timedOut && result.exitCode === 0,
           stdout: result.stdout,
           stderr: result.stderr,
           code: result.exitCode,
+          timedOut: result.timedOut,
           artifacts: result.artifacts,
         };
       } catch (error) {

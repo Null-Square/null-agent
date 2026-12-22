@@ -1,24 +1,28 @@
-const fs = require('fs/promises');
-const path = require('path');
-const os = require('os');
-const { spawn } = require('child_process');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const { setTimeout: sleep } = require('node:timers/promises');
 const WebSocket = require('ws');
-const {
-  cleanupSession,
-  performBrowserAction,
-  shutdownBrowserSessions,
-} = require('./browserSessionManager');
+const { version } = require('../package.json');
+const { cleanupSession, performBrowserAction, shutdownBrowserSessions } = require('./browserSessionManager');
+const { endAllCommands, endCommand, runCommand } = require('./commands');
+const workspaces = require('./workspaces');
 
-const TOKEN = process.env.TOKEN;
-const API_URL = process.env.API_URL;
+/**
+ * The private runner. It signs in to a Null AI server and does what the server asks for: run commands,
+ * hand over files, drive a browser. Nobody connects to the runner; it opens the only connection itself.
+ */
+
+const { TOKEN, API_URL } = process.env;
 const HEARTBEAT_INTERVAL_MS = Number(process.env.HEARTBEAT_INTERVAL_MS || 30_000);
+const SILENT_FOR_MS = 2.5 * HEARTBEAT_INTERVAL_MS;
 const RECONNECT_INITIAL_DELAY_MS = Number(process.env.RECONNECT_INITIAL_DELAY_MS || 2_000);
 const RECONNECT_MAX_DELAY_MS = Number(process.env.RECONNECT_MAX_DELAY_MS || 60_000);
-const WORKSPACE_ROOT = process.env.WORKSPACE_ROOT || '/workspace';
-const WORKSPACE_TTL_MS = Number(process.env.WORKSPACE_TTL_MS || 604_800_000);
-const RUNNER_PROTOCOL_VERSION = Number(process.env.RUNNER_PROTOCOL_VERSION || 2);
-const RUNNER_CAPABILITIES = [
+const HANDSHAKE_TIMEOUT_MS = 30_000;
+
+const PROTOCOL_VERSION = 2;
+const CAPABILITIES = [
   'exec',
+  'exec_cancel',
   'file_read',
   'file_write',
   'artifact_request',
@@ -34,738 +38,281 @@ const RUNNER_CAPABILITIES = [
   'workspace_key',
 ];
 
+/** Why the server ended the connection (RunnerConnectionRegistry.ts in the backend). */
+const CLOSED_REPLACED = 4000;
+const CLOSED_REVOKED = 4001;
+const TOKEN_NOT_VALID =
+  'The token of this runner is not valid. If it was replaced, start the runner again with the command shown on its page in Null AI. If the runner was deleted there, remove this container.';
+
+const log = (level, message, fields = {}) => {
+  console.log(JSON.stringify({ ts: new Date().toISOString(), level, message, ...fields }));
+};
+
 if (!TOKEN || !API_URL) {
-  console.error(JSON.stringify({ level: 'error', message: 'TOKEN and API_URL are required' }));
+  log('error', 'TOKEN and API_URL are required');
   process.exit(1);
 }
 
-const wsUrl = (() => {
-  const base = API_URL.replace(/\/+$/, '');
-  if (base.startsWith('https://')) {
-    return `wss://${base.slice('https://'.length)}/api/app/runner-agent/connect`;
-  }
-  if (base.startsWith('http://')) {
-    return `ws://${base.slice('http://'.length)}/api/app/runner-agent/connect`;
-  }
-  return `${base}/api/app/runner-agent/connect`;
-})();
+const address = `${API_URL.replace(/\/+$/, '').replace(/^http/, 'ws')}/api/app/runner-agent/connect`;
 
-const inflight = new Map();
-let ws = null;
-let reconnectDelay = RECONNECT_INITIAL_DELAY_MS;
-let reconnectTimer = null;
-let heartbeatTimer = null;
-let cleanupTimer = null;
-let isShuttingDown = false;
-
-const log = (level, message, fields = {}) => {
-  const payload = {
-    ts: new Date().toISOString(),
-    level,
-    message,
-    ...fields,
-  };
-  console.log(JSON.stringify(payload));
-};
-
-const netmaskToPrefix = (netmask) => {
-  if (!netmask || typeof netmask !== 'string') return null;
-  const octets = netmask.split('.').map((part) => Number(part));
-  if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
-    return null;
-  }
-  const binary = octets.map((part) => part.toString(2).padStart(8, '0')).join('');
-  const firstZero = binary.indexOf('0');
-  const prefix = firstZero === -1 ? 32 : firstZero;
-  return /^1*0*$/.test(binary) ? prefix : null;
-};
-
-const collectRunnerNetworkAddresses = () => {
-  const entries = [];
-  const interfaces = os.networkInterfaces();
-  for (const [name, addresses] of Object.entries(interfaces)) {
-    for (const address of addresses || []) {
-      if (address.family !== 'IPv4' || address.internal) {
-        continue;
-      }
-      const prefix = netmaskToPrefix(address.netmask);
-      entries.push(`${name}:${address.address}${prefix === null ? '' : `/${prefix}`}`);
-    }
-  }
-  return entries.slice(0, 16).join(',');
-};
-
-const safeSend = (payload) => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    return;
-  }
-  ws.send(JSON.stringify(payload));
-};
-
-const normalizeWorkspaceKey = (value, fallback) => {
-  const raw = String(value || fallback || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!raw || raw === '.' || raw === '..' || raw.includes('/')) {
-    throw new Error('Invalid workspace key');
-  }
-  if (!/^[A-Za-z0-9._:-]+$/.test(raw)) {
-    throw new Error('Invalid workspace key');
-  }
-  return raw;
-};
-
-const workspaceKeyForMessage = (message) => normalizeWorkspaceKey(message.workspaceKey, message.sessionId);
-
-const ensureSessionDir = async (sessionId, workspaceKey = sessionId) => {
-  const sessionDir = path.join(WORKSPACE_ROOT, normalizeWorkspaceKey(workspaceKey, sessionId));
-  await fs.mkdir(sessionDir, { recursive: true });
-  await fs.mkdir(path.join(sessionDir, '.artifacts'), { recursive: true });
-  return sessionDir;
-};
-
-const resolveWorkspacePath = async (sessionId, requestedPath, workspaceKey = sessionId) => {
-  const baseDir = await ensureSessionDir(sessionId, workspaceKey);
-  const relativePath = normalizeRelativePath(requestedPath);
-  if (!relativePath) {
-    throw new Error('path is required');
-  }
-  const root = path.resolve(baseDir);
-  const fullPath = path.resolve(root, relativePath);
-  if (fullPath !== root && !fullPath.startsWith(`${root}${path.sep}`)) {
-    throw new Error('Path escapes workspace');
-  }
-  return { baseDir, relativePath, fullPath };
-};
-
-const cleanupExpiredWorkspaces = async () => {
-  try {
-    const entries = await fs.readdir(WORKSPACE_ROOT, { withFileTypes: true });
-    const cutoff = Date.now() - WORKSPACE_TTL_MS;
-    await Promise.all(
-      entries
-        .filter((entry) => entry.isDirectory())
-        .map(async (entry) => {
-          const dirPath = path.join(WORKSPACE_ROOT, entry.name);
-          const stat = await fs.stat(dirPath);
-          if (stat.mtimeMs < cutoff) {
-            await fs.rm(dirPath, { recursive: true, force: true });
-          }
-        }),
-    );
-  } catch (error) {
-    log('warn', 'workspace_cleanup_failed', { error: String(error) });
-  }
-};
-
-const normalizeRelativePath = (value) =>
-  String(value || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
-
-const MIN_DISK_FREE_MB = 500;
-
-const checkDiskSpace = async () => {
-  try {
-    const child = spawn('df', ['-m', WORKSPACE_ROOT], { stdio: ['ignore', 'pipe', 'ignore'] });
-    const chunks = [];
-    child.stdout.on('data', (d) => chunks.push(d));
-    return await new Promise((resolve) => {
-      child.on('close', () => {
-        const output = Buffer.concat(chunks).toString('utf-8').trim();
-        const lines = output.split('\n');
-        const dataLine = lines[lines.length - 1] || '';
-        const parts = dataLine.split(/\s+/);
-        const avail = parseInt(parts[3], 10);
-        resolve(Number.isFinite(avail) ? avail : Infinity);
-      });
-      child.on('error', () => resolve(Infinity));
-    });
-  } catch {
-    return Infinity;
-  }
-};
-
-const listArtifactFiles = async (baseDir, requestedPath) => {
-  const relativePath = normalizeRelativePath(requestedPath);
-  if (!relativePath) {
-    return [];
-  }
-
-  const root = path.resolve(baseDir);
-  const target = path.resolve(root, relativePath);
-  if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-    return [];
-  }
-
-  const stat = await fs.stat(target).catch(() => null);
-  if (!stat) {
-    return [];
-  }
-
-  if (stat.isFile()) {
-    return [{ relativePath, fullPath: target }];
-  }
-
-  if (!stat.isDirectory()) {
-    return [];
-  }
-
-  const entries = await fs.readdir(target, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    const childRelative = `${relativePath}/${entry.name}`;
-    if (entry.isDirectory()) {
-      files.push(...(await listArtifactFiles(baseDir, childRelative)));
-      continue;
-    }
-    if (!entry.isFile()) {
-      continue;
-    }
-    files.push({
-      relativePath: normalizeRelativePath(childRelative),
-      fullPath: path.resolve(root, childRelative),
-    });
-  }
-
-  return files;
-};
-
-const handleExec = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const command = String(message.command || '').trim();
-  const env = message.env && typeof message.env === 'object' ? message.env : {};
-  const timeoutMs =
-    typeof message.timeoutMs === 'number' && message.timeoutMs > 0 ? message.timeoutMs : null;
-
-  if (!requestId || !sessionId || !command) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'exec requires requestId, sessionId, and command',
-    });
-    return;
-  }
-
-  const availMB = await checkDiskSpace();
-  if (availMB < MIN_DISK_FREE_MB) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: `Insufficient disk space: ${availMB}MB available, ${MIN_DISK_FREE_MB}MB required`,
-    });
-    return;
-  }
-
-  const cwd = await ensureSessionDir(sessionId, workspaceKey);
-  const child = spawn('/bin/sh', ['-lc', command], {
-    cwd,
-    env: { ...process.env, ...env },
-  });
-  inflight.set(requestId, child);
-
-  let cmdTimeoutHandle = null;
-  if (timeoutMs) {
-    cmdTimeoutHandle = setTimeout(() => {
-      child.kill('SIGTERM');
-      setTimeout(() => {
-        try { child.kill('SIGKILL'); } catch { /* already dead */ }
-      }, 5_000);
-    }, timeoutMs);
-  }
-
-  child.stdout.on('data', (chunk) => {
-    safeSend({
-      type: 'stdout',
-      requestId,
-      sessionId,
-      workspaceKey,
-      data: chunk.toString('utf-8'),
-    });
+const send = (socket, payload) =>
+  new Promise((resolve) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload), () => resolve());
+    else resolve();
   });
 
-  child.stderr.on('data', (chunk) => {
-    safeSend({
-      type: 'stderr',
-      requestId,
-      sessionId,
-      workspaceKey,
-      data: chunk.toString('utf-8'),
-    });
-  });
+// ---------------------------------------------------------------------------------------------------
+// What the server can ask for. Each one answers with `answer`; an error it throws is the answer too.
+// ---------------------------------------------------------------------------------------------------
 
-  child.on('error', (error) => {
-    if (cmdTimeoutHandle) clearTimeout(cmdTimeoutHandle);
-    inflight.delete(requestId);
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      workspaceKey,
-      message: String(error),
-    });
-  });
+const workspaceOf = (message) => workspaces.openWorkspace(message.workspaceKey || message.sessionId);
 
-  child.on('close', (code) => {
-    if (cmdTimeoutHandle) clearTimeout(cmdTimeoutHandle);
-    inflight.delete(requestId);
-    safeSend({
-      type: 'exit',
-      requestId,
-      sessionId,
-      workspaceKey,
-      code: Number.isFinite(code) ? code : 1,
-    });
-  });
-};
+const requests = {
+  session_init: async (message, answer) => {
+    await workspaceOf(message);
+    await answer('session_init_ack');
+  },
 
-const handleFileRead = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const relativePath = String(message.path || '').trim();
-
-  if (!requestId || !sessionId || !relativePath) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'file_read requires requestId, sessionId, and path',
-    });
-    return;
-  }
-
-  try {
-    const { fullPath } = await resolveWorkspacePath(sessionId, relativePath, workspaceKey);
-    const content = await fs.readFile(fullPath);
-    safeSend({
-      type: 'file_read_result',
-      requestId,
-      sessionId,
-      workspaceKey,
-      contentBase64: content.toString('base64'),
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
-
-const handleFileWrite = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const relativePath = String(message.path || '').trim();
-  const encoding = String(message.contentEncoding || 'utf8').toLowerCase();
-
-  if (!requestId || !sessionId || !relativePath) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'file_write requires requestId, sessionId, and path',
-    });
-    return;
-  }
-
-  try {
-    const { fullPath } = await resolveWorkspacePath(sessionId, relativePath, workspaceKey);
-    await fs.mkdir(path.dirname(fullPath), { recursive: true });
-
-    const payload = String(message.content || '');
-    const data =
-      encoding === 'base64' ? Buffer.from(payload, 'base64') : Buffer.from(payload, 'utf-8');
-
-    await fs.writeFile(fullPath, data);
-    safeSend({
-      type: 'file_write_ack',
-      requestId,
-      sessionId,
-      workspaceKey,
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
-
-const handleFileStat = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const relativePath = String(message.path || '').trim();
-
-  if (!requestId || !sessionId || !relativePath) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'file_stat requires requestId, sessionId, and path',
-    });
-    return;
-  }
-
-  try {
-    const { fullPath } = await resolveWorkspacePath(sessionId, relativePath, workspaceKey);
-    const stat = await fs.stat(fullPath).catch(() => null);
-    safeSend({
-      type: 'file_stat_result',
-      requestId,
-      sessionId,
-      workspaceKey,
-      exists: Boolean(stat),
-      isFile: stat ? stat.isFile() : false,
-      sizeBytes: stat ? stat.size : 0,
-      mtimeMs: stat ? stat.mtimeMs : null,
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
-
-const handleSessionInit = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  if (!requestId || !sessionId) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'session_init requires requestId and sessionId',
-    });
-    return;
-  }
-
-  try {
-    await ensureSessionDir(sessionId, workspaceKey);
-    safeSend({
-      type: 'session_init_ack',
-      requestId,
-      sessionId,
-      workspaceKey,
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
-
-const handleSessionDestroy = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  if (!requestId || !sessionId) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'session_destroy requires requestId and sessionId',
-    });
-    return;
-  }
-
-  try {
+  session_destroy: async (message, answer) => {
+    const { sessionId } = message;
     await cleanupSession(sessionId).catch(() => undefined);
-    if (workspaceKey === sessionId) {
-      await fs.rm(path.join(WORKSPACE_ROOT, sessionId), { recursive: true, force: true });
+    // A workspace with a key of its own is shared with other sessions.
+    if (workspaces.requireKey(message.workspaceKey || sessionId) === sessionId) {
+      await workspaces.removeWorkspace(sessionId);
     }
-    safeSend({
-      type: 'session_destroy_ack',
-      requestId,
-      sessionId,
-      workspaceKey,
+    await answer('session_destroy_ack');
+  },
+
+  exec: async (message, answer) => {
+    const command = String(message.command || '').trim();
+    if (!command) throw new Error('command is required');
+    const { code, timedOut } = await runCommand(message.requestId, command, {
+      prepare: async () => {
+        await workspaces.requireFreeSpace();
+        return workspaceOf(message);
+      },
+      env: message.env,
+      timeoutMs: message.timeoutMs > 0 ? message.timeoutMs : null,
+      onStdout: (data) => answer('stdout', { data }),
+      onStderr: (data) => answer('stderr', { data }),
     });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
+    await answer('exit', { code, timedOut });
+  },
 
-const handleArtifactRequest = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const paths = Array.isArray(message.paths) ? message.paths : [];
+  exec_cancel: async (message) => {
+    endCommand(message.requestId);
+  },
 
-  if (!requestId || !sessionId) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'artifact_request requires requestId and sessionId',
-    });
-    return;
-  }
+  file_read: async (message, answer) => {
+    const { fullPath } = workspaces.locate(await workspaceOf(message), message.path);
+    const maxBytes = Number.isInteger(message.maxBytes) ? message.maxBytes : undefined;
+    const content = await workspaces.readFile(fullPath, maxBytes);
+    await answer('file_read_result', { contentBase64: content.toString('base64') });
+  },
 
-  try {
-    const baseDir = await ensureSessionDir(sessionId, workspaceKey);
-    const seenPaths = new Set();
-    const filesToSend = [];
+  file_write: async (message, answer) => {
+    const { fullPath } = workspaces.locate(await workspaceOf(message), message.path);
+    const encoding = message.contentEncoding === 'base64' ? 'base64' : 'utf8';
+    await workspaces.writeFile(fullPath, Buffer.from(String(message.content || ''), encoding));
+    await answer('file_write_ack');
+  },
 
-    for (const rawPath of paths) {
-      const discovered = await listArtifactFiles(baseDir, rawPath);
-      for (const file of discovered) {
-        if (seenPaths.has(file.relativePath)) {
-          continue;
-        }
-        seenPaths.add(file.relativePath);
-        filesToSend.push(file);
+  file_stat: async (message, answer) => {
+    const { fullPath } = workspaces.locate(await workspaceOf(message), message.path);
+    await answer('file_stat_result', await workspaces.statFile(fullPath));
+  },
+
+  artifact_request: async (message, answer) => {
+    const folder = await workspaceOf(message);
+    const files = new Map();
+    for (const requestedPath of Array.isArray(message.paths) ? message.paths : []) {
+      for (const file of await workspaces.listFiles(folder, requestedPath)) files.set(file.relativePath, file);
+    }
+    for (const { relativePath, fullPath } of files.values()) {
+      try {
+        const content = await workspaces.readFile(fullPath);
+        await answer('artifact', {
+          path: relativePath,
+          content: content.toString('base64'),
+          contentEncoding: 'base64',
+        });
+      } catch (error) {
+        // One file that is too large, or gone meanwhile, does not hold back the others.
+        log('warn', 'A file could not be handed over', { path: relativePath, error: error.message });
       }
     }
+    await answer('artifact_done');
+  },
 
-    for (const file of filesToSend) {
-      const content = await fs.readFile(file.fullPath);
-      safeSend({
-        type: 'artifact',
-        requestId,
-        sessionId,
-        workspaceKey,
-        path: file.relativePath,
-        content: content.toString('base64'),
-        contentEncoding: 'base64',
-      });
-    }
-
-    safeSend({
-      type: 'artifact_done',
-      requestId,
-      sessionId,
-      workspaceKey,
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
-};
-
-const handleBrowserAction = async (message) => {
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-  const workspaceKey = workspaceKeyForMessage(message);
-  const action = String(message.action || '').trim();
-  const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
-
-  if (!requestId || !sessionId || !action) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: 'browser_action requires requestId, sessionId, and action',
-    });
-    return;
-  }
-
-  try {
-    const workspaceDir = await ensureSessionDir(sessionId, workspaceKey);
-    const data = await performBrowserAction(sessionId, action, payload, {
-      workspaceDir,
+  browser_action: async (message, answer) => {
+    const action = String(message.action || '').trim();
+    if (!action) throw new Error('action is required');
+    const payload = message.payload && typeof message.payload === 'object' ? message.payload : {};
+    const data = await performBrowserAction(message.sessionId, action, payload, {
+      workspaceDir: await workspaceOf(message),
       scopePolicy: message.scopeBoundary,
     });
-    safeSend({
-      type: 'browser_action_result',
-      requestId,
-      sessionId,
-      workspaceKey,
-      data,
-    });
-  } catch (error) {
-    safeSend({
-      type: 'error',
-      requestId,
-      sessionId,
-      message: String(error),
-    });
-  }
+    await answer('browser_action_result', { data });
+  },
 };
 
-const handleMessage = async (raw) => {
-  let message;
+const parse = (raw) => {
   try {
-    message = JSON.parse(raw.toString('utf-8'));
+    return JSON.parse(raw.toString('utf-8'));
   } catch {
-    return;
+    return null;
   }
+};
 
-  if (!message || typeof message !== 'object') {
-    return;
-  }
+const handleMessage = async (socket, raw) => {
+  const message = parse(raw);
+  if (!message || !Object.hasOwn(requests, message.type)) return;
 
-  const requestId = message.requestId;
-  const sessionId = message.sessionId;
-
+  const { type, requestId, sessionId } = message;
+  const answer = (answerType, fields) => send(socket, { type: answerType, requestId, sessionId, ...fields });
   try {
-    switch (message.type) {
-      case 'exec':
-        await handleExec(message);
-        return;
-      case 'session_init':
-        await handleSessionInit(message);
-        return;
-      case 'session_destroy':
-        await handleSessionDestroy(message);
-        return;
-      case 'file_read':
-        await handleFileRead(message);
-        return;
-      case 'file_write':
-        await handleFileWrite(message);
-        return;
-      case 'file_stat':
-        await handleFileStat(message);
-        return;
-      case 'artifact_request':
-        await handleArtifactRequest(message);
-        return;
-      case 'browser_action':
-        await handleBrowserAction(message);
-        return;
-      default:
-        return;
-    }
+    if (!requestId || !sessionId) throw new Error(`${type} requires requestId and sessionId`);
+    await requests[type](message, answer);
   } catch (error) {
-    log('error', 'message_handler_threw', { type: message.type, error: String(error) });
-    safeSend({ type: 'error', requestId, sessionId, message: String(error) });
+    log('warn', 'A request failed', { type, sessionId, error: error.message });
+    await answer('error', { message: error.message || String(error) });
   }
 };
 
-const scheduleReconnect = () => {
-  if (isShuttingDown || reconnectTimer) {
-    return;
-  }
-  const jitter = Math.floor(Math.random() * 500);
-  const delay = Math.min(RECONNECT_MAX_DELAY_MS, reconnectDelay + jitter);
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connect();
-  }, delay);
-  reconnectDelay = Math.min(RECONNECT_MAX_DELAY_MS, reconnectDelay * 2);
+// ---------------------------------------------------------------------------------------------------
+// The connection
+// ---------------------------------------------------------------------------------------------------
+
+const prefixLengthOf = (netmask) => {
+  const bits = netmask.split('.').map((part) => Number(part).toString(2).padStart(8, '0')).join('');
+  return /^1*0*$/.test(bits) && bits.length === 32 ? bits.replaceAll('0', '').length : null;
 };
 
-const clearTimers = () => {
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-  }
-};
+/** The networks this runner stands in, for its page in Null AI. */
+const networkAddresses = () =>
+  Object.entries(os.networkInterfaces())
+    .flatMap(([name, addresses]) => (addresses || []).map((entry) => ({ name, ...entry })))
+    .filter(({ family, internal }) => family === 'IPv4' && !internal)
+    .map((entry) => {
+      const prefixLength = prefixLengthOf(entry.netmask);
+      return `${entry.name}:${entry.address}${prefixLength === null ? '' : `/${prefixLength}`}`;
+    })
+    .slice(0, 16)
+    .join(',');
+
+let connection = null;
+let retry = null;
+let retryDelay = RECONNECT_INITIAL_DELAY_MS;
+let stopping = false;
 
 const connect = () => {
-  if (isShuttingDown) return;
-  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
-    return;
-  }
-
-  ws = new WebSocket(wsUrl, {
+  const socket = new WebSocket(address, {
+    handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     headers: {
       Authorization: `Bearer ${TOKEN}`,
-      'x-runner-version': 'shell-server/1.0.0',
-      'x-runner-protocol-version': String(RUNNER_PROTOCOL_VERSION),
-      'x-runner-capabilities': RUNNER_CAPABILITIES.join(','),
+      'x-runner-version': version,
+      'x-runner-protocol-version': String(PROTOCOL_VERSION),
+      'x-runner-capabilities': CAPABILITIES.join(','),
       'x-runner-platform': process.platform,
-      'x-runner-network-addresses': collectRunnerNetworkAddresses(),
+      'x-runner-network-addresses': networkAddresses(),
     },
   });
+  connection = socket;
+  let heardAt = Date.now();
+  let heartbeat = null;
+  /** Set when the reason for the end of the connection was logged already. */
+  let explained = false;
 
-  ws.on('open', () => {
-    reconnectDelay = RECONNECT_INITIAL_DELAY_MS;
-    log('info', 'runner_connected', { wsUrl });
+  let wire = null;
+  socket.on('upgrade', (response) => {
+    wire = response.socket;
+  });
 
-    heartbeatTimer = setInterval(() => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        return;
-      }
-      try {
-        ws.ping();
-      } catch (error) {
-        log('warn', 'runner_ping_failed', { error: String(error) });
-      }
+  socket.on('open', () => {
+    retryDelay = RECONNECT_INITIAL_DELAY_MS;
+    log('info', 'Connected', { address });
+    // Any byte is a sign of life, also those of a large message that is still on its way. (Not before
+    // the connection is open: whoever listens first takes what came together with the handshake.)
+    wire.on('data', () => {
+      heardAt = Date.now();
+    });
+    heartbeat = setInterval(() => {
+      // A connection that broke without a goodbye looks open for a long time.
+      if (Date.now() - heardAt > SILENT_FOR_MS) socket.terminate();
+      else socket.ping();
     }, HEARTBEAT_INTERVAL_MS);
   });
 
-  ws.on('message', (raw) => {
-    void handleMessage(raw);
+  socket.on('message', (raw) => void handleMessage(socket, raw));
+
+  socket.on('unexpected-response', (_request, response) => {
+    explained = true;
+    let reason = '';
+    response.setEncoding('utf8').on('data', (chunk) => {
+      reason = (reason + chunk).slice(0, 500);
+    });
+    response.once('close', () => {
+      const status = response.statusCode;
+      log('error', status === 401 ? TOKEN_NOT_VALID : 'The server refused the connection', { status, reason });
+      if (status === 401 || status === 426) retryDelay = RECONNECT_MAX_DELAY_MS;
+      socket.terminate();
+    });
   });
 
-  ws.on('close', () => {
-    clearTimers();
-    log('warn', 'runner_disconnected');
-    scheduleReconnect();
+  socket.on('error', (error) => {
+    if (explained || stopping) return;
+    explained = true;
+    log('warn', 'The connection failed', { address, error: error.message || error.code || String(error) });
   });
 
-  ws.on('error', (error) => {
-    log('warn', 'runner_socket_error', { error: String(error) });
+  socket.on('close', (code) => {
+    clearInterval(heartbeat);
+    // Nobody takes their results any more, and the server asks again when it needs them.
+    endAllCommands();
+    if (stopping) return;
+
+    if (code === CLOSED_REPLACED) {
+      // Signing in again would throw the other one out, which would sign in again, and so on.
+      log('error', 'Another runner signed in with the token of this one. This one stays away until it is started again. Every runner needs a token of its own.');
+      void shutdownBrowserSessions().catch(() => undefined);
+      return;
+    }
+    if (code === CLOSED_REVOKED) {
+      log('error', TOKEN_NOT_VALID);
+      retryDelay = RECONNECT_MAX_DELAY_MS;
+    } else if (!explained) {
+      log('warn', 'The connection ended', { code });
+    }
+    retry = setTimeout(connect, retryDelay + Math.floor(Math.random() * 500));
+    retryDelay = Math.min(RECONNECT_MAX_DELAY_MS, retryDelay * 2);
   });
 };
 
 const shutdown = async () => {
-  if (isShuttingDown) return;
-  isShuttingDown = true;
-  clearTimers();
-  if (cleanupTimer) {
-    clearInterval(cleanupTimer);
-    cleanupTimer = null;
-  }
-
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-
-  for (const [, child] of inflight) {
-    child.kill('SIGTERM');
-  }
-  inflight.clear();
+  if (stopping) return;
+  stopping = true;
+  clearTimeout(retry);
+  endAllCommands();
+  const closed = new Promise((resolve) => connection.once('close', resolve));
+  connection.close(1000, 'shutdown');
   await shutdownBrowserSessions().catch(() => undefined);
-
-  if (ws) {
-    try {
-      ws.close(1000, 'shutdown');
-    } catch {
-      // no-op
-    }
-  }
+  await Promise.race([closed, sleep(1_000)]);
   process.exit(0);
 };
 
-void fs.mkdir(WORKSPACE_ROOT, { recursive: true }).catch((error) => {
-  log('error', 'workspace_init_failed', { error: String(error) });
+const start = async () => {
+  await fs.mkdir(workspaces.ROOT, { recursive: true });
+  setInterval(() => {
+    void workspaces.removeUnusedWorkspaces().catch((error) => {
+      log('warn', 'Old workspaces could not be removed', { error: error.message });
+    });
+  }, Math.max(60_000, Math.floor(workspaces.TTL_MS / 4)));
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+  connect();
+};
+
+start().catch((error) => {
+  log('error', 'The runner could not start', { error: error.message });
   process.exit(1);
 });
-
-cleanupTimer = setInterval(() => {
-  void cleanupExpiredWorkspaces();
-}, Math.max(60_000, Math.floor(WORKSPACE_TTL_MS / 4)));
-
-process.on('SIGINT', () => {
-  void shutdown();
-});
-process.on('SIGTERM', () => {
-  void shutdown();
-});
-
-connect();

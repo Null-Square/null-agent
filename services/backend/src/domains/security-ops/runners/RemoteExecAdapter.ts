@@ -5,6 +5,8 @@ import { runnerConnectionRegistry, type RunnerConnectionRegistry } from './Runne
 import type { ScopeBoundarySnapshot } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 
 const DEFAULT_TIMEOUT_MS = 300_000;
+/** The runner cuts off a command itself. This is its time to end it and to hand over what it printed. */
+const CUT_OFF_ANSWER_MS = 10_000;
 
 type RunnerMessage = Record<string, unknown> & {
   type: string;
@@ -100,15 +102,22 @@ export class RemoteExecAdapter {
         params.signal?.removeEventListener('abort', onAbort);
       };
 
+      /** Nobody waits for the command any more, so the runner need not go on with it. */
+      const giveUp = (error: Error): void => {
+        finish(() => reject(error));
+        if (!this.registry.isConnected(params.runnerId)) return;
+        this.registry.send(params.runnerId, { type: 'exec_cancel', requestId, sessionId: params.sessionId });
+      };
+
       const onAbort = (): void => {
-        finish(() => reject(new Error(params.signal?.reason?.toString() || 'aborted')));
+        giveUp(new Error(params.signal?.reason?.toString() || 'aborted'));
       };
 
       const unsubscribeDisconnect = this.registry.onRunnerDisconnect(params.runnerId, () => {
         finish(() => reject(new RunnerDisconnectedError(params.runnerId)));
       });
 
-      const unsubscribeMessage = this.registry.subscribeRequest(requestId, (message) => {
+      const unsubscribeMessage = this.registry.subscribeRequest(params.runnerId, requestId, (message) => {
         switch (message.type) {
           case 'stdout': {
             const chunk = getString(message.data);
@@ -139,6 +148,7 @@ export class RemoteExecAdapter {
                 stderr,
                 bytesOut: Buffer.byteLength(stdout, 'utf-8'),
                 bytesErr: Buffer.byteLength(stderr, 'utf-8'),
+                timedOut: message.timedOut === true,
               }),
             );
             return;
@@ -149,12 +159,14 @@ export class RemoteExecAdapter {
       });
 
       const timer = setTimeout(() => {
-        finish(() => reject(new RunnerTimeoutError(requestId, timeoutMs)));
-      }, timeoutMs);
+        giveUp(new RunnerTimeoutError(requestId, timeoutMs));
+      }, timeoutMs + CUT_OFF_ANSWER_MS);
 
-      if (params.signal) {
-        params.signal.addEventListener('abort', onAbort, { once: true });
+      if (params.signal?.aborted) {
+        finish(() => reject(new Error(params.signal?.reason?.toString() || 'aborted')));
+        return;
       }
+      params.signal?.addEventListener('abort', onAbort, { once: true });
 
       try {
         this.registry.send(params.runnerId, {
@@ -365,7 +377,7 @@ export class RemoteExecAdapter {
         finish(() => reject(new RunnerDisconnectedError(params.runnerId)));
       });
 
-      const unsubscribeMessage = this.registry.subscribeRequest(requestId, (message) => {
+      const unsubscribeMessage = this.registry.subscribeRequest(params.runnerId, requestId, (message) => {
         if (message.type === 'error') {
           finish(() => reject(new Error(getString(message.message) ?? 'Artifact fetch failed')));
           return;

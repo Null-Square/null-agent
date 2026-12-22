@@ -45,8 +45,23 @@ export const resolveRunnerSessionBindingFromFlags = (
 export const resolveRunnerSessionBinding = (session: Pick<SessionState, 'flags'>): RunnerSessionBinding =>
   resolveRunnerSessionBindingFromFlags(session.flags);
 
-export const isScopeRunnerBinding = (binding: RunnerSessionBinding): boolean =>
+export const isScopeRunnerBinding = (
+  binding: RunnerSessionBinding,
+): binding is RunnerSessionBinding & { runnerId: string } =>
   binding.executionTarget === 'scope_runner' && typeof binding.runnerId === 'string' && binding.runnerId.length > 0;
+
+/** Knows which private runners are connected right now (RunnerConnectionRegistry). */
+export type RunnerConnections = { isConnected(runnerId: string): boolean };
+
+/** The private runner a session works on, when it is not there to take commands. */
+export const findMissingRunner = (
+  flags: SessionFlags | Record<string, unknown> | null | undefined,
+  connections: RunnerConnections | undefined,
+): { id: string; name: string | null } | null => {
+  const binding = resolveRunnerSessionBindingFromFlags(flags);
+  if (!connections || !isScopeRunnerBinding(binding) || connections.isConnected(binding.runnerId)) return null;
+  return { id: binding.runnerId, name: binding.runnerName };
+};
 
 const normalizeRunnerWorkspaceKeyPart = (value: string): string =>
   value.trim().replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
