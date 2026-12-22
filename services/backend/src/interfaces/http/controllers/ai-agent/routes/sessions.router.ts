@@ -14,11 +14,12 @@ import {
   ensureSessionExists,
 } from './helpers/sessionAccess';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
-import type { SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
+import type { SessionState } from '@/domains/agent-brain/domain/types';
 import {
   SessionResponseBuilder, 
   type SessionUsageDTO as ResponseBuilderSessionUsageDTO,
 } from '../services/SessionResponseBuilder';
+import { reportCover, reportImages } from '../services/sessionReportPdf';
 import {
   type SessionControllerContext,
   SessionCrudController,
@@ -29,12 +30,11 @@ import {
 import { logger as appLogger } from '@/shared/logger';
 import { z } from 'zod';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
-import { ErrorFactory, toAppError, sendApiError, ERROR_CODES } from '@/shared/errors';
+import { ErrorFactory, sendApiError, ERROR_CODES } from '@/shared/errors';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import { createPlatformKernel, type PlatformKernel } from '@/app/platform/kernel';
 import { db } from '@/db/client';
-import { runs, scopes as scopesTable, organizations } from '@/db/schema';
-import { eq, or } from 'drizzle-orm';
+import { findReportRun } from '@/domains/security-ops/runs/findReportRun';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { ScopeAwareChatContextService } from '@/domains/security-ops/chat/ScopeAwareChatContextService';
@@ -45,94 +45,12 @@ import {
 import { writeWorkbenchActionTrace } from './helpers/workbenchLifecycle';
 import { auditOwnRequest } from '../../auditRequest';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PDF_REPORT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const PDF_REPORT_IMAGE_MIME_TYPES = new Map<string, string>([
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.webp', 'image/webp'],
-  ['.gif', 'image/gif'],
-]);
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
-
-const normalizeArtifactReportPath = (artifact: SessionArtifact): string =>
-  (artifact.originalName || artifact.filePath || '').replace(/\\/g, '/');
-
-const getPdfReportImageMimeType = (artifact: SessionArtifact): string | undefined => {
-  const name = normalizeArtifactReportPath(artifact).toLowerCase();
-  const extension = path.extname(name);
-  return PDF_REPORT_IMAGE_MIME_TYPES.get(extension);
-};
-
-const isPdfReportImageArtifact = (artifact: SessionArtifact): boolean => {
-  const name = normalizeArtifactReportPath(artifact).toLowerCase();
-  return (
-    name.startsWith('.artifacts/browser/screenshots/') ||
-    name.includes('/.artifacts/browser/screenshots/')
-  ) && Boolean(getPdfReportImageMimeType(artifact));
-};
 
 type SessionsRouterOptions = {
   appRole?: string;
   enableWorkers?: boolean;
-};
-
-type PdfReportRunCoverRow = {
-  runTitle: string | null;
-  runGoal: string | null;
-  scopeName: string | null;
-  orgName: string | null;
-};
-
-const truncatePdfSubtitle = (value: string | null | undefined): string | undefined => {
-  if (!value || value.length === 0) return undefined;
-  return value.length > 80 ? `${value.substring(0, 77)}...` : value;
-};
-
-const getStringProp = (record: Record<string, unknown> | undefined, key: string): string | undefined => {
-  if (!record) return undefined;
-  const prop = record[key];
-  return typeof prop === 'string' ? prop : undefined;
-};
-
-const getSessionStringProp = (session: SessionState | undefined, key: string): string | undefined => {
-  if (!session) {
-    return undefined;
-  }
-  const record = session as unknown as Record<string, unknown>;
-  return getStringProp(record, key);
-};
-
-export const resolvePdfReportCoverMetadata = (params: {
-  session?: SessionState;
-  dbSession?: { title?: string | null; createdAt?: Date | string | number | null } | null;
-  runRow?: PdfReportRunCoverRow;
-}): {
-  title: string;
-  taskName?: string;
-  clientOrgName?: string;
-  createdAt: Date;
-} => {
-  const runSubtitle = params.runRow?.scopeName ?? truncatePdfSubtitle(params.runRow?.runGoal);
-  const sessionTaskName =
-    getSessionStringProp(params.session, 'taskName') ?? params.session?.profileKey ?? undefined;
-  const title =
-    params.runRow?.runTitle
-    ?? params.session?.title
-    ?? params.dbSession?.title
-    ?? params.runRow?.scopeName
-    ?? truncatePdfSubtitle(params.runRow?.runGoal)
-    ?? 'Security Assessment';
-
-  return {
-    title,
-    taskName: params.runRow ? runSubtitle : sessionTaskName,
-    clientOrgName: params.runRow?.orgName ?? undefined,
-    createdAt: params.dbSession?.createdAt ? new Date(params.dbSession.createdAt) : new Date(),
-  };
 };
 
 export type SessionsRouterDeps = AgentApiServices & {
@@ -414,9 +332,7 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
 
   /**
    * GET /sessions/:sessionId/report/pdf
-   * Generate and download a branded PDF report from the session's report.md artifact.
-   * 
-   * Rate limited: This endpoint is CPU-intensive.
+   * The report of a session as a PDF: its report.md, or what its code review concluded.
    */
   router.get(
     '/sessions/:sessionId/report/pdf',
@@ -428,134 +344,36 @@ export const sessionsRouter = (services: SessionsRouterDeps, options: SessionsRo
         sessionId,
         authedReq,
       );
-      const reportArtifact = artifacts.find((item) => item.originalName?.toLowerCase() === 'report.md');
-      if (!reportArtifact) {
-        throw ErrorFactory.resource.notFound('report', sessionId, { 
-          context: { sessionId, message: 'No report.md artifact found for this session' } 
-        });
-      }
-
-      // Read report content
-      const { content: markdown } = await responseBuilder.readArtifactContent(sessionId, reportArtifact);
-      if (!markdown) {
-        throw ErrorFactory.resource.notFound('report content', sessionId, {
-          context: { sessionId, message: 'Report content is empty' }
-        });
-      }
-
-      // Import PDF service dynamically to avoid loading Puppeteer on every request
-      const { getPdfReportService } = await import('@/shared/pdf');
-      const pdfService = getPdfReportService();
-
-      // Get session metadata for the cover page
-      const dbSession = await sessionRepository.findById(sessionId);
-
-      // Resolve the run + scope + client org behind this session for the cover.
-      // Sessions can be linked as the primary run session, the planner session, or the executor session.
-      let runRow:
-        | {
-            runId: string;
-            runTitle: string | null;
-            runGoal: string | null;
-            scopeName: string | null;
-            orgName: string | null;
-          }
-        | undefined;
-
-      if (UUID_RE.test(sessionId)) {
-        [runRow] = await db
-          .select({
-            runId: runs.id,
-            runTitle: runs.title,
-            runGoal: runs.goal,
-            scopeName: scopesTable.name,
-            orgName: organizations.name,
-          })
-          .from(runs)
-          .leftJoin(scopesTable, eq(scopesTable.id, runs.scopeId))
-          .leftJoin(organizations, eq(organizations.id, runs.organizationId))
-          .where(
-            or(
-              eq(runs.sessionId, sessionId),
-              eq(runs.plannerSessionId, sessionId),
-              eq(runs.executorSessionId, sessionId),
-            ),
-          )
-          .limit(1);
-      }
-
-      const { title, taskName, clientOrgName, createdAt } = resolvePdfReportCoverMetadata({
-        session,
-        dbSession,
-        runRow,
+      const run = await findReportRun(db, sessionId);
+      const reportFile = artifacts.find((item) => item.originalName?.toLowerCase() === 'report.md');
+      const report = run?.codeReviewReport ?? (reportFile && {
+        markdown: (await responseBuilder.readArtifactContent(sessionId, reportFile)).content,
+        writtenAt: new Date(reportFile.createdAt),
       });
-      const imageAssets: Array<{ sourcePaths: string[]; dataUrl: string }> = [];
-      for (const artifact of artifacts.filter(isPdfReportImageArtifact)) {
-        const mimeType = getPdfReportImageMimeType(artifact);
-        if (!mimeType) {
-          continue;
-        }
-        if (typeof artifact.sizeBytes === 'number' && artifact.sizeBytes > PDF_REPORT_IMAGE_MAX_BYTES) {
-          log.warn(
-            { sessionId, artifactId: artifact.id, sizeBytes: artifact.sizeBytes },
-            'Skipping oversized report PDF image artifact',
-          );
-          continue;
-        }
+      if (!report?.markdown) throw ErrorFactory.resource.notFound('report', sessionId, { context: { sessionId } });
 
-        try {
-          const buffer = await responseBuilder.readArtifact(sessionId, artifact, session?.workspaceDir);
-          if (buffer.length > PDF_REPORT_IMAGE_MAX_BYTES) {
-            log.warn(
-              { sessionId, artifactId: artifact.id, sizeBytes: buffer.length },
-              'Skipping oversized report PDF image artifact',
-            );
-            continue;
-          }
-
-          imageAssets.push({
-            sourcePaths: [
-              artifact.id ? `artifact:${artifact.id}` : '',
-              artifact.originalName,
-              artifact.filePath,
-              normalizeArtifactReportPath(artifact).replace(/^sessions\/[^/]+\//, ''),
-            ].filter((value): value is string => Boolean(value)),
-            dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}`,
-          });
-        } catch (error) {
-          log.warn(
-            { err: toAppError(error), sessionId, artifactId: artifact.id },
-            'Failed to inline report PDF image artifact',
-          );
-        }
-      }
-
-      // Generate PDF
-      const pdfBuffer = await pdfService.generateReport({
-        markdown,
+      const cover = reportCover({
         sessionId,
-        title,
-        taskName,
-        createdAt,
-        userId: session?.userId,
-        clientOrgName,
-        classification: 'CONFIDENTIAL',
-        imageAssets,
+        sessionTitle: session?.title ?? (await sessionRepository.findById(sessionId))?.title,
+        run,
+        organizationName: run ? undefined : (await organizationService.getForUser(authedReq.user!.id)).name,
+        writtenAt: report.writtenAt,
       });
+      const images = await reportImages(sessionId, artifacts, (artifact) =>
+        responseBuilder.readArtifact(sessionId, artifact, session?.workspaceDir));
 
-      // Set response headers for PDF download
-      const safeTitle = title.replace(/[^a-zA-Z0-9-_]/g, '_').substring(0, 50);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="report-${safeTitle}-${sessionId.substring(0, 8)}.pdf"`);
-      res.setHeader('Content-Length', pdfBuffer.length);
+      // Loaded here, so that the server does not start with Puppeteer in its memory.
+      const { getPdfReportService } = await import('@/shared/pdf');
+      const pdf = await getPdfReportService().generateReport({ markdown: report.markdown, cover, images });
 
       await auditOwnRequest(req, {
         action: 'report.exported',
-        resourceType: runRow ? 'run' : 'session',
-        resourceId: runRow?.runId ?? sessionId,
-        changes: { after: { format: 'pdf', title, sessionId } },
+        resourceType: run ? 'run' : 'session',
+        resourceId: run?.id ?? sessionId,
+        changes: { after: { format: 'pdf', title: cover.title, sessionId } },
       });
-      res.send(pdfBuffer);
+      const fileName = cover.title.replace(/[^\p{L}\p{N}-]+/gu, '_').slice(0, 50);
+      res.attachment(`report-${fileName}-${sessionId.slice(0, 8)}.pdf`).send(pdf);
     }),
   );
 

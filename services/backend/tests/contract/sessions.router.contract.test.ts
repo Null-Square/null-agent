@@ -4,10 +4,7 @@ import path from 'path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import {
-  resolvePdfReportCoverMetadata,
-  sessionsRouter,
-} from '@/interfaces/http/controllers/ai-agent/routes/sessions.router';
+import { sessionsRouter } from '@/interfaces/http/controllers/ai-agent/routes/sessions.router';
 import { streamRouter } from '@/interfaces/http/controllers/ai-agent/routes/stream.router';
 import { approvalsRouter } from '@/interfaces/http/controllers/ai-agent/routes/approvals.router';
 import { errorHandler } from '@/interfaces/http/controllers/ai-agent/middleware/errors';
@@ -55,6 +52,8 @@ const pdfMocks = vi.hoisted(() => ({
   generateReport: vi.fn(),
 }));
 
+const runMocks = vi.hoisted(() => ({ findReportRun: vi.fn() }));
+
 const persistenceMocks = vi.hoisted(() => ({
   listByUser: vi.fn(),
   findById: vi.fn(),
@@ -96,6 +95,18 @@ vi.mock('@/domains/agent-brain/application/services/SessionSummaryService', () =
     generateSummary = summaryMocks.generateSummary;
   },
 }));
+
+vi.mock('@/domains/security-ops/organization/OrganizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/domains/security-ops/organization/OrganizationService')>();
+  return {
+    ...original,
+    OrganizationService: class extends original.OrganizationService {
+      override getForUser = vi.fn().mockResolvedValue({ id: 'org-1', name: 'Acme Security' });
+    },
+  };
+});
+
+vi.mock('@/domains/security-ops/runs/findReportRun', () => ({ findReportRun: runMocks.findReportRun }));
 
 vi.mock('@/shared/pdf', () => ({
   getPdfReportService: () => ({
@@ -1728,39 +1739,30 @@ describe('sessions.router contract', () => {
     expect(pdfMocks.generateReport).toHaveBeenCalledWith(
       expect.objectContaining({
         markdown: 'report markdown',
-        sessionId: 's-pdf',
-        title: 'My Report',
+        cover: expect.objectContaining({ title: 'My Report', issuer: 'Acme Security', reference: 'S-PDF' }),
       }),
     );
   });
 
-  it('prefers linked run metadata over executor resume titles for report PDFs', () => {
-    const cover = resolvePdfReportCoverMetadata({
-      session: {
-        id: 'session-1',
-        title: 'Continue the reporting phase from the saved checkpoint',
-        profileKey: 'phase:reporting',
-        flags: {},
-      } as any,
-      dbSession: {
-        title: 'Continue working',
-        createdAt: new Date('2026-06-01T00:00:00.000Z'),
-      },
-      runRow: {
-        runTitle: 'NIST CSF 2.0 Readiness Assessment - infert.co Production Scope',
-        runGoal: 'Assess NIST CSF readiness for infert.co after a credit-exhausted resume.',
-        scopeName: 'production',
-        orgName: 'INFERT',
-      },
+  it('prints what a code review concluded, which is no file of its session', async () => {
+    persistenceMocks.listBySession.mockResolvedValue([]);
+    persistenceMocks.findById.mockResolvedValue({ id: 's-review', createdAt: new Date('2024-01-01T00:00:00Z') });
+    runMocks.findReportRun.mockResolvedValueOnce({
+      id: 'run-1', title: 'Review of the shop', goal: 'Review it', scopeName: 'Web shop', organizationName: 'Acme',
+      codeReviewReport: { markdown: '# Code Review Report', writtenAt: new Date('2026-03-04T00:00:00Z') },
+    });
+    const { services } = buildServices({
+      id: 's-review', userId: 'user-1', createdAt: Date.now(), lastActive: Date.now(), mode: 'automated',
+      messages: [], plan: [], flags: {}, title: 'Executor', artifacts: [],
     });
 
-    expect(cover).toMatchObject({
-      title: 'NIST CSF 2.0 Readiness Assessment - infert.co Production Scope',
-      taskName: 'production',
-      clientOrgName: 'INFERT',
-    });
-    expect(cover.title).not.toContain('Continue');
-    expect(cover.taskName).not.toContain('phase:reporting');
+    const res = await request(buildApp(services, 'user-1')).get('/sessions/s-review/report/pdf');
+
+    expect(res.status).toBe(200);
+    expect(pdfMocks.generateReport).toHaveBeenCalledWith(expect.objectContaining({
+      markdown: '# Code Review Report',
+      cover: expect.objectContaining({ title: 'Review of the shop', date: new Date('2026-03-04T00:00:00Z') }),
+    }));
   });
 
   it('passes browser screenshot artifacts as inline image assets for report PDF generation', async () => {
@@ -1811,7 +1813,7 @@ describe('sessions.router contract', () => {
     expect(pdfMocks.generateReport).toHaveBeenCalledWith(
       expect.objectContaining({
         markdown: '![Browser screenshot](.artifacts/browser/screenshots/login.png)',
-        imageAssets: [
+        images: [
           expect.objectContaining({
             dataUrl: 'data:image/png;base64,AQID',
             sourcePaths: expect.arrayContaining([
