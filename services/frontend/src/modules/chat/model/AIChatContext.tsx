@@ -58,13 +58,6 @@ import { useQueryClient } from '@tanstack/react-query';
 export type { AIChatState, AIChatAction } from './chatReducer';
 export { aiChatReducer, initialState } from './chatReducer';
 
-const API_DEFAULT_BASE = '';
-
-const resolveApiBase = (): string =>
-  typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
-    ? import.meta.env.VITE_API_BASE_URL
-    : API_DEFAULT_BASE;
-
 const toSessionUsageConfig = (
   snapshot: ChatSessionSnapshot | undefined,
 ): AIChatConfig['usage'] | undefined => {
@@ -271,7 +264,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
     resetCoalescers,
   } = useStreamCoalescer({ dispatch });
 
-  const apiBase = useMemo(resolveApiBase, []);
 
   const { toastMessage, pushToast, clearToast } = useToast();
   const notifier = useNotifier();
@@ -299,7 +291,6 @@ export const AIChatProvider: React.FC<AIChatProviderProps> = ({
     assistantMessageRef,
     pendingUserMessagesRef,
   } = useChatStreaming({
-    apiBase,
     addMessage,
     dispatch,
     dispatchMany,

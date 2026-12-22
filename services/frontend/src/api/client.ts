@@ -16,15 +16,6 @@ import type { paths } from './schema';
 import { serverFetch } from '@shared/lib/serverReachability';
 import { metrics } from '@shared/lib/metrics';
 
-const getBaseUrl = () => {
-    // The app's own address: the dev server and nginx pass /api to the backend, so the owner
-    // cookie rides along on every call.
-    return import.meta.env.VITE_API_BASE_URL || '';
-};
-
-// Export base URL for SSE and other non-fetch use cases
-export const apiBaseUrl = getBaseUrl().replace(/\/+$/, '');
-
 // 429 is deliberately absent. The server is healthy and asking us to slow
 // down, so retrying spends the next window's budget and makes the limit
 // stickier. Worse, the retry sleeps on the server's Retry-After — the honest
@@ -76,10 +67,10 @@ const appFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
 };
 
 /**
- * Typed API client - all endpoints and responses are type-checked
+ * Typed API client: all endpoints and responses are type-checked. It calls the app's own address; the
+ * dev server and nginx pass /api on to the backend, which answers no page of another address.
  */
 export const api = createClient<paths>({
-    baseUrl: getBaseUrl(),
     headers: {
         'Content-Type': 'application/json',
     },

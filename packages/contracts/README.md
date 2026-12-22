@@ -80,17 +80,6 @@ if (apiError.isCreditsError) {
 import { SSE_EVENTS, SSEEventType } from '@null-ai/contracts';
 ```
 
-### Settings Types
-
-```typescript
-import { 
-  BillingSettings, 
-  NetworkSettings, 
-  EmailSettings,
-  SandboxSettings 
-} from '@null-ai/contracts';
-```
-
 ## All Exports
 
 | Category | Types | Utilities |
@@ -100,7 +89,6 @@ import {
 | **Message** | `ChatMessage`, `MessageRole`, `MessageStatus` | `validateMessages()` |
 | **Artifact** | `SessionArtifact`, `StorageType` | `validateArtifacts()` |
 | **Usage** | `UsageStats` | — |
-| **Settings** | 8 settings types | Zod schemas |
 | **Stream** | `SSEEventType`, `SSEEvent` | `SSE_EVENTS` constant |
 | **Errors** | `ErrorCodeValue`, `ErrorMetadata`, `ClientApiError` | `getErrorMetadata()`, `isRetryableCode()`, `parseClientApiError()` |
 | **Support** | `SupportTicket`, `CreateTicketRequest` | Zod schemas |

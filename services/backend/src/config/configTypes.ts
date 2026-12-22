@@ -59,12 +59,6 @@ export type TraceConfigLayer = {
   // REMOVED Dec 2025: keepLocalCopy, localMirrorPath - unused
 };
 
-export type NetworkConfigLayer = {
-  corsAllowedOrigins: string[];
-  allowOutbound?: boolean;
-  outboundAllowlist?: string[];
-};
-
 export type WorkspaceConfigLayer = {
   maxBytesPerWorkspace?: number;
   rootDir: string;
@@ -154,7 +148,6 @@ export type ResolvedConfig = {
   policy?: PolicyConfigLayer;
   automation: AutomationConfigLayer;
   trace: TraceConfigLayer;
-  network: NetworkConfigLayer;
   workspace: WorkspaceConfigLayer;
   manifests: ManifestsConfigLayer;
   webSearch: WebSearchConfigLayer;

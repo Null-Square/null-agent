@@ -7,7 +7,6 @@ import {
   SESSION_EXECUTION_CONDITIONS,
   type SessionExecutionReadModel,
 } from '@null-ai/contracts';
-import { apiBaseUrl } from '@shared/api';
 import { toastService } from '@shared/services/toastService';
 import { describeError } from '@/shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
@@ -78,7 +77,7 @@ export const useSessionActions = (): SessionActionsHook => {
     else setIsStarting(true);
     try {
       const response = await serverFetch(
-        `${apiBaseUrl}/api/ai-agent/sessions/${encodeURIComponent(sessionId)}/${action}`,
+        `/api/ai-agent/sessions/${encodeURIComponent(sessionId)}/${action}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' } },
       );
       const data = await response.json().catch(() => ({})) as Record<string, unknown>;

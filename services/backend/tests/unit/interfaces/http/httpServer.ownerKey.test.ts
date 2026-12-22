@@ -34,7 +34,6 @@ vi.mock('@/shared/openapi', () => ({
 
 const appContext = {
   config: {
-    network: { corsAllowedOrigins: ['*.localhost', '127.0.0.1'] },
     trace: {
       traceLogsRoot: 'storage/traces',
       traceInlineLimit: 0,

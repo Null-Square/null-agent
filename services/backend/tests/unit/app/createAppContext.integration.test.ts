@@ -214,9 +214,6 @@ vi.mock('@/domains/platform/models/ModelService', () => ({
   })),
 }));
 
-vi.mock('@/domains/platform/settings/networkSettings', () => ({
-  getNetworkSettings: vi.fn(async () => ({ corsAllowedOrigins: [], allowOutbound: true, outboundAllowlist: [] })),
-}));
 vi.mock('@/domains/platform/settings/sandboxSettings', () => ({
   getSandboxSettings: vi.fn(async () => ({
     devUnsafe: false,

@@ -6,8 +6,6 @@
 import { toApiError, type ApiError } from '@shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 
-export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
-
 const safeJson = async (response: Response): Promise<unknown | null> => {
   try {
     return await response.json();
@@ -34,7 +32,7 @@ export const api = {
     url: string,
     config?: { params?: Record<string, unknown>; responseType?: 'blob' | 'json' }
   ): Promise<AxiosLikeResponse<T>> {
-    let fullUrl = `${apiBaseUrl}/api${url}`;
+    let fullUrl = `/api${url}`;
     if (config?.params) {
       const searchParams = new URLSearchParams();
       Object.entries(config.params).forEach(([key, value]) => {
@@ -67,10 +65,9 @@ export const api = {
   async post<T = unknown>(
     url: string,
     body?: FormData | JsonRequestBody,
-    config?: { headers?: Record<string, string>; baseURL?: string }
+    config?: { headers?: Record<string, string> }
   ): Promise<AxiosLikeResponse<T>> {
-    const baseURL = config?.baseURL || `${apiBaseUrl}/api`;
-    const fullUrl = `${baseURL}${url}`;
+    const fullUrl = `/api${url}`;
 
     const isFormData = body instanceof FormData;
     const headers: HeadersInit = {
@@ -94,7 +91,7 @@ export const api = {
   },
 
   async delete<T = unknown>(url: string): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
     const response = await serverFetch(fullUrl, {
       method: 'DELETE',
@@ -110,7 +107,7 @@ export const api = {
   },
 
   async put<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
     const response = await serverFetch(fullUrl, {
       method: 'PUT',
@@ -130,7 +127,7 @@ export const api = {
   },
 
   async patch<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
     const response = await serverFetch(fullUrl, {
       method: 'PATCH',

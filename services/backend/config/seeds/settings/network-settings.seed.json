@@ -1,8 +1,0 @@
-{
-  "allowOutbound": true,
-  "outboundAllowlist": [],
-  "corsAllowedOrigins": [
-    "*.localhost",
-    "127.0.0.1"
-  ]
-}

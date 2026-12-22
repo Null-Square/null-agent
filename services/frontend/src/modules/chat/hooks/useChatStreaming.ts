@@ -36,7 +36,6 @@ import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workben
 
 const swallowError = (): void => {};
 export interface UseChatStreamingOptions {
-  apiBase: string;
   addMessage: (message: AIChatMessageInput) => string;
   dispatch: Dispatch;
   dispatchMany: (actions: RootAction[]) => void;
@@ -127,7 +126,6 @@ const mergeSnapshotTimelineEntry = (
 };
 
 export const useChatStreaming = ({
-  apiBase,
   addMessage,
   dispatch,
   dispatchMany,
@@ -224,8 +222,7 @@ export const useChatStreaming = ({
             eventSourceRef.current = null;
           }
 
-          const url = `${apiBase}/api/ai-agent/sessions/${encodeURIComponent(session)}/stream`;
-          const source = new EventSource(url);
+          const source = new EventSource(`/api/ai-agent/sessions/${encodeURIComponent(session)}/stream`);
           eventSourceRef.current = source;
           isConnectingRef.current = true;
           const markStreamActivity = (kind: 'event' | 'ping' = 'event') => {
@@ -790,7 +787,6 @@ export const useChatStreaming = ({
     },
     [
       addMessage,
-      apiBase,
       dispatch,
       dispatchMany,
       flushCoalescedUpdates,

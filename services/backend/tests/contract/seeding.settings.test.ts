@@ -5,13 +5,11 @@ import path from 'path';
  * Settings Seed Schema Validation Tests
  * 
  * Tests for the settings seeding schemas including:
- * - Network settings (CORS origins, outbound allowlist)
  * - Task input schema from contracts
  */
 
 
 import {
-  NetworkSettingsSeedSchema,
   RuntimeSettingsSeedSchema,
   TraceSettingsSeedSchema,
   SandboxSettingsSeedSchema,
@@ -19,38 +17,6 @@ import {
   TokenGuardSettingsSeedSchema,
   WebSearchSettingsSeedSchema,
 } from '@/app/seeding/schemas';
-
-describe('Network Settings Seed Schema', () => {
-  describe('valid inputs', () => {
-    it('should accept complete network settings', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({
-        allowOutbound: true,
-        outboundAllowlist: ['api.example.com'],
-        corsAllowedOrigins: ['*.localhost', '*.nullsquare.net'],
-      });
-      
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.allowOutbound).toBe(true);
-        expect(result.data.corsAllowedOrigins).toEqual(['*.localhost', '*.nullsquare.net']);
-      }
-    });
-
-    it('should allow empty outbound allowlist', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({
-        allowOutbound: false,
-        outboundAllowlist: [],
-        corsAllowedOrigins: ['*.localhost'],
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject missing settings', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({});
-      expect(result.success).toBe(false);
-    });
-  });
-});
 
 describe('Runtime Settings Seed Schema', () => {
   it('should accept valid runtime settings', () => {
@@ -142,21 +108,6 @@ describe('Sandbox Settings Seed Schema', () => {
 });
 
 describe('Seed File Format Validation', () => {
-  it('should match network-settings.seed.json format', () => {
-    // This matches the actual seed file format
-    const seedData = {
-      allowOutbound: true,
-      outboundAllowlist: [],
-      corsAllowedOrigins: [
-        '*.localhost',
-        '*.nullsquare.net',
-      ],
-    };
-    
-    const result = NetworkSettingsSeedSchema.safeParse(seedData);
-    expect(result.success).toBe(true);
-  });
-
   it('should match web-search-settings.seed.json format without storing a secret', () => {
     const seedData = {
       provider: 'tavily',

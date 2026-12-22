@@ -7,7 +7,6 @@ vi.mock('@shared/api', () => ({
     GET: vi.fn(),
   },
   authenticatedFetch: vi.fn(),
-  apiBaseUrl: 'http://api.test',
 }));
 
 const mockApi = vi.mocked(api);

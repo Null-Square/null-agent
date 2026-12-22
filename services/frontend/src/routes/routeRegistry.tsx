@@ -1,9 +1,9 @@
-import { lazy } from 'react';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { LayoutDashboard, AlertTriangle, Globe, Play, ShieldCheck } from 'lucide-react';
 import type React from 'react';
 import { matchPath, Navigate } from 'react-router-dom';
+import { lazyPage } from '@shared/lib/lazyPage';
 import type { NavGroup, NavItem } from '@shared/types/navigation';
 
 import { HomePage } from '@modules/dashboard';
@@ -14,34 +14,34 @@ import {
   LegacyFindingDetailRedirect,
 } from '@shared/lib/legacyRouteRedirects';
 
-const OnboardingPage = lazy(() => import('@/routes/Onboarding'));
-const Dashboard = lazy(() => import('@/routes/Dashboard'));
-const Compliance = lazy(() => import('@/routes/Compliance'));
-const ComplianceControl = lazy(() => import('@/routes/ComplianceControl'));
-const Chat = lazy(() => import('@/routes/Chat'));
+const OnboardingPage = lazyPage(() => import('@/routes/Onboarding'));
+const Dashboard = lazyPage(() => import('@/routes/Dashboard'));
+const Compliance = lazyPage(() => import('@/routes/Compliance'));
+const ComplianceControl = lazyPage(() => import('@/routes/ComplianceControl'));
+const Chat = lazyPage(() => import('@/routes/Chat'));
 
-const NotFound = lazy(() => import('@/routes/NotFound'));
+const NotFound = lazyPage(() => import('@/routes/NotFound'));
 
 // SecurityOps routes
-const Risks = lazy(() => import('@/routes/Risks'));
-const ExposureDetail = lazy(() => import('@/routes/ExposureDetail'));
-const FindingDetail = lazy(() => import('@/routes/FindingDetail'));
-const Assets = lazy(() => import('@/routes/Assets'));
-const AssetDetail = lazy(() => import('@/routes/AssetDetail'));
-const Runs = lazy(() => import('@/routes/Runs'));
+const Risks = lazyPage(() => import('@/routes/Risks'));
+const ExposureDetail = lazyPage(() => import('@/routes/ExposureDetail'));
+const FindingDetail = lazyPage(() => import('@/routes/FindingDetail'));
+const Assets = lazyPage(() => import('@/routes/Assets'));
+const AssetDetail = lazyPage(() => import('@/routes/AssetDetail'));
+const Runs = lazyPage(() => import('@/routes/Runs'));
 
-const RunDetail = lazy(() => import('@/routes/RunDetail'));
-const Workbench = lazy(() => import('@/routes/Workbench'));
-const Settings = lazy(() => import('@/routes/Settings'));
-const SettingsOrg = lazy(() => import('@/routes/SettingsOrg'));
-const SettingsScopes = lazy(() => import('@/routes/SettingsScopes'));
-const ScopeDetail = lazy(() => import('@/routes/ScopeDetail'));
-const SettingsRunners = lazy(() => import('@/routes/SettingsRunners'));
-const RunnerDetail = lazy(() => import('@/routes/RunnerDetail'));
-const SettingsAutomations = lazy(() => import('@/routes/SettingsAutomations'));
-const AutomationDetail = lazy(() => import('@/routes/AutomationDetail'));
-const SettingsCredentials = lazy(() => import('@/routes/SettingsCredentials'));
-const SettingsAuditLogs = lazy(() => import('@/modules/settings/ui/SettingsAuditLogs'));
+const RunDetail = lazyPage(() => import('@/routes/RunDetail'));
+const Workbench = lazyPage(() => import('@/routes/Workbench'));
+const Settings = lazyPage(() => import('@/routes/Settings'));
+const SettingsOrg = lazyPage(() => import('@/routes/SettingsOrg'));
+const SettingsScopes = lazyPage(() => import('@/routes/SettingsScopes'));
+const ScopeDetail = lazyPage(() => import('@/routes/ScopeDetail'));
+const SettingsRunners = lazyPage(() => import('@/routes/SettingsRunners'));
+const RunnerDetail = lazyPage(() => import('@/routes/RunnerDetail'));
+const SettingsAutomations = lazyPage(() => import('@/routes/SettingsAutomations'));
+const AutomationDetail = lazyPage(() => import('@/routes/AutomationDetail'));
+const SettingsCredentials = lazyPage(() => import('@/routes/SettingsCredentials'));
+const SettingsAuditLogs = lazyPage(() => import('@/modules/settings/ui/SettingsAuditLogs'));
 
 export type RouteConfig = {
   id: string;

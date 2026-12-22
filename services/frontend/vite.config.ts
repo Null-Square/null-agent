@@ -11,18 +11,13 @@ export default defineConfig(({ mode: _mode }) => ({
     host: "127.0.0.1",
     port: 8081,
     strictPort: true,
+    // As nginx.conf does: the backend sees the Host the browser sent, and compares it with the page.
     proxy: {
-      '/api': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
-        secure: false,
-      },
+      // A private runner keeps one WebSocket open here.
+      '/api/app/runner-agent': { target: 'http://localhost:3001', ws: true },
+      '/api': 'http://localhost:3001',
       // Sign in with ChatGPT returns the browser here; the backend checks the one-time state.
-      '/auth/callback': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
-        secure: false,
-      },
+      '/auth/callback': 'http://localhost:3001',
     },
   },
   plugins: [
@@ -53,6 +48,8 @@ export default defineConfig(({ mode: _mode }) => ({
     },
   },
   build: {
+    // Not the usual "assets": /assets is a page of the app, and nginx would look for a file there.
+    assetsDir: 'static',
     assetsInlineLimit: 0, // Don't inline assets
   },
 }));

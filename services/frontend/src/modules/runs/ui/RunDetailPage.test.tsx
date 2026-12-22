@@ -74,7 +74,6 @@ vi.mock("@modules/sessions/ui/SessionActionButtons", () => ({
 }));
 
 vi.mock("@shared/api", () => ({
-  apiBaseUrl: "http://api.test",
   fetchApi: {
     get: vi.fn(),
   },

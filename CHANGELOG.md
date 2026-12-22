@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The list of assessments shows when each one started, and always offers to start the next one.
 - A message of yours that did not arrive is marked "Not sent".
 - API: `GET /api/app/runs/{id}/helpers` lists the agents that got a part of the work, over all phases. The PDF of a report is also made for code reviews.
+- API: a web page of another address is refused, the port included, and there are no CORS answers any more. Scripts and command-line tools are not affected. `GET /health/extended` needs the owner key. The web app always calls its own address, so its build option `VITE_API_BASE_URL` is gone.
 - The README's quick start is the clone-and-compose route again until the `null-ai` command is on npm.
 
 ### Fixed
@@ -47,6 +48,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An assessment that failed was shown as "Idle", and phases that never began as failed.
 - The Agents tab forgot the agents of a phase as soon as the next phase began, and showed only the first 100 messages of an agent.
 - PDF reports showed empty boxes in place of emoji and of Chinese, Japanese and Korean text in the Docker install.
+- In the Docker install, reloading the Assets page or opening a link to an asset showed an error page of the web server.
+- A tab that was open during an update could not open further pages. It now loads the new version by itself.
 - A cancelled assessment could come back to life when a late answer from its worker arrived.
 - The `null-ai` command could not be started from a fresh clone.
 - Setup lost its verification instructions after a reload, made a new code when you changed the method, and wiped the description of the organization when it ran again.
@@ -59,6 +62,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A program in the sandbox could read and change files of your computer.** It shares its working folder with the app. When it left a link there (`report.md` pointing to a private key, for example), the app followed that link: it handed the file to the agent, published it with the report, or wrote to it. The list of files to publish could name files outside the folder too, and sub-agents, saved browser sessions, checkpoints and downloads had the same hole. The app no longer follows a link out of a working folder, and the folders of sub-agents are mounted in a way that Docker itself keeps inside.
 - **What a report quotes from a target could run as a script** while its PDF was made, in a browser that ran as root in the backend's container. Quoted markup is now shown as text. That browser runs as `nobody`, does not get the backend's settings and keys, and reaches no network.
 - In the app, a diagram in a text of an agent could run scripts too, and such a text could load pictures from any server, which told that server when you read it. Diagrams are now drawn without scripts, and only screenshots of the assessment itself are shown.
+- **A page of another program on this computer could use the app as you.** A browser sends your sign-in to every port of `localhost`, so a vulnerable practice shop open on `localhost:3000` could have read your results and started assessments. The app now answers its own pages only. A link to it still opens it.
+- The browser gets a second set of rules (a content security policy): only the app's own scripts run, nothing is loaded from or sent to another server, and no other page can frame the app.
 
 ## [3.2.2] - 2026-12-02
 

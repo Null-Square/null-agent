@@ -779,7 +779,7 @@ export interface paths {
         };
         /**
          * Extended health check
-         * @description Returns extended health information including sandbox status and dependencies.
+         * @description Returns extended health information including sandbox status and dependencies. Needs the owner key.
          */
         get: {
             parameters: {

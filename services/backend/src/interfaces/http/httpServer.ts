@@ -1,6 +1,6 @@
 import express, { type Application } from 'express';
-import cors from 'cors';
 import { createLocalHostOnly } from '@/interfaces/http/middleware/localHostOnly';
+import { apiHeaders, docsHeaders } from '@/interfaces/http/middleware/securityHeaders';
 import { ensurePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
 import { appUrl, loadOrCreateOwnerKey } from '@/shared/auth/ownerKey';
 import path from 'path';
@@ -92,126 +92,11 @@ export const createHttpApp = (appContext: AppContext): Application => {
     return value !== 'error';
   };
 
-  const allowedOrigins = [...config.network.corsAllowedOrigins];
-  const normalizeOrigin = (value: string): string => {
-    if (value === '*') {
-      return value;
-    }
-    return value.replace(/\/+$/, '');
-  };
-
-  const normalizedOrigins: string[] = allowedOrigins
-    .map((origin: string) => origin.trim())
-    .map((origin: string) => normalizeOrigin(origin))
-    .filter((origin: string) => origin.length > 0);
-
-  const normalizeHostPattern = (value: string): string => value.trim().toLowerCase();
-  const toHostname = (origin: string): string | null => {
-    try {
-      return new URL(origin).hostname.toLowerCase();
-    } catch {
-      return null;
-    }
-  };
-
-  const allowAllOrigins = normalizedOrigins.includes('*');
-  const hasConfiguredOrigins = normalizedOrigins.length > 0;
-  const originPatterns = normalizedOrigins.filter((origin) => origin === '*' || origin.includes('://'));
-  const hostPatterns = normalizedOrigins.filter((origin) => origin !== '*' && !origin.includes('://'));
-
-  const exactOrigins = new Set(originPatterns.filter((origin) => origin !== '*' && !origin.includes('*')));
-
-  const wildcardRegexes = originPatterns
-    .filter((origin) => origin.includes('*') && origin !== '*')
-    .map((origin: string) => {
-      const escaped = origin
-        .split('*')
-        .map((segment: string) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-      return new RegExp(`^${escaped}$`);
-    });
-
-  const exactHosts = new Set(
-    hostPatterns.filter((pattern) => !pattern.includes('*')).map((pattern) => normalizeHostPattern(pattern)),
-  );
-
-  const wildcardHostMatchers = hostPatterns
-    .filter((pattern) => pattern.includes('*'))
-    .map((pattern) => {
-      const normalizedPattern = normalizeHostPattern(pattern);
-      if (normalizedPattern.startsWith('*.') && !normalizedPattern.slice(2).includes('*')) {
-        const base = normalizedPattern.slice(2);
-        return (hostname: string) => hostname === base || hostname.endsWith(`.${base}`);
-      }
-      const escaped = normalizedPattern
-        .split('*')
-        .map((segment: string) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-      const regex = new RegExp(`^${escaped}$`);
-      return (hostname: string) => regex.test(hostname);
-    });
-
-  const credentialsEnabled = true;
-
-  const matchesAllowedOrigin = (origin: string): boolean => {
-    const normalizedOrigin = normalizeOrigin(origin);
-
-    if (exactOrigins.has(normalizedOrigin)) {
-      return true;
-    }
-
-    if (wildcardRegexes.some((regex) => regex.test(normalizedOrigin))) {
-      return true;
-    }
-
-    const hostname = toHostname(normalizedOrigin);
-    if (hostname) {
-      if (exactHosts.has(hostname)) {
-        return true;
-      }
-      if (wildcardHostMatchers.some((matcher) => matcher(hostname))) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-
-  const corsOptions: cors.CorsOptions = {
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      if (!origin) {
-        return callback(null, true);
-      }
-
-      if (!hasConfiguredOrigins) {
-        return callback(null, true);
-      }
-
-      if (!credentialsEnabled && allowAllOrigins) {
-        return callback(null, true);
-      }
-
-      if (matchesAllowedOrigin(origin)) {
-        return callback(null, true);
-      }
-
-      logger.warn({ origin }, 'CORS blocked origin');
-      return callback(new Error('Not allowed by CORS'));
-    },
-    credentials: credentialsEnabled,
-  };
-
-  // tighten CORS: warn and block wildcard with credentials
-  if (allowAllOrigins && credentialsEnabled) {
-    logger.warn('Wildcard origins are not allowed with credentials. Blocking by default.');
-  }
-
-  // No sign-in, so the first door is the host: only requests addressed to this computer (localHostOnly).
+  // No sign-in, so the first door is where a request goes and comes from: only this computer, only the
+  // app's own pages (localHostOnly). There is no CORS: no other page may read an answer.
+  app.use(apiHeaders);
   app.use(createLocalHostOnly());
   app.use(requestIdMiddleware({ config }));
-
-  app.use(cors(corsOptions));
-  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -435,13 +320,11 @@ export const createHttpApp = (appContext: AppContext): Application => {
   });
   app.use(
     '/api/docs',
+    docsHeaders,
     swaggerUi.serve,
     swaggerUi.setup(openApiSpec, {
       customSiteTitle: 'Null AI API Docs',
       customCss: '.swagger-ui .topbar { display: none }',
-      swaggerOptions: {
-        persistAuthorization: true,
-      },
     }),
   );
 
@@ -519,7 +402,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
     res.status(hasFailures ? 503 : 200).json(status);
   });
 
-  app.get('/health/extended', async (_req, res) => {
+  app.get('/health/extended', authMiddleware, async (_req, res) => {
     const appRole = appContext.appRole ?? 'api';
     const workersEnabled = appContext.enableWorkers ?? false;
     const status: Record<string, unknown> = {

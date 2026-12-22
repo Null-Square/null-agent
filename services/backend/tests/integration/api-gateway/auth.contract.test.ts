@@ -52,7 +52,6 @@ vi.mock('@/shared/openapi', () => ({
 }));
 
 const baseConfig = {
-  network: { corsAllowedOrigins: [] as string[] },
   trace: {
     traceLogsRoot: 'storage/traces',
     traceInlineLimit: 0,

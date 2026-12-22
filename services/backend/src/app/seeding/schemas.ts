@@ -117,14 +117,6 @@ export const ThreatWatchSettingsSeedSchema = z.object({
 
 export type ThreatWatchSettingsSeed = z.infer<typeof ThreatWatchSettingsSeedSchema>;
 
-export const NetworkSettingsSeedSchema = z.object({
-    allowOutbound: z.boolean(),
-    outboundAllowlist: z.array(z.string()),
-    corsAllowedOrigins: z.array(z.string()).min(1),
-});
-
-export type NetworkSettingsSeed = z.infer<typeof NetworkSettingsSeedSchema>;
-
 export const HttpSettingsSeedSchema = z.object({
     logSlowMs: z.number().int().positive(),
     logDebugSampleRate: z.number().min(0).max(1),

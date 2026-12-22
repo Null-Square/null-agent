@@ -2,7 +2,6 @@ import { ConfigService } from '@/config/configService';
 import type { ResolvedConfig } from '@/config/configTypes';
 import { resolveProcessRole } from '@/config/processRole';
 import AgentSessionHistoryService from '@/domains/agent-brain/infrastructure/history/agentSessionHistoryService';
-import { getNetworkSettings } from '@/domains/platform/settings/networkSettings';
 import { getRuntimeSettings } from '@/domains/platform/settings/runtimeSettings';
 import { getSandboxSettings } from '@/domains/platform/settings/sandboxSettings';
 import { getTraceSettings } from '@/domains/platform/settings/traceSettings';
@@ -106,7 +105,6 @@ export type AppContext = {
   orchestrator: OrchestratorAdapter;
   sandboxProfileRegistry: SandboxProfileRegistry;
   redis?: { ping: () => Promise<unknown> } | undefined;
-  networkSettings: Awaited<ReturnType<typeof getNetworkSettings>>;
   sandboxSettings: Awaited<ReturnType<typeof getSandboxSettings>>;
   runtimeSettings: Awaited<ReturnType<typeof getRuntimeSettings>>;
   traceSettings: Awaited<ReturnType<typeof getTraceSettings>>;
@@ -286,9 +284,8 @@ export const createAppContext = async (
   const effectiveConfig = configService.get();
   const envConfig = configService.getEnv();
   const isDev = envConfig.NODE_ENV !== 'production';
-  const [networkSettings, sandboxSettings, runtimeSettings, traceSettings] =
+  const [sandboxSettings, runtimeSettings, traceSettings] =
     await Promise.all([
-      getNetworkSettings(),
       getSandboxSettings(),
       getRuntimeSettings(),
       getTraceSettings(),
@@ -1003,7 +1000,6 @@ export const createAppContext = async (
     checkpointManager,
     orchestrator,
     sandboxProfileRegistry,
-    networkSettings,
     sandboxSettings,
     runtimeSettings,
     traceSettings,

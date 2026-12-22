@@ -62,7 +62,6 @@ const createOptions = (overrides: Partial<Parameters<typeof useChatStreaming>[0]
   const dispatch = vi.fn();
 
   return {
-    apiBase: 'http://localhost:3000',
     addMessage: vi.fn().mockReturnValue('msg-1'),
     dispatch,
     dispatchMany: vi.fn(),

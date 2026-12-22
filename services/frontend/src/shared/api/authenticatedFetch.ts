@@ -13,8 +13,6 @@
 import { toApiError } from '@shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 
-export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
-
 /**
  * Authenticated JSON fetch wrapper
  * 
@@ -27,14 +25,12 @@ export async function authenticatedFetch<T>(
   url: string,
   options?: RequestInit
 ): Promise<T> {
-  const fullUrl = url.startsWith('http') ? url : `${apiBaseUrl}${url}`;
-
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options?.headers,
   };
 
-  const response = await serverFetch(fullUrl, {
+  const response = await serverFetch(url, {
     ...options,
     headers,
   });
@@ -66,14 +62,12 @@ export async function authenticatedFormDataFetch<T>(
     headers?: Record<string, string>;
   }
 ): Promise<T> {
-  const fullUrl = url.startsWith('http') ? url : `${apiBaseUrl}${url}`;
-
   // Don't set Content-Type for FormData - browser will set it with boundary
   const headers: HeadersInit = {
     ...options?.headers,
   };
 
-  const response = await serverFetch(fullUrl, {
+  const response = await serverFetch(url, {
     method: 'POST',
     ...options,
     headers,

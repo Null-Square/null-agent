@@ -1,6 +1,5 @@
 import path from 'path';
 import { type AppConfigEnv, loadAppConfig, workspaceRootDir } from './configSchema';
-import { getNetworkSettings } from '@/domains/platform/settings/networkSettings';
 import { getSandboxSettings } from '@/domains/platform/settings/sandboxSettings';
 import { getRuntimeSettings } from '@/domains/platform/settings/runtimeSettings';
 import { getTraceSettings } from '@/domains/platform/settings/traceSettings';
@@ -50,12 +49,11 @@ export class ConfigService {
     // REMOVED Dec 2025: SANDBOX_HOST_FALLBACK check - removed from schema
     // Batch-fetch all settings in a single DB query, then let individual getters hit cache
     await settingsService.preload([
-      'network', 'sandbox', 'runtime', 'trace',
+      'sandbox', 'runtime', 'trace',
       'automation', 'http',
       'web_search', 'token_guard', 'session_lifecycle',
     ]);
     const [
-      networkSettings,
       sandboxSettings,
       runtimeSettings,
       traceSettings,
@@ -65,7 +63,6 @@ export class ConfigService {
       tokenGuardSettings,
       sessionLifecycleSettings,
     ] = await Promise.all([
-      getNetworkSettings(),
       getSandboxSettings(),
       getRuntimeSettings(),
       getTraceSettings(),
@@ -143,11 +140,6 @@ export class ConfigService {
         s3FlushMaxEvents: env.TRACE_S3_FLUSH_MAX_EVENTS ?? 25,
         // REMOVED Dec 2025: keepLocalCopy, localMirrorPath (unused)
       },
-      network: {
-        corsAllowedOrigins: requireSetting(networkSettings.corsAllowedOrigins, 'network.corsAllowedOrigins'),
-        allowOutbound: requireSetting(networkSettings.allowOutbound, 'network.allowOutbound'),
-        outboundAllowlist: requireSetting(networkSettings.outboundAllowlist, 'network.outboundAllowlist'),
-      },
       workspace: {
         maxBytesPerWorkspace: env.WORKSPACE_MAX_BYTES,
         rootDir: workspaceRoot,
@@ -224,7 +216,6 @@ export class ConfigService {
       policy: mergeLayer(this.snapshot.policy ?? {}, overrides.policy),
       automation: mergeLayer(this.snapshot.automation, overrides.automation),
       trace: mergeLayer(this.snapshot.trace, overrides.trace),
-      network: mergeLayer(this.snapshot.network, overrides.network),
       workspace: mergeLayer(this.snapshot.workspace, overrides.workspace),
       manifests: mergeLayer(this.snapshot.manifests, overrides.manifests),
       webSearch: mergeLayer(this.snapshot.webSearch, overrides.webSearch),

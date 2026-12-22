@@ -5,7 +5,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
-import { authenticatedFetch, fetchApiBaseUrl as apiBaseUrl } from '@shared/api';
+import { authenticatedFetch } from '@shared/api';
 import { toApiError } from '@shared/lib/apiError';
 import { serverFetch } from '@shared/lib/serverReachability';
 import { validateArtifacts } from '@shared/lib/validators';
@@ -27,13 +27,13 @@ export const fetchArtifactContent = async (
   artifactId: string,
 ): Promise<string | undefined> => {
   const data = await authenticatedFetch<ArtifactContentResponse>(
-    `${apiBaseUrl}/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/content`
+    `/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/content`
   );
   return data?.content;
 };
 
 export const downloadArtifactUrl = (sessionId: string, artifactId: string): string =>
-  `${apiBaseUrl}/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/download`;
+  `/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/download`;
 
 export const downloadArtifactBlob = async (
   sessionId: string,

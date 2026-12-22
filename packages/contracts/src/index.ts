@@ -96,22 +96,6 @@ export {
   validateArtifacts,
 } from './artifact/types.js';
 
-// Settings types and schemas
-export {
-  type NetworkSettings,
-  type SandboxSettings,
-  type RuntimeSettings,
-  type TraceSettings,
-  type GuardrailSettings,
-  type SettingsCategory,
-  networkSettingsSchema,
-  sandboxSettingsSchema,
-  runtimeSettingsSchema,
-  traceSettingsSchema,
-  guardrailSettingsSchema,
-  SETTINGS_CATEGORIES,
-} from './settings/types.js';
-
 // Model selection categories
 export {
   type ModelCategory,

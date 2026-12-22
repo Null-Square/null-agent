@@ -166,17 +166,11 @@ export const streamRouter = (services: AgentApiServices): Router => {
       ensureSessionExists(session, sessionId);
       ensureSessionAccess(session, authedReq);
 
-      const allowedOrigin = res.getHeader('access-control-allow-origin');
-      const headers: Record<string, string> = {
+      res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-      };
-      if (allowedOrigin) {
-        headers['Access-Control-Allow-Origin'] = String(allowedOrigin);
-      }
-
-      res.writeHead(200, headers);
+      });
       res.flushHeaders?.();
 
       try {

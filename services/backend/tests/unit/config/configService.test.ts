@@ -5,7 +5,6 @@ import type * as ConfigSchema from '@/config/configSchema';
 // We use vi.mock() with factory functions at the top level
 
 const mockLoadAppConfig = vi.fn();
-const mockGetNetworkSettings = vi.fn();
 const mockGetSandboxSettings = vi.fn();
 const mockGetRuntimeSettings = vi.fn();
 const mockGetTraceSettings = vi.fn();
@@ -21,10 +20,6 @@ const mockSettingsPreload = vi.fn(async () => {});
 vi.mock('@/config/configSchema', async (importOriginal) => ({
   ...(await importOriginal<typeof ConfigSchema>()),
   loadAppConfig: mockLoadAppConfig,
-}));
-
-vi.mock('@/domains/platform/settings/networkSettings', () => ({
-  getNetworkSettings: mockGetNetworkSettings,
 }));
 
 vi.mock('@/domains/platform/settings/sandboxSettings', () => ({
@@ -74,11 +69,6 @@ vi.mock('@/domains/platform/settings/SettingsService', () => ({
 const originalEnv = { ...process.env };
 
 const mockSettings = () => {
-  const networkSettings = {
-    corsAllowedOrigins: ['https://example.com'],
-    allowOutbound: false,
-    outboundAllowlist: [],
-  };
   const sandboxSettings = {
     devUnsafe: false,
     cpuQuota: 1,
@@ -138,7 +128,6 @@ const mockSettings = () => {
     tavilyApiKey: undefined,
   };
   return {
-    networkSettings,
     sandboxSettings,
     runtimeSettings,
     traceSettings,
@@ -171,7 +160,6 @@ describe('ConfigService', () => {
 
   it('creates snapshot merging env and settings layers', async () => {
     const {
-      networkSettings,
       sandboxSettings,
       runtimeSettings,
       traceSettings,
@@ -188,7 +176,6 @@ describe('ConfigService', () => {
       TRACE_S3_FLUSH_INTERVAL_MS: 1500,
       TRACE_S3_FLUSH_MAX_EVENTS: 9,
     });
-    mockGetNetworkSettings.mockResolvedValue(networkSettings);
     mockGetSandboxSettings.mockResolvedValue(sandboxSettings);
     mockGetRuntimeSettings.mockResolvedValue(runtimeSettings);
     mockGetTraceSettings.mockResolvedValue(traceSettings);
@@ -215,7 +202,6 @@ describe('ConfigService', () => {
     expect(cfg.sandbox.devUnsafe).toBe(sandboxSettings.devUnsafe ?? false);
     expect(cfg.runtime.shellTimeoutMs).toBe(222);
     expect(cfg.runtime.turnTimeoutMs).toBe(runtimeSettings.turnTimeoutMs);
-    expect(cfg.network.corsAllowedOrigins).toEqual(networkSettings.corsAllowedOrigins);
     expect(cfg.trace.artifactDirName).toBe('.trace-artifacts');
     expect(cfg.trace.s3FlushIntervalMs).toBe(1500);
     expect(cfg.trace.s3FlushMaxEvents).toBe(9);
@@ -226,7 +212,6 @@ describe('ConfigService', () => {
 
   it('uses Tavily env overrides ahead of DB web search settings', async () => {
     const {
-      networkSettings,
       sandboxSettings,
       runtimeSettings,
       traceSettings,
@@ -243,7 +228,6 @@ describe('ConfigService', () => {
       WEB_SEARCH_BASE_URL: 'https://tavily.example/search',
       TAVILY_API_KEY: 'env-tavily-key',
     });
-    mockGetNetworkSettings.mockResolvedValue(networkSettings);
     mockGetSandboxSettings.mockResolvedValue(sandboxSettings);
     mockGetRuntimeSettings.mockResolvedValue(runtimeSettings);
     mockGetTraceSettings.mockResolvedValue(traceSettings);
@@ -273,7 +257,6 @@ describe('ConfigService', () => {
 
   it('withOverrides merges layers without mutating snapshot', async () => {
     const {
-      networkSettings,
       sandboxSettings,
       runtimeSettings,
       traceSettings,
@@ -286,7 +269,6 @@ describe('ConfigService', () => {
     mockLoadAppConfig.mockReturnValue({
       JWT_EXPIRES_IN: 3600,
     });
-    mockGetNetworkSettings.mockResolvedValue(networkSettings);
     mockGetSandboxSettings.mockResolvedValue(sandboxSettings);
     mockGetRuntimeSettings.mockResolvedValue(runtimeSettings);
     mockGetTraceSettings.mockResolvedValue(traceSettings);

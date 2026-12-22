@@ -21,8 +21,7 @@ RUN npm ci
 COPY --from=pruner /app/out/full/ .
 RUN cd packages/contracts && npm run build
 
-# Empty: the app calls the API on its own origin (/api), which nginx proxies to the backend.
-ENV VITE_API_BASE_URL=
+# The app calls the API on its own address (/api); nginx passes that on to the backend.
 RUN cd services/frontend && npm run build
 
 # --- Runtime ---
