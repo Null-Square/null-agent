@@ -58,11 +58,17 @@ One lane, done properly: you test what you own, from your own computer. The Dock
 
 ### Fixed
 - The Docker install accepted assessments but never ran them.
+- **An assessment that had finished its tests was told to write only a preliminary report**, because the check before writing counted the report itself as open work. It was also told that no step of the plan was done and no scanner had run, because it looked only at its own part of the work.
+- A correct report was refused when it named risks of different severity close together, and every report phase left a red "zero findings filed" in the workbench, however many risks it reported.
+- A model that named a tool which does not exist broke off its turn. It now gets an answer and goes on.
+- Good plans were refused because of their wording: a step that validates something did not count as a test.
+- In an install without a callback server, the suggestions for an agent put out-of-band testing first, whatever the question was.
+- A planning agent that stopped too early was told to use a tool it does not have, and an agent that sent a wrong value learned only "Invalid input" where several forms are allowed.
 - **Stop, Pause and Cancel did not end what the agent had started.** Its command went on in the sandbox, for a cancelled assessment up to two hours. Now all of it ends at once, and also when a command runs into its time limit.
 - A changed model key, address or setting counted only after a restart of the server.
 - With an empty account at the model provider, or a request the provider refuses, an assessment tried again and again. It now stops and says why.
 - The server did not start when the sandbox image was missing, and it stopped when the database restarted.
-- After a restart, the server could put an older copy of the work files over newer ones.
+- After a restart, the server could put an older copy of the work files over newer ones. It also fetched and stored the files of every cancelled assessment again at each start.
 - An assessment that does not exist any more showed a page that kept loading. It now says so.
 - Assessments, automations and background checks went on in archived scopes, and "Delete scope" did nothing.
 - Editing an automation replaced its schedule, or its interval or event, with a new weekly schedule.

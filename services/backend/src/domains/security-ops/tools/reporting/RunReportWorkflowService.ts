@@ -314,7 +314,7 @@ export class RunReportWorkflowService {
   }): Promise<ReportFinalizerPreflightResult> {
     assertRunReportWorkflowSupported(params.context);
     const parsed: ReportFinalizerPreflightInput = ReportFinalizerPreflightSchema.parse(params.input);
-    const reportState = await this.buildFinalizerReportState(params);
+    const reportState = await this.buildFinalizerReportState(params, { reportUnderWay: true });
     const reportingCloseoutAuthority = await this.loadReportingCloseoutAuthority(params);
     const reportingCloseoutOutcome = reportingCloseoutAuthority.outcome;
     const reportingCloseoutBlocksFinal =
@@ -844,10 +844,10 @@ export class RunReportWorkflowService {
     assertRunReportWorkflowSupported(params.context);
     const parsed = PrepareReportContextSchema.parse(params.input);
     const normalizedContext = params.context ?? {};
-    const reportState = await this.buildFinalizerReportState({
-      ...params,
-      context: normalizedContext,
-    });
+    const reportState = await this.buildFinalizerReportState(
+      { ...params, context: normalizedContext },
+      { reportUnderWay: true },
+    );
     const reportDir = path.join(params.workspaceDir, '.artifacts', 'report');
     const contextPath = path.join(reportDir, 'context.json');
     const complianceContextPath = path.join(reportDir, 'compliance-context.json');
@@ -1072,7 +1072,10 @@ export class RunReportWorkflowService {
     return this.runReportFinalizer.focusComplianceReadinessForReportContext(readiness, requestedFramework);
   }
 
-  private async buildFinalizerReportState(params: RunReportWorkflowParams): Promise<FinalizerReportState> {
+  private async buildFinalizerReportState(
+    params: RunReportWorkflowParams,
+    options: { reportUnderWay?: boolean } = {},
+  ): Promise<FinalizerReportState> {
     const context = params.context ?? {};
     const organizationId = this.requireOrganizationId(context);
     const scopeId = this.requireScopeId(context);
@@ -1087,6 +1090,7 @@ export class RunReportWorkflowService {
       reportedFindingIds: params.reportedFindingIds,
       shellJobs: params.shellJobs,
       alreadyFinalized: params.alreadyFinalized,
+      reportUnderWay: options.reportUnderWay,
     });
   }
 

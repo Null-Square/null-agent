@@ -152,6 +152,7 @@ vi.mock('drizzle-orm', () => ({
   isNull: mocks.isNullMock,
   like: mocks.likeMock,
   lt: mocks.ltMock,
+  or: (...conditions: unknown[]) => ({ or: conditions }),
   sql: mocks.sqlMock,
 }));
 
@@ -391,6 +392,12 @@ vi.mock('@/db/schema', () => {
     message: 'run_events.message',
     createdAt: 'run_events.created_at',
   });
+  const agentSessions = createTable('agent_sessions', {
+    id: 'agent_sessions.id',
+    plan: 'agent_sessions.plan',
+    metadata: 'agent_sessions.metadata',
+  });
+
   const runPhases = createTable('run_phases', {
     id: 'run_phases.id',
     runId: 'run_phases.run_id',
@@ -426,6 +433,7 @@ vi.mock('@/db/schema', () => {
     findingValidationAudit,
     runs,
     runEvents,
+    agentSessions,
     runPhases,
     scopeTargets,
   };
@@ -2237,6 +2245,7 @@ describe('SecurityOpsToolService', () => {
       [],
       [{ findingId: 'finding-1', kind: 'http_exchange', fileMissing: false }],
       [],
+      [{ id: 'session-recon', plan: [{ id: 'stale-recon-step', title: 'Look around', status: 'pending' }], shellJobs: null }],
       [],
       [],
     );

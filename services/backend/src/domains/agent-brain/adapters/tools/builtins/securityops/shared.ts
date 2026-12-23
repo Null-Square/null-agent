@@ -11,6 +11,7 @@ import {
   type MermaidValidationResult,
 } from '@/shared/markdown/validateMermaid';
 import type { TimelineEntry } from '@null-ai/contracts';
+import { describeIssues } from '@/shared/errors/describeIssues';
 import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { resolveSecurityOpsToolContext } from '../securityopsContext';
@@ -110,9 +111,7 @@ export const buildMermaidRejectionError = (failures: MermaidFieldFailure[]): str
 
 export const formatToolError = (error: unknown): string => {
   if (error instanceof ZodError) {
-    return error.issues
-      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-      .join('; ');
+    return describeIssues(error);
   }
   if (error instanceof Error) {
     return error.message;
@@ -355,7 +354,8 @@ export const summarizeReportFinalizerPreflightResult = (result: {
     finalized: (result.runCompletion as { finalized?: boolean } | undefined)?.finalized === true,
     mode: (result as { mode?: unknown }).mode as string | null | undefined ?? null,
     operatorInputRequired: result.runCompletion?.state === 'not_ready',
-    reportableFindingCount: (result as { reportableFindingCount?: number }).reportableFindingCount,
+    reportableFindingCount: result.reportableCount,
+    unresolvedFindingCount: result.candidateCount + result.validatingCount,
   }),
   findingCount: result.findingCount,
   candidateCount: result.candidateCount,
@@ -381,7 +381,11 @@ export const summarizeReportFinalizerPreflightResult = (result: {
     : [],
   complianceBoundarySentence: result.complianceBoundarySentence,
   exportExpectations: result.exportExpectations,
-  authoredArtifactCheck: result.authoredArtifactCheck ?? { checked: false },
+  // Paths of the computer stay on it: they can hold the name of its user, and this answer goes to the model.
+  authoredArtifactCheck: Object.fromEntries(
+    Object.entries(result.authoredArtifactCheck ?? { checked: false }).map(([key, value]) =>
+      [key, key.endsWith('Path') && typeof value === 'string' ? toWorkspaceVisiblePath(value) : value]),
+  ),
 });
 
 export const summarizeFinalizeRunArtifactsResult = (result: {

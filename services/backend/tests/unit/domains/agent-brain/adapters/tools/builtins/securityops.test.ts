@@ -185,8 +185,33 @@ describe('SecurityOps builtins', () => {
 
     expect(pentestResult.ok).toBe(true);
     expect(pentestResult.data).toEqual(expect.objectContaining({
-      warning: expect.stringContaining('Zero findings filed'),
+      warning: expect.stringContaining('This run holds no finding'),
     }));
+
+    // The report phase works in a session of its own: the findings of the earlier phases count.
+    const reportingSession = await store.create({
+      userId: 'user-1',
+      mode: 'automated',
+      agentType: 'executor',
+      modelName: 'gpt-5.4',
+      flags: { securityops: { organizationId: 'org-1', scopeId: 'scope-1', runId: 'run-pentest', reportableFindingCount: 1 } },
+      scopeId: 'scope-1',
+    });
+    reportNoteMock.mockResolvedValueOnce({ created: true, noteId: 'note-reporting' });
+    const reportingResult = await ReportNote.run(
+      {
+        ntype: 'run.digest',
+        title: 'Run digest',
+        data: { goal: 'Assess app', outcome: 'completed' },
+      },
+      makeContext({
+        sessionId: reportingSession.id,
+        workspaceDir: reportingSession.workspaceDir,
+        flags: reportingSession.flags ?? {},
+      }),
+    );
+    expect(reportingResult.ok).toBe(true);
+    expect(reportingResult.data).not.toHaveProperty('warning');
 
     const complianceSession = await store.create({
       userId: 'user-1',
@@ -220,9 +245,7 @@ describe('SecurityOps builtins', () => {
     );
 
     expect(complianceResult.ok).toBe(true);
-    expect(complianceResult.data).not.toEqual(expect.objectContaining({
-      warning: expect.stringContaining('Zero findings filed'),
-    }));
+    expect(complianceResult.data).not.toHaveProperty('warning');
     expect(reportNoteMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
@@ -1779,7 +1802,7 @@ describe('SecurityOps builtins', () => {
         contextPath: '.artifacts/report/context.json',
         preflightPath: '.artifacts/report/finalizer-preflight.json',
       },
-      authoredArtifactCheck: { checked: false },
+      authoredArtifactCheck: { checked: true, canPass: true, reportPath: `${session.workspaceDir}/report.md`, reportBytes: 3239 },
     });
 
     const result = await ReportFinalizerPreflight.run(
@@ -1812,6 +1835,7 @@ describe('SecurityOps builtins', () => {
         candidateCount: 1,
         reportableCount: 0,
         unpromotedCandidateBlockerCount: 1,
+        authoredArtifactCheck: { checked: true, canPass: true, reportPath: '/workspace/report.md', reportBytes: 3239 },
         complianceBoundarySentence:
           'Compliance readiness output is supporting evidence only and is not an audit attestation, certification, or auditor opinion.',
       }),
