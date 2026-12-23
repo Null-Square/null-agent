@@ -30,13 +30,37 @@ const normalize = (value: string): string => value.trim().toLowerCase();
 const normalizeText = (value: string): string =>
   normalize(value).replace(/[_-]+/g, '-');
 
+const isWordCharacter = (character: string | undefined): boolean => character !== undefined && /[a-z0-9]/.test(character);
+
+/**
+ * Whether the text holds the trigger as a word of its own: "dom" is not in "domain", nor "rce" in "source".
+ * Longer triggers may carry an ending ("upload" in "uploaded"), short ones only a plural s.
+ */
+const includesWord = (haystack: string, word: string): boolean => {
+  for (let at = haystack.indexOf(word); at !== -1; at = haystack.indexOf(word, at + 1)) {
+    const end = at + word.length;
+    const startsHere = !isWordCharacter(word[0]) || !isWordCharacter(haystack[at - 1]);
+    const endsHere = word.length > 4
+      || !isWordCharacter(haystack[end])
+      || (haystack[end] === 's' && !isWordCharacter(haystack[end + 1]));
+    if (startsHere && endsHere) return true;
+  }
+  return false;
+};
+
 const includesTrigger = (haystack: string, trigger: string): boolean => {
   const normalizedTrigger = normalizeText(trigger);
   if (!normalizedTrigger) {
     return false;
   }
-  return haystack.includes(normalizedTrigger) || haystack.includes(normalizedTrigger.replace(/-/g, '.'));
+  return includesWord(haystack, normalizedTrigger) || includesWord(haystack, normalizedTrigger.replace(/-/g, '.'));
 };
+
+// Every web address has them. They tell which general tools fit, but must not outweigh the method that was asked for.
+const EVERY_WEB_TARGET = new Set(['http', 'https']);
+
+const scoreOf = (matches: readonly string[], points: number): number =>
+  matches.reduce((sum, match) => sum + (EVERY_WEB_TARGET.has(normalize(match)) ? 1 : points), 0);
 
 const isPhaseCompatible = (skill: SkillMetadata, phaseKey?: string): boolean => {
   if (!phaseKey) {
@@ -93,7 +117,7 @@ export const rankSkillsForState = (
       const reasons: string[] = [];
 
       if (matchedStrongTerms.length > 0) {
-        score += matchedStrongTerms.length * 6;
+        score += scoreOf(matchedStrongTerms, 6);
         reasons.push(`strong:${matchedStrongTerms.slice(0, 4).join(',')}`);
       }
       if (matchedNtypeTriggers.length > 0) {
@@ -101,7 +125,7 @@ export const rankSkillsForState = (
         reasons.push(`ntype:${matchedNtypeTriggers.slice(0, 4).join(',')}`);
       }
       if (matchedTechTriggers.length > 0) {
-        score += matchedTechTriggers.length * 4;
+        score += scoreOf(matchedTechTriggers, 4);
         reasons.push(`tech:${matchedTechTriggers.slice(0, 4).join(',')}`);
       }
       if (phaseCompatible && (matchedStrongTerms.length > 0 || matchedTechTriggers.length > 0 || matchedNtypeTriggers.length > 0)) {
@@ -113,7 +137,7 @@ export const rankSkillsForState = (
         reasons.push('assigned');
       }
       if (!phaseCompatible && score > 0) {
-        score = Math.max(1, score - 3);
+        score = Math.max(1, Math.floor(score / 2));
         reasons.push(`phase_mismatch:${input.phaseKey}`);
       }
 

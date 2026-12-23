@@ -25,6 +25,12 @@ describe('correctionPrompts', () => {
     ).toBe('This session already submitted its terminal result. Do not call terminal tools again; stop this session.');
   });
 
+  it('names the tool that a planner has: it cannot hand off a phase', () => {
+    const text = buildPrematureStopCorrectivePrompt({ isTerminal: false, activePhaseKey: 'planning', requiresReport: true });
+    expect(text).toContain('call submit_plan');
+    expect(text).not.toContain('submit_phase_handoff');
+  });
+
   it('returns the phase handoff correction for active non-reporting phases', () => {
     expect(
       buildPrematureStopCorrectivePrompt({

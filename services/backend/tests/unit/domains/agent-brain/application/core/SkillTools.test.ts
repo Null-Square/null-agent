@@ -88,6 +88,22 @@ describe('skill routing tools', () => {
     );
   });
 
+  it('judges the mission that is described, not the words of the general instructions', async () => {
+    const ctx = await createContext({ activePhaseKey: 'validation' });
+    store.get(ctx.sessionId)!.extraContext =
+      'Out-of-band callback testing is unavailable for this run because INTERACTSH_SERVER_URL is not configured. Do not claim blind SSRF.';
+    const slugsFor = async (input: Record<string, unknown>): Promise<string[]> => {
+      const result = await ListRelevantSkills.run({ phase: 'validation', ...input }, ctx);
+      return (result.data as { suggestions: Array<{ slug: string }> }).suggestions.map((entry) => entry.slug);
+    };
+
+    const described = await slugsFor({ riskFamily: 'sqli', target: 'https://shop.example.com/login', text: 'SQL injection in the sign-in form' });
+    expect(described[0]).toBe('sql-injection');
+    expect(described).not.toContain('tooling-interactsh');
+    // Without a description, the instructions are all there is to go by.
+    expect(await slugsFor({})).toContain('tooling-interactsh');
+  });
+
   it('loads a compatible methodology into the workspace without returning the full file content', async () => {
     const ctx = await createContext({ activePhaseKey: 'validation' });
 

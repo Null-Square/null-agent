@@ -1993,7 +1993,11 @@ export class ToolsRegistry {
 
     const runtimeTool = await this.getToolModule(toolName);
     if (!runtimeTool) {
-      throw new Error(`Tool ${toolName} not found`);
+      // Smaller models name tools that do not exist. The model gets an answer it can use, and the turn goes on.
+      return {
+        success: false,
+        error: `There is no tool named "${toolName}". Nothing was run. Use only the tools you were given.`,
+      };
     }
     await advance('resolve');
     const isPlanManagementTool = PLAN_MANAGEMENT_TOOLS.has(toolName);
