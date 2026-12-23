@@ -16,8 +16,8 @@ const TooltipContent = React.forwardRef<
     ref={ref}
     sideOffset={sideOffset}
     className={cn(
-      'z-50 overflow-hidden border border-border bg-surface-inset px-3 py-2',
-      'text-xs font-mono text-heading',
+      'z-50 overflow-hidden border border-border bg-muted px-3 py-2',
+      'text-xs font-mono text-foreground',
       // No drop shadow and no zoom: the system separates surfaces with a
       // hairline, not with depth, and a panel that scales on open is the one
       // motion the brand rules out. A plain fade is left.

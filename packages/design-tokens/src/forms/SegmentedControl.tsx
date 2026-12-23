@@ -3,21 +3,9 @@ import React from 'react';
 import { cn } from '../cn';
 
 /**
- * SegmentedControl — a small set of choices, all of them visible.
+ * SegmentedControl — a few choices, all of them in sight. For more than five, use `Select`.
  *
- * The counterpart to `Stepper`, and the difference is how many there are.
- * Three options laid out are read in one glance and chosen in one click; a
- * stepper hides two of them behind arrows and makes you click twice to reach
- * the last. Past four or five the arithmetic reverses — the row gets wider
- * than it is useful and the stepper wins.
- *
- * Built from the same lattice as everything else: cells on a 1px seam inside
- * one hairline, no radius. The selected cell inverts to bone rather than
- * taking a tint, because a filled pill is a shape this brand does not have
- * and the signal colour belongs to the action at the bottom of the card.
- *
- * Values are real data, so they set in mono and tabular — the row does not
- * reflow when 9 becomes 10.
+ * The chosen one turns to the text colour, not to yellow: yellow belongs to the action below it.
  */
 
 export interface SegmentedControlOption<T extends string | number> {
@@ -59,7 +47,7 @@ export function SegmentedControl<T extends string | number>({
     <div
       role="group"
       aria-label={label}
-      className={cn('inline-flex gap-px border border-border bg-border', className)}
+      className={cn('inline-flex w-fit gap-px border border-border bg-border', className)}
     >
       {items.map((item) => {
         const selected = item.value === value;
@@ -71,7 +59,7 @@ export function SegmentedControl<T extends string | number>({
             aria-pressed={selected}
             disabled={disabled}
             className={cn(
-              'flex h-8 min-w-8 items-center justify-center px-2 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              'flex min-h-8 min-w-8 items-center justify-center px-2 py-1 text-sm font-bold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               tone === 'data' ? 'font-mono tabular-nums' : 'px-3',
               selected
                 ? 'bg-foreground text-background'

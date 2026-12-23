@@ -7,6 +7,7 @@ import {
   type AgentSessionRow,
   type NewAgentSessionRow,
 } from '@/db/schema';
+import type { WorkerTaskRecord } from '../../domain/types';
 import type { SessionExecutionCoordinationFacts } from '../../ports/sessionRepository';
 
 export type ClaimedSessionRecovery = {
@@ -103,6 +104,20 @@ export class SessionRepository {
           .filter((value): value is string => typeof value === 'string' && value.length > 0),
       ),
     );
+  }
+
+  /** The work that the sessions of a run handed to others, as last stored. */
+  async listWorkerTasksByRunId(runId: string): Promise<Array<{ sessionId: string; workerTasks: WorkerTaskRecord[] }>> {
+    const sessionIds = await this.listIdsByRunId(runId);
+    if (sessionIds.length === 0) return [];
+    const rows = await this.database
+      .select({ sessionId: agentSessions.id, workerTasks: sql<unknown>`${agentSessions.metadata} -> 'workerTasks'` })
+      .from(agentSessions)
+      .where(inArray(agentSessions.id, sessionIds));
+    return rows.map(({ sessionId, workerTasks }) => ({
+      sessionId,
+      workerTasks: Array.isArray(workerTasks) ? (workerTasks as WorkerTaskRecord[]) : [],
+    }));
   }
 
   async getExecutionCoordinationFacts(
@@ -470,6 +485,29 @@ export class SessionRepository {
     // Note: status filter removed - runtime state is derived at read time.
     const rows = await query;
     return rows;
+  }
+
+  /** Someone's chats with the assistant, latest first. Sessions that do an assessment's work are not chats. */
+  async listAssistantChats(
+    userId: string,
+    options: { scopeId?: string; limit: number },
+  ): Promise<AgentSessionRow[]> {
+    const flag = (key: string) =>
+      sql`${agentSessions.metadata} -> 'flags' -> 'securityops' ->> ${key}`;
+    return this.database
+      .select()
+      .from(agentSessions)
+      .where(
+        and(
+          eq(agentSessions.userId, userId),
+          sql`(${flag('assistantMode')}) = 'read_only_chat'`,
+          options.scopeId
+            ? sql`coalesce(${agentSessions.scopeId}::text, ${flag('scopeId')}) = ${options.scopeId}`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(agentSessions.lastActiveAt))
+      .limit(options.limit);
   }
 
   /**

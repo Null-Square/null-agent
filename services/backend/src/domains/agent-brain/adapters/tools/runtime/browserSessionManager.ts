@@ -125,7 +125,8 @@ export type BrowserLaunchOptions = {
   containerId: string;
   /** A proxy as the sandbox sees it, such as its own mitmproxy capture at http://127.0.0.1:8080. */
   proxyUrl?: string;
-  storageStatePath?: string;
+  /** Cookies and storage of an earlier session, already read from the workspace. */
+  storageState?: BrowserContextOptions['storageState'];
   authorizeRequest?: (input: {
     url: string;
     method: string;
@@ -330,8 +331,8 @@ export class BrowserSessionManager {
     if (proxyUrl) {
       contextOptions.proxy = { server: proxyUrl };
     }
-    if (options.storageStatePath) {
-      contextOptions.storageState = options.storageStatePath;
+    if (options.storageState) {
+      contextOptions.storageState = options.storageState;
     }
     const context = await browser.newContext(contextOptions);
 
@@ -379,7 +380,7 @@ export class BrowserSessionManager {
       launchOptions: {
         containerId: options.containerId,
         ...(proxyUrl ? { proxyUrl } : {}),
-        ...(options.storageStatePath ? { storageStatePath: options.storageStatePath } : {}),
+        ...(options.storageState ? { storageState: options.storageState } : {}),
         ...(options.authorizeRequest ? { authorizeRequest: options.authorizeRequest } : {}),
       },
       traceActive: false,

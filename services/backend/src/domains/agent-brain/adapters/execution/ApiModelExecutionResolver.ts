@@ -1,12 +1,9 @@
 /**
  * The API execution resolver — the only one production registers (I13).
  *
- * This is a **move, not a rewrite.** The per-deployment caching below is the code that used to sit
- * inside `OrchestratorAdapter.getProvider()` / `getModelStream()`, including its
- * delete-on-rejection behaviour, because a resolver that quietly re-created providers where the
- * orchestrator used to cache them would change request identity and cache lineage without anyone
- * asking for it. The §12.1 characterization matrix is the check on that claim; keeping the code
- * identical is how it passes.
+ * An execution is kept for as long as its provider stays the same object, because a new one would change
+ * request identity and cache lineage. The provider factory gives another object once the person changed the
+ * model's connection, and then the next turn runs on it.
  *
  * `unavailableReason` is the interesting member. It answers the availability question that
  * `SessionService` and `ModelRuntime` each used to answer inline by reading `model.apiKey` — with
@@ -15,7 +12,6 @@
  * honestly instead of being rejected by a test that was never about it.
  */
 
-import type { ChatProvider } from '../../ports/ChatProviderPort';
 import type { ModelConfig } from '../../ports/ModelConfigPort';
 import type {
   ExecutionAccountingPolicy,
@@ -38,30 +34,19 @@ const API_ACCOUNTING: ExecutionAccountingPolicy = {
 export class ApiModelExecutionResolver implements ModelExecutionResolverPort {
   readonly backend = 'api' as const;
 
-  private readonly providerCache = new Map<string, Promise<ChatProvider>>();
-  private readonly executionCache = new Map<string, Promise<ResolvedModelExecution>>();
+  private readonly executions = new Map<string, ResolvedModelExecution>();
 
   constructor(private readonly providerFactory: ProviderFactoryPort) {}
 
   async resolve(modelName: string, modelId?: string): Promise<ResolvedModelExecution> {
-    const trimmed = modelName.trim();
-    const cacheKey = modelId ?? trimmed;
-    let resolved = this.executionCache.get(cacheKey);
-    if (!resolved) {
-      resolved = this.build(trimmed, modelId);
-      this.executionCache.set(cacheKey, resolved);
-      resolved = resolved.catch((error: unknown) => {
-        this.executionCache.delete(cacheKey);
-        throw error;
-      });
-    }
-    return resolved;
-  }
+    const name = modelName.trim();
+    const deployment = modelId ?? name;
+    const provider = await this.providerFactory.create(name, modelId);
+    const last = this.executions.get(deployment);
+    if (last?.promptProfile === provider) return last;
 
-  private async build(modelName: string, modelId?: string): Promise<ResolvedModelExecution> {
-    const provider = await this.getProvider(modelName, modelId);
     const execution = new ModelStream({ provider });
-    execution.setModelName(modelName);
+    execution.setModelName(name);
     const descriptor: ModelExecutionDescriptor = {
       providerIdentity: provider.name,
       executionBackend: 'api',
@@ -69,22 +54,9 @@ export class ApiModelExecutionResolver implements ModelExecutionResolverPort {
       accountingMode: 'platform',
       faultDomain: API_FAULT_DOMAIN,
     };
-    return { promptProfile: provider, execution, descriptor, accounting: API_ACCOUNTING };
-  }
-
-  /** Kept separate and cached per deployment, exactly as the orchestrator did. */
-  private async getProvider(modelName: string, modelId?: string): Promise<ChatProvider> {
-    const cacheKey = modelId ?? modelName;
-    let providerPromise = this.providerCache.get(cacheKey);
-    if (!providerPromise) {
-      providerPromise = this.providerFactory.create(modelName, modelId);
-      this.providerCache.set(cacheKey, providerPromise);
-      providerPromise = providerPromise.catch((error: unknown) => {
-        this.providerCache.delete(cacheKey);
-        throw error;
-      });
-    }
-    return providerPromise;
+    const resolved = { promptProfile: provider, execution, descriptor, accounting: API_ACCOUNTING };
+    this.executions.set(deployment, resolved);
+    return resolved;
   }
 
   unavailableReason(model: ModelConfig | null | undefined): ModelUnavailableReason | null {

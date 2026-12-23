@@ -152,6 +152,7 @@ vi.mock('drizzle-orm', () => ({
   isNull: mocks.isNullMock,
   like: mocks.likeMock,
   lt: mocks.ltMock,
+  or: (...conditions: unknown[]) => ({ or: conditions }),
   sql: mocks.sqlMock,
 }));
 
@@ -391,6 +392,12 @@ vi.mock('@/db/schema', () => {
     message: 'run_events.message',
     createdAt: 'run_events.created_at',
   });
+  const agentSessions = createTable('agent_sessions', {
+    id: 'agent_sessions.id',
+    plan: 'agent_sessions.plan',
+    metadata: 'agent_sessions.metadata',
+  });
+
   const runPhases = createTable('run_phases', {
     id: 'run_phases.id',
     runId: 'run_phases.run_id',
@@ -426,6 +433,7 @@ vi.mock('@/db/schema', () => {
     findingValidationAudit,
     runs,
     runEvents,
+    agentSessions,
     runPhases,
     scopeTargets,
   };
@@ -642,6 +650,8 @@ describe('SecurityOpsToolService', () => {
         severity: 'high',
         assetId: 'asset-1',
         confidenceScore: 0.9,
+        runId: '33333333-3333-4333-8333-333333333333',
+        scopeId: '22222222-2222-4222-8222-222222222222',
       },
     });
     const runUpdates = mocks.updateCalls.filter((call) => (call.table as { __table: string }).__table === 'runs');
@@ -1171,7 +1181,7 @@ describe('SecurityOpsToolService', () => {
             type: 'state_changed',
             fromState: 'resolved',
             toState: 'confirmed',
-            note: 'Auto-reopened on re-detection',
+            note: 'It was found again.',
           }),
         }),
         expect.objectContaining({
@@ -1806,14 +1816,16 @@ describe('SecurityOpsToolService', () => {
       ]),
     );
     expect(
-      mocks.insertCalls.some(
-        (call) =>
-          (call.table as { __table: string }).__table === 'finding_events' &&
-          (call.values as Record<string, unknown>).type === 'state_changed' &&
-          typeof (call.values as Record<string, unknown>).note === 'string' &&
-          ((call.values as Record<string, unknown>).note as string).includes('Validation requested'),
-      ),
-    ).toBe(true);
+      mocks.insertCalls
+        .filter((call) => (call.table as { __table: string }).__table === 'finding_events')
+        .map((call) => call.values),
+    ).toEqual([
+      expect.objectContaining({
+        type: 'state_changed',
+        toState: 'verifying',
+        note: 'Structured request and response prove the issue.',
+      }),
+    ]);
   });
 
   it('is idempotent when the finding is already reportable and durable evidence is present', async () => {
@@ -2233,6 +2245,7 @@ describe('SecurityOpsToolService', () => {
       [],
       [{ findingId: 'finding-1', kind: 'http_exchange', fileMissing: false }],
       [],
+      [{ id: 'session-recon', plan: [{ id: 'stale-recon-step', title: 'Look around', status: 'pending' }], shellJobs: null }],
       [],
       [],
     );

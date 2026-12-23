@@ -23,6 +23,7 @@ import {
 } from '@/domains/security-ops/compliance/frameworks';
 
 import { ComplianceReadinessService } from './ComplianceReadinessService';
+import { notFound, parseInput, refusal } from '@/shared/errors';
 
 const RequestTypeSchema = z.enum(['evidence', 'access', 'context', 'remediation']);
 const PrioritySchema = z.enum(['low', 'medium', 'high']);
@@ -114,7 +115,7 @@ export class ComplianceControlRequestService {
     const framework = FRAMEWORK_REGISTRY[input.frameworkKey];
     const control = framework.controls.find((candidate) => candidate.id === input.controlId);
     if (!control) {
-      throw new Error(`Unknown compliance control ${input.frameworkKey}/${input.controlId}`);
+      throw refusal(`Unknown compliance control ${input.frameworkKey}/${input.controlId}`);
     }
 
     const [scope, run, session, phaseSessions] = await Promise.all([
@@ -129,10 +130,10 @@ export class ComplianceControlRequestService {
       this.db.select({ id: agentSessions.id, scopeId: agentSessions.scopeId, userId: agentSessions.userId }).from(agentSessions).where(eq(agentSessions.id, params.sessionId)).limit(1),
       this.db.select({ sessionId: runPhases.sessionId }).from(runPhases).where(eq(runPhases.runId, params.runId)),
     ]);
-    if (!scope[0]) throw new Error('Scope not found for organization');
-    if (!run[0]) throw new Error('Run not found for organization and scope');
+    if (!scope[0]) throw refusal('Scope not found for organization');
+    if (!run[0]) throw refusal('Run not found for organization and scope');
     if (!session[0] || session[0].scopeId !== params.scopeId || (session[0].userId && session[0].userId !== params.userId)) {
-      throw new Error('Session is not bound to the current user and scope');
+      throw refusal('Session is not bound to the current user and scope');
     }
     const runSessionIds = new Set([
       run[0].sessionId,
@@ -141,7 +142,7 @@ export class ComplianceControlRequestService {
       ...phaseSessions.map((phase) => phase.sessionId),
     ].filter((value): value is string => Boolean(value)));
     if (!runSessionIds.has(params.sessionId)) {
-      throw new Error('Session is not bound to the current run');
+      throw refusal('Session is not bound to the current run');
     }
     if (run[0].complianceFrameworkKey && run[0].complianceFrameworkKey !== input.frameworkKey) {
       throw new Error(
@@ -155,12 +156,12 @@ export class ComplianceControlRequestService {
       scopeId: params.scopeId,
     });
     if (!selectedFrameworks.selectedFrameworks.some((selected) => selected.key === input.frameworkKey)) {
-      throw new Error(`Framework ${input.frameworkKey} is not selected for this scope`);
+      throw refusal(`Framework ${input.frameworkKey} is not selected for this scope`);
     }
 
     const dueAt = input.dueAt ?? null;
     if (dueAt && dueAt <= this.now()) {
-      throw new Error('dueAt must be in the future');
+      throw refusal('dueAt must be in the future');
     }
     const requestedEvidence = uniqueStrings(input.requestedEvidence);
     const idempotencyKey = createHash('sha256').update(JSON.stringify({
@@ -321,7 +322,7 @@ export class ComplianceControlRequestService {
     requestId: string;
     input: unknown;
   }): Promise<{ requestId: string; status: 'fulfilled'; evidenceItemId: string }> {
-    const input = FulfillControlRequestSchema.parse(params.input);
+    const input = parseInput(FulfillControlRequestSchema, params.input);
     const [request] = await this.db
       .select()
       .from(complianceControlRequests)
@@ -331,10 +332,10 @@ export class ComplianceControlRequestService {
       ))
       .limit(1);
     if (!request) {
-      throw new Error('Compliance control request not found');
+      throw notFound('Compliance control request');
     }
     if (!['open', 'insufficient', 'contradicted'].includes(request.status)) {
-      throw new Error(`Compliance control request is already ${request.status}`);
+      throw refusal(`Compliance control request is already ${request.status}`);
     }
 
     const [evidence] = await this.db
@@ -346,10 +347,10 @@ export class ComplianceControlRequestService {
       ))
       .limit(1);
     if (!evidence) {
-      throw new Error('Compliance evidence item not found');
+      throw notFound('Compliance evidence item');
     }
     if (evidence.scopeId && evidence.scopeId !== request.scopeId) {
-      throw new Error('Compliance evidence item is outside the request scope');
+      throw refusal('Compliance evidence item is outside the request scope');
     }
 
     const mapping = await this.db
@@ -362,7 +363,7 @@ export class ComplianceControlRequestService {
       ))
       .limit(1);
     if (!mapping[0]) {
-      throw new Error('Compliance evidence item is not mapped to this requested control');
+      throw refusal('Compliance evidence item is not mapped to this requested control');
     }
 
     const now = this.now();
@@ -410,7 +411,7 @@ export class ComplianceControlRequestService {
     controlCheckId: string;
     nextReverificationAt: string | null;
   }> {
-    const input = ReviewControlRequestSchema.parse(params.input);
+    const input = parseInput(ReviewControlRequestSchema, params.input);
     const [request] = await this.db
       .select()
       .from(complianceControlRequests)
@@ -420,7 +421,7 @@ export class ComplianceControlRequestService {
       ))
       .limit(1);
     if (!request) {
-      throw new Error('Compliance control request not found');
+      throw notFound('Compliance control request');
     }
     if (request.status !== 'fulfilled') {
       if (
@@ -435,7 +436,7 @@ export class ComplianceControlRequestService {
           nextReverificationAt: request.nextReverificationAt?.toISOString() ?? null,
         };
       }
-      throw new Error(`Compliance control request is already ${request.status}`);
+      throw refusal(`Compliance control request is already ${request.status}`);
     }
 
     const [check] = await this.db
@@ -456,26 +457,26 @@ export class ComplianceControlRequestService {
       ))
       .limit(1);
     if (!check) {
-      throw new Error('Compliance control check not found');
+      throw notFound('Compliance control check');
     }
     if (params.runId && check.runId !== params.runId) {
-      throw new Error('Compliance control check is not from the current review run');
+      throw refusal('Compliance control check is not from the current review run');
     }
     if (
       check.scopeId !== request.scopeId ||
       check.frameworkKey !== request.frameworkKey ||
       check.controlId.trim().toUpperCase() !== request.controlId.trim().toUpperCase()
     ) {
-      throw new Error('Compliance control check does not review this request control');
+      throw refusal('Compliance control check does not review this request control');
     }
     if (!['agent_reviewed_user_evidence', 'agent_reviewed_integration'].includes(check.basis)) {
-      throw new Error('Compliance request review must be backed by an evidence-review control check');
+      throw refusal('Compliance request review must be backed by an evidence-review control check');
     }
 
     const now = this.now();
     const nextReverificationAt = input.nextReverificationAt ?? (input.outcome === 'reviewed' ? check.freshUntil : null);
     if (nextReverificationAt && nextReverificationAt <= now) {
-      throw new Error('nextReverificationAt must be in the future');
+      throw refusal('nextReverificationAt must be in the future');
     }
 
     await this.db.transaction(async (tx) => {

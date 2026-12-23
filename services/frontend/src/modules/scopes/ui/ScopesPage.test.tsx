@@ -2,14 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ScopesPage from './ScopesPage';
-import { useScopesQuery } from '@/modules/security-ops/api';
+import { useAllScopesQuery } from '@/modules/security-ops/api';
 
 const permissionMocks = vi.hoisted(() => ({
   has: vi.fn(() => true),
 }));
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const runs = [
+  { scopeId: 'scope-1', startedAt: null },
+  { scopeId: 'scope-1', startedAt: minutesAgo(5) },
+  { scopeId: 'scope-1', startedAt: minutesAgo(50) },
+];
+
 vi.mock('@/modules/security-ops/api', () => ({
-  useScopesQuery: vi.fn(),
+  useAllScopesQuery: vi.fn(),
+  useRunsQuery: () => ({ data: runs }),
   useCreateScopeMutation: vi.fn().mockReturnValue({ mutate: vi.fn(), isPending: false }),
 }));
 
@@ -19,23 +27,23 @@ vi.mock('@modules/permissions', () => ({
   }),
 }));
 
-const mockUseScopesQuery = vi.mocked(useScopesQuery);
+const mockScopes = vi.mocked(useAllScopesQuery);
 
 describe('ScopesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     permissionMocks.has.mockReturnValue(true);
-    mockUseScopesQuery.mockReturnValue({
+    mockScopes.mockReturnValue({
       data: [
         {
           id: 'scope-1',
           name: 'Production',
-          executionNetwork: 'external',
           whiteboxEnabled: true,
           targetCount: 1,
           verifiedTargetCount: 1,
-          lastRunAt: new Date().toISOString(),
+          status: 'active',
         },
+        { id: 'scope-2', name: 'Old shop', status: 'archived', whiteboxEnabled: false },
       ],
       isLoading: false,
     } as any);
@@ -50,10 +58,8 @@ describe('ScopesPage', () => {
 
     expect(await screen.findByText('Production')).toBeTruthy();
     expect(screen.getByText('Whitebox')).toBeTruthy();
-    // The shared table renders the execution cell twice — desktop column and
-    // mobile stack — and only one is ever displayed.
-    expect(screen.getAllByText('this computer').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Verified').length).toBeGreaterThan(0);
+    expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
     expect(screen.getAllByText('Scopes')).not.toHaveLength(0);
   });
 
@@ -72,5 +78,36 @@ describe('ScopesPage', () => {
     fireEvent.click(newScopeButton);
 
     expect(screen.queryByText(/scope limit reached/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps archived scopes out of the list until someone asks for them', () => {
+    render(
+      <MemoryRouter initialEntries={['/settings/scopes']}>
+        <ScopesPage />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText('Old shop')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Filter by target state/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Archived/ }));
+
+    expect(screen.getByText('Old shop')).toBeInTheDocument();
+    expect(screen.queryByText('Production')).toBeNull();
+  });
+
+  it('leads to the archived scopes when nothing else is left', () => {
+    mockScopes.mockReturnValue({
+      data: [{ id: 'scope-2', name: 'Old shop', status: 'archived', whiteboxEnabled: false }],
+      isLoading: false,
+    } as any);
+    render(
+      <MemoryRouter>
+        <ScopesPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('No scope in use')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived scopes' }));
+    expect(screen.getByText('Old shop')).toBeInTheDocument();
   });
 });

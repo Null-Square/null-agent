@@ -1,31 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Menu } from 'lucide-react';
 
 import { cn } from '../cn';
-import { CellIcon } from '../CellIcon';
-import { useTheme } from '../theme/ThemeProvider';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../Sheet';
 import { AppRail, type AppRailProps } from './AppRail';
 
 /**
  * AppShell — the rail, the page beside it, and the phone.
  *
- * The rail is fixed, so the page has to reserve its collapsed width rather than
- * flow under it; every service that hand-rolled a shell got that padding from a
- * different number. Below the rail's breakpoint the same destinations arrive as
- * a top bar and a drawer, because a 72px column on a phone is a column of
- * nothing.
+ * The rail is fixed, so the page reserves its width rather than flowing under
+ * it: the collapsed width normally, the open width while it is pinned. Below
+ * the rail's breakpoint the same destinations arrive as a top bar and a drawer,
+ * because a 72px column on a phone is a column of nothing.
  *
- * The drawer scrim is one of the two blurs in the brand's whole budget — the
- * other is the sticky header — so it is spent here and nowhere else in the
- * shell.
+ * The drawer is the kit's `Sheet`, so it traps focus, locks the page behind it
+ * and closes on Escape without any of that being written again here.
  */
 
-export interface AppShellProps extends AppRailProps {
+export interface AppShellProps extends Omit<AppRailProps, 'variant'> {
   children: React.ReactNode;
-  /** Shown in the mobile bar beside the mark. Usually the tenant name. */
+  /** Shown in the mobile bar beside the mark. Usually the scope name. */
   mobileTitle?: React.ReactNode;
-  /** The mark in the mobile bar. Falls back to the rail's identity mark. */
   mobileMark?: React.ReactNode;
+  /** Controls at the end of the mobile bar, such as notifications. */
+  mobileActions?: React.ReactNode;
   /** Full-bleed banners that sit above the page, under the mobile bar. */
   banner?: React.ReactNode;
   mainClassName?: string;
@@ -35,103 +33,76 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   mobileTitle,
   mobileMark,
+  mobileActions,
   banner,
   mainClassName,
   ...rail
 }) => {
-  const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDrawerOpen(false);
-    };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [drawerOpen]);
 
   // A destination closes the drawer it was picked from.
   const drawerGroups = rail.groups.map((group) => ({
     ...group,
     items: group.items.map((item) => ({
       ...item,
-      onSelect: item.onSelect
-        ? () => {
-            setDrawerOpen(false);
-            item.onSelect?.();
-          }
-        : undefined,
+      onSelect: () => {
+        setDrawerOpen(false);
+        item.onSelect?.();
+      },
     })),
   }));
-  const drawerAccount = rail.account?.onSelect
-    ? {
-        ...rail.account,
-        onSelect: () => {
-          setDrawerOpen(false);
-          rail.account?.onSelect?.();
-        },
-      }
-    : rail.account;
 
   return (
     <div className="min-h-screen bg-background font-sans text-foreground selection:bg-primary selection:text-primary-foreground">
+      {/* First stop for a keyboard: every page starts with the same dozen
+          destinations, and nobody should have to tab through them each time. */}
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[1100] focus:border focus:border-border-strong focus:bg-background focus:px-4 focus:py-3 focus:text-sm focus:font-semibold"
+      >
+        Skip to content
+      </a>
+
       <AppRail {...rail} />
 
-      <header className="fixed inset-x-0 top-0 z-[150] flex h-14 items-center justify-between border-b border-border bg-background/90 px-3 backdrop-blur-xl lg:hidden">
+      <header className="fixed inset-x-0 top-0 z-[150] flex h-14 items-center justify-between gap-2 border-b border-border bg-background/90 px-3 backdrop-blur-xl md:hidden">
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
           aria-label="Open menu"
-          className="p-2 text-muted-foreground transition-colors hover:text-foreground"
+          aria-haspopup="dialog"
+          aria-expanded={drawerOpen}
+          className="flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
         >
-          <Menu size={20} strokeWidth={2.5} />
+          <Menu size={20} strokeWidth={1.6} />
         </button>
-        <div className="flex items-center gap-2 overflow-hidden">
-          {mobileMark ?? rail.identity?.mark}
-          <span className="max-w-[150px] truncate text-xs font-bold uppercase tracking-widest">
-            {mobileTitle ?? rail.identity?.name}
-          </span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {mobileMark}
+          <span className="truncate text-sm font-semibold">{mobileTitle}</span>
         </div>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="p-2 text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <CellIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-        </button>
+        <div className="flex h-10 min-w-10 shrink-0 items-center justify-end">{mobileActions}</div>
       </header>
 
-      {drawerOpen ? (
-        <div className="fixed inset-0 z-[170] lg:hidden">
-          {/* The scrim is decoration with a shortcut on it: Escape and the
-              close button are the accessible ways out, so a second control
-              named "Close menu" would only duplicate them. */}
-          <div
-            aria-hidden
-            onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-black/55 backdrop-blur-[5px]"
-          />
-          <div className="relative flex h-full">
-            <AppRail {...rail} groups={drawerGroups} account={drawerAccount} variant="panel" />
-            <button
-              type="button"
-              aria-label="Close menu"
-              onClick={() => setDrawerOpen(false)}
-              className="absolute right-0 top-0 -mr-11 mt-3 p-2 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <X size={20} strokeWidth={2.5} />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent side="left" className="w-[260px] max-w-[85vw] border-border p-0 md:hidden">
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SheetDescription className="sr-only">Every page of the app</SheetDescription>
+          {/* The utility group stays in the bar (`mobileActions`): a popover
+              opened from inside a 260px drawer has nowhere to go. */}
+          <AppRail {...rail} groups={drawerGroups} utility={undefined} variant="panel" className="w-full" />
+        </SheetContent>
+      </Sheet>
 
-      {/* The rail is fixed, so the page reserves its collapsed width. The
-          literal has to stay literal — Tailwind scans source text, so an
-          interpolated `lg:pl-[${RAIL_COLLAPSED_WIDTH}px]` generates no rule. */}
+      {/* The literals have to stay literal — Tailwind scans source text, so an
+          interpolated `md:pl-[${RAIL_COLLAPSED_WIDTH}px]` generates no rule. */}
       <main
-        className={cn('relative flex min-h-screen flex-col overflow-x-hidden pt-14 lg:pl-[72px] lg:pt-0', mainClassName)}
+        id="main"
+        tabIndex={-1}
+        className={cn(
+          'relative flex min-h-screen flex-col overflow-x-hidden pt-14 outline-none transition-[padding] duration-300 motion-reduce:transition-none md:pt-0',
+          rail.pinned ? 'md:pl-[240px]' : 'md:pl-[72px]',
+          mainClassName,
+        )}
       >
         {banner}
         {children}

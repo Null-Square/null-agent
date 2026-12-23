@@ -69,13 +69,6 @@ export type ComplianceIntegrationSyncStatus = "running" | "completed" | "partial
 export type IdentityIntegrationProvider = "microsoft_entra" | "google_workspace";
 export type IdentityIntegrationConnectionStatus = "connected" | "error" | "revoked";
 export type RunWorkflowDiscipline = "pentest" | "compliance" | "code_review";
-export type RunnerOwnership = "organization" | "platform";
-export type RunnerSchedulingMode = "accepting" | "hold" | "draining";
-export type RunAdmissionPurpose = "planning" | "execution";
-export type RunSchedulingClass = "free" | "paid" | "pro" | "internal";
-export type CapacityProfileKey = "control" | "standard" | "heavy";
-export type CapacityLeasePurpose = "control" | "execution_base" | "minimum_worker" | "optional_worker";
-export type CapacityLeaseState = "held" | "active" | "releasing" | "released";
 export type CodeReviewOperation = "repository_review" | "pull_request_review" | "finding_fix";
 export type CodeReviewRepositoryVisibility = "private" | "public" | "internal" | "unknown";
 export type CodeReviewScopeMode = "repository" | "paths" | "pull_request";
@@ -413,6 +406,11 @@ export const scopeTargets = pgTable(
     verificationMethod: text("verification_method"),
     verificationToken: text("verification_token"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    // The domain whose DNS record proves this one, when it is not this one's own record.
+    proofDomain: text("proof_domain"),
+    proofCheckedAt: timestamp("proof_checked_at", { withTimezone: true }),
+    // Since when the published proof has been missing. The target stays verified for a while.
+    proofMissingSince: timestamp("proof_missing_since", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -518,117 +516,6 @@ export const setupRecommendationDismissals = pgTable(
 export type SetupRecommendationDismissalRow = typeof setupRecommendationDismissals.$inferSelect;
 export type NewSetupRecommendationDismissalRow = typeof setupRecommendationDismissals.$inferInsert;
 
-export const runners = pgTable(
-  "runners",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    organizationId: uuid("organization_id")
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    type: text("type").notNull().default("private"),
-    ownership: text("ownership").$type<RunnerOwnership>().notNull().default("organization"),
-    status: text("status").notNull().default("offline"),
-    schedulingMode: text("scheduling_mode").$type<RunnerSchedulingMode>().notNull().default("hold"),
-    platform: text("platform"),
-    architecture: text("architecture"),
-    ipAddress: text("ip_address"),
-    version: text("version"),
-    lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true }),
-    metadata: jsonb("metadata").$type<Record<string, string>>().notNull().default({}),
-    hostFingerprint: text("host_fingerprint"),
-    capacityPolicyVersion: integer("capacity_policy_version").notNull().default(1),
-    detectedMemoryMb: integer("detected_memory_mb"),
-    detectedContainerSlots: integer("detected_container_slots"),
-    derivedActiveRunLimit: integer("derived_active_run_limit"),
-    capacitySource: text("capacity_source"),
-    healthSnapshot: jsonb("health_snapshot").$type<Record<string, unknown>>(),
-    heartbeatSequence: bigint("heartbeat_sequence", { mode: "number" }).notNull().default(0),
-    schedulingReason: text("scheduling_reason"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    orgIdx: index("runners_org_idx").on(table.organizationId),
-    statusIdx: index("runners_status_idx").on(table.organizationId, table.status),
-    platformNameUnq: uniqueIndex("runners_platform_name_unq")
-      .on(table.name)
-      .where(sql`${table.ownership} = 'platform'`),
-    statusCheck: check(
-      "runners_status_check",
-      sql`${table.status} IN ('online', 'busy', 'offline', 'quarantined')`,
-    ),
-    ownershipCheck: check(
-      "runners_ownership_check",
-      sql`(
-        (${table.ownership} = 'platform' AND ${table.organizationId} IS NULL AND ${table.type} = 'cloud')
-        OR
-        (${table.ownership} = 'organization' AND ${table.organizationId} IS NOT NULL AND ${table.type} = 'private')
-      )`,
-    ),
-    schedulingModeCheck: check(
-      "runners_scheduling_mode_check",
-      sql`${table.schedulingMode} IN ('accepting', 'hold', 'draining')`,
-    ),
-    capacityValuesCheck: check(
-      "runners_capacity_values_check",
-      sql`(
-        (${table.detectedMemoryMb} IS NULL OR ${table.detectedMemoryMb} > 0)
-        AND (${table.detectedContainerSlots} IS NULL OR ${table.detectedContainerSlots} > 0)
-        AND (${table.derivedActiveRunLimit} IS NULL OR ${table.derivedActiveRunLimit} > 0)
-      )`,
-    ),
-  }),
-);
-
-export type RunnerRow = typeof runners.$inferSelect;
-export type NewRunnerRow = typeof runners.$inferInsert;
-
-export const runnerTokens = pgTable(
-  "runner_tokens",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    runnerId: uuid("runner_id")
-      .notNull()
-      .references(() => runners.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").notNull(),
-    prefix: text("prefix").notNull(),
-    isActive: boolean("is_active").notNull().default(true),
-    gracePeriodUntil: timestamp("grace_period_until", { withTimezone: true }),
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    runnerIdx: index("runner_tokens_runner_idx").on(table.runnerId),
-    hashIdx: uniqueIndex("runner_tokens_hash_unq").on(table.tokenHash),
-  }),
-);
-
-export type RunnerTokenRow = typeof runnerTokens.$inferSelect;
-export type NewRunnerTokenRow = typeof runnerTokens.$inferInsert;
-
-export const runnerScopeAssignments = pgTable(
-  "runner_scope_assignments",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    runnerId: uuid("runner_id")
-      .notNull()
-      .references(() => runners.id, { onDelete: "cascade" }),
-    scopeId: uuid("scope_id")
-      .notNull()
-      .references(() => scopes.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    runnerScopeUnq: uniqueIndex("runner_scope_unq").on(table.runnerId, table.scopeId),
-    scopeUnq: uniqueIndex("runner_scope_scope_unq").on(table.scopeId),
-    scopeIdx: index("runner_scope_scope_idx").on(table.scopeId),
-  }),
-);
-
-export type RunnerScopeAssignmentRow = typeof runnerScopeAssignments.$inferSelect;
-export type NewRunnerScopeAssignmentRow = typeof runnerScopeAssignments.$inferInsert;
-
 /**
  * What caused a run to start.
  *
@@ -665,8 +552,9 @@ export const runs = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // An assessment outlives its conversation: removing a session never removes the run it did.
     sessionId: uuid("session_id")
-      .references(() => agentSessions.id, { onDelete: "cascade" }),
+      .references(() => agentSessions.id, { onDelete: "set null" }),
     plannerSessionId: uuid("planner_session_id").references(() => agentSessions.id, {
       onDelete: "set null",
     }),
@@ -689,25 +577,9 @@ export const runs = pgTable(
     // Compliance framework this run targets. Null for pentest runs; set for compliance runs so
     // reporting can scope to the run's framework instead of every framework configured on the scope.
     complianceFrameworkKey: text("compliance_framework_key").$type<ComplianceFrameworkKey>(),
-    executionTarget: text("execution_target").notNull().default("cloud"),
-    status: text("status").notNull().default("queued"),
+    status: text("status").notNull().default("running"),
     trigger: text("trigger").$type<RunTrigger>().notNull().default("manual"),
-    runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
-    admissionEpoch: integer("admission_epoch").notNull().default(0),
-    admissionPurpose: text("admission_purpose").$type<RunAdmissionPurpose>(),
-    schedulingClass: text("scheduling_class").$type<RunSchedulingClass>(),
-    queuedAt: timestamp("queued_at", { withTimezone: true }),
-    eligibleAt: timestamp("eligible_at", { withTimezone: true }),
-    notBeforeAt: timestamp("not_before_at", { withTimezone: true }),
-    capacityWaitReason: text("capacity_wait_reason"),
-    claimOwner: text("claim_owner"),
-    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
-    admissionAttemptCount: integer("admission_attempt_count").notNull().default(0),
-    admissionLastError: text("admission_last_error"),
-    capacityProfile: text("capacity_profile").$type<CapacityProfileKey>(),
-    capacityProfileVersion: integer("capacity_profile_version"),
-    admittedAt: timestamp("admitted_at", { withTimezone: true }),
-    epochStartedAt: timestamp("epoch_started_at", { withTimezone: true }),
+    /** What the run was started with: the operator's variables and flags, read again by every phase. */
     launchPayload: jsonb("launch_payload").$type<Record<string, unknown>>(),
     findingsCount: integer("findings_count").notNull().default(0),
     inventoryAdded: integer("inventory_added").notNull().default(0),
@@ -723,13 +595,6 @@ export const runs = pgTable(
     plannerSessionIdx: index("runs_planner_session_idx").on(table.plannerSessionId),
     executorSessionIdx: index("runs_executor_session_idx").on(table.executorSessionId),
     statusIdx: index("runs_status_idx").on(table.status),
-    admissionQueueIdx: index("runs_admission_queue_idx").on(
-      table.status,
-      table.notBeforeAt,
-      table.eligibleAt,
-      table.queuedAt,
-    ),
-    admissionClaimIdx: index("runs_admission_claim_idx").on(table.claimExpiresAt, table.claimOwner),
     workflowDisciplineIdx: index("runs_workflow_discipline_idx").on(table.workflowDiscipline),
     userIdx: index("runs_user_idx").on(table.userId),
     orgIdempotencyUnq: uniqueIndex("runs_org_idempotency_key_unq").on(
@@ -738,23 +603,11 @@ export const runs = pgTable(
     ),
     statusCheck: check(
       "runs_status_check",
-      sql`${table.status} IN ('queued', 'running', 'credits_exhausted', 'user_paused', 'awaiting_user', 'awaiting_approval', 'runner_unavailable', 'system_paused', 'completed', 'failed', 'cancelled')`,
+      sql`${table.status} IN ('running', 'credits_exhausted', 'user_paused', 'awaiting_user', 'awaiting_approval', 'system_paused', 'completed', 'failed', 'cancelled')`,
     ),
     workflowDisciplineCheck: check(
       "runs_workflow_discipline_check",
       sql`${table.workflowDiscipline} IN ('pentest', 'compliance', 'code_review')`,
-    ),
-    admissionPurposeCheck: check(
-      "runs_admission_purpose_check",
-      sql`${table.admissionPurpose} IS NULL OR ${table.admissionPurpose} IN ('planning', 'execution')`,
-    ),
-    schedulingClassCheck: check(
-      "runs_scheduling_class_check",
-      sql`${table.schedulingClass} IS NULL OR ${table.schedulingClass} IN ('free', 'paid', 'pro', 'internal')`,
-    ),
-    capacityProfileCheck: check(
-      "runs_capacity_profile_check",
-      sql`${table.capacityProfile} IS NULL OR ${table.capacityProfile} IN ('control', 'standard', 'heavy')`,
     ),
     codeReviewIdentityCheck: check(
       "runs_code_review_identity_check",
@@ -780,69 +633,6 @@ export const runs = pgTable(
 export type RunRow = typeof runs.$inferSelect;
 export type NewRunRow = typeof runs.$inferInsert;
 
-export const capacityLeases = pgTable(
-  "capacity_leases",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    runnerId: uuid("runner_id")
-      .notNull()
-      .references(() => runners.id),
-    runId: uuid("run_id")
-      .notNull()
-      .references(() => runs.id, { onDelete: "cascade" }),
-    admissionEpoch: integer("admission_epoch").notNull(),
-    parentLeaseId: uuid("parent_lease_id").references((): AnyPgColumn => capacityLeases.id, {
-      onDelete: "set null",
-    }),
-    bundleKey: text("bundle_key").notNull(),
-    purpose: text("purpose").$type<CapacityLeasePurpose>().notNull(),
-    profileKey: text("profile_key").$type<CapacityProfileKey>().notNull(),
-    profileVersion: integer("profile_version").notNull().default(1),
-    memoryMb: integer("memory_mb").notNull(),
-    containerSlots: integer("container_slots").notNull(),
-    cpuMillis: integer("cpu_millis"),
-    pidLimit: integer("pid_limit"),
-    sidecarSnapshot: jsonb("sidecar_snapshot").$type<Record<string, unknown>>(),
-    state: text("state").$type<CapacityLeaseState>().notNull().default("held"),
-    sessionId: uuid("session_id").references(() => agentSessions.id, { onDelete: "set null" }),
-    workerTaskId: uuid("worker_task_id"),
-    runtimeIdentities: jsonb("runtime_identities").$type<string[]>().notNull().default([]),
-    reason: text("reason"),
-    acquiredAt: timestamp("acquired_at", { withTimezone: true }).notNull().defaultNow(),
-    activatedAt: timestamp("activated_at", { withTimezone: true }),
-    releasedAt: timestamp("released_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    liveRunnerIdx: index("capacity_leases_live_runner_idx")
-      .on(table.runnerId, table.state),
-    runEpochIdx: index("capacity_leases_run_epoch_idx")
-      .on(table.runId, table.admissionEpoch),
-    liveBundleUnq: uniqueIndex("capacity_leases_live_bundle_unq")
-      .on(table.runId, table.admissionEpoch, table.bundleKey)
-      .where(sql`${table.state} IN ('held', 'active', 'releasing')`),
-    stateCheck: check(
-      "capacity_leases_state_check",
-      sql`${table.state} IN ('held', 'active', 'releasing', 'released')`,
-    ),
-    purposeCheck: check(
-      "capacity_leases_purpose_check",
-      sql`${table.purpose} IN ('control', 'execution_base', 'minimum_worker', 'optional_worker')`,
-    ),
-    profileCheck: check(
-      "capacity_leases_profile_check",
-      sql`${table.profileKey} IN ('control', 'standard', 'heavy')`,
-    ),
-    resourceCheck: check(
-      "capacity_leases_resource_check",
-      sql`${table.memoryMb} >= 0 AND ${table.containerSlots} >= 0 AND (${table.cpuMillis} IS NULL OR ${table.cpuMillis} > 0) AND (${table.pidLimit} IS NULL OR ${table.pidLimit} > 0)`,
-    ),
-  }),
-);
-
-export type CapacityLeaseRow = typeof capacityLeases.$inferSelect;
-export type NewCapacityLeaseRow = typeof capacityLeases.$inferInsert;
 
 export type FindingDispositionRequestedState = "resolved" | "dismissed";
 export type FindingDispositionVerificationStatus =

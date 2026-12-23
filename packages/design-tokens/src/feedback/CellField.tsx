@@ -18,8 +18,8 @@ import { cn } from '../cn';
  * ── WHY THIS IS NOT A SPINNER ───────────────────────────────────────────
  * Nothing in this system spins, and no cell ever fades: the delay is per-cell
  * and the timing function is `steps(1)`, so what moves is WHICH cell is lit,
- * never a rotation and never an opacity ramp. It is the same rule as the icon
- * set and `CellMeter` — the structure holds still, the signal cell travels.
+ * never a rotation and never an opacity ramp. It is the same rule as in the
+ * icon set: the structure holds still, the signal cell travels.
  */
 
 export type CellFieldMode = 'burst' | 'sweep';

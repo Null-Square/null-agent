@@ -116,8 +116,5 @@ export const requireComplianceEvidenceOrgContext = (paramName = 'id') =>
 export const requireFindingOrgContext = (paramName = 'id') =>
   requireResourceContext(paramName, organizationContextAppService.findFindingOrganizationId);
 
-export const requireRunnerOrgContext = (paramName = 'id') =>
-  requireResourceContext(paramName, organizationContextAppService.findRunnerOrganizationId);
-
 export const requireScopeOrgContext = (paramName = 'id') =>
   requireResourceContext(paramName, organizationContextAppService.findScopeOrganizationId);

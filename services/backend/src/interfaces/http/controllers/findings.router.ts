@@ -18,7 +18,6 @@ import { OrganizationService } from '@/domains/security-ops/organization/Organiz
 import { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeAccessMaterialService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { FailedEventService } from '@/domains/security-ops/resilience/FailedEventService';
 import {
@@ -46,7 +45,7 @@ import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
 import type { ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import { ERROR_CODES, sendApiError, toAppError, sendRouteError } from '@/shared/errors';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import { requireFindingOrgContext, requirePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
@@ -54,7 +53,9 @@ import { logger } from '@/shared/logger';
 import type { AttackResultV1 } from '@/domains/agent-brain/domain/workers/attackContracts';
 import { FindingDispositionVerificationService } from '@/domains/security-ops/findings/FindingDispositionVerificationService';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
-import { customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
+import { auditRequest } from './auditRequest';
+import { withRunUiFlags } from './runPublicProjection';
+import { organizationOfRequest } from './organizationOfRequest';
 import {
   DIRECTLY_EDITABLE_RISK_STATES,
   isDirectRiskStateTransitionAllowed,
@@ -114,12 +115,6 @@ const PLANNER_TOOL_POLICY: ToolAccessPolicy = {
   allow: ['submit_plan', 'query_inventory', 'query_findings', 'query_notes', 'file_read', 'file_write'],
 };
 
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -155,7 +150,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const failedEventService = new FailedEventService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
@@ -187,7 +181,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -198,17 +191,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) {
-      return req.organizationId;
-    }
-
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function getFindingOwned(orgId: string, findingId: string) {
     const [row] = await db
@@ -410,12 +393,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       }
       res.json(detail);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get finding detail');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get finding',
-      });
+      sendRouteError(res, error, 'Failed to get finding detail');
     }
   });
 
@@ -434,12 +412,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
 
       res.json(await mapFindingEvidence(evidenceRows));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get evidence');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get evidence',
-      });
+      sendRouteError(res, error, 'Failed to get evidence');
     }
   });
 
@@ -468,12 +441,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         })),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[findings] Failed to get events');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get events',
-      });
+      sendRouteError(res, error, 'Failed to get events');
     }
   });
 
@@ -494,16 +462,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         await runService.cancel(organizationId, runId, 'finding_disposition_superseded');
       }
     }
-  };
-
-  const sendDispositionError = (res: Response, error: unknown, message: string) => {
-    const err = toAppError(error);
-    logger.error({ err }, message);
-    sendApiError(res, {
-      code: err.code,
-      message: err.message,
-      status: err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 500,
-    });
   };
 
   router.get(
@@ -527,7 +485,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           }),
         );
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to list disposition verifications');
+        sendRouteError(res, error, 'Failed to list disposition verifications');
       }
     },
   );
@@ -594,7 +552,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           latest: history.latest,
         });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to request disposition verification');
+        sendRouteError(res, error, 'Failed to request disposition verification');
       }
     },
   );
@@ -629,7 +587,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         });
         res.status(202).json({ verification });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to retry disposition verification');
+        sendRouteError(res, error, 'Failed to retry disposition verification');
       }
     },
   );
@@ -659,7 +617,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         }
         res.json({ verification: result.verification });
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to cancel disposition verification');
+        sendRouteError(res, error, 'Failed to cancel disposition verification');
       }
     },
   );
@@ -770,34 +728,21 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       });
       const run = startResult.run;
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: mode === 'validate' ? 'finding.validate_triggered' : 'finding.retest_triggered',
-          resourceType: 'finding',
-          resourceId: findingRow.id,
-          changes: {
-            after: {
-              runId: run.id,
-              sessionId: startResult.sessionId,
-              scopeId: findingRow.scopeId,
-              goal: runGoal,
-              lifecycleMode: mode,
-              runStatus: run.status,
-              runnerId: startResult.runner?.id ?? null,
-            },
+      await auditRequest(auditService, req, orgId, {
+        action: mode === 'validate' ? 'finding.validate_triggered' : 'finding.retest_triggered',
+        resourceType: 'finding',
+        resourceId: findingRow.id,
+        changes: {
+          after: {
+            runId: run.id,
+            sessionId: startResult.sessionId,
+            scopeId: findingRow.scopeId,
+            goal: runGoal,
+            lifecycleMode: mode,
+            runStatus: run.status,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error(
-          { err: auditErr, findingId: findingRow.id, mode, runId: run.id },
-          '[findings] Failed to write audit log for lifecycle trigger',
-        );
-      }
+        },
+      });
 
       await db.insert(runEvents).values({
         runId: run.id,
@@ -828,7 +773,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           type: 'state_changed',
           fromState: findingRow.state,
           toState: 'verifying',
-          note: `Validation run ${runRef} moved Risk to verifying`,
           createdAt: now,
         });
       }
@@ -838,36 +782,16 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         userId,
         findingId: findingRow.id,
         type: mode === 'validate' ? 'validation_run_started' : 'retest_run_started',
-        note: `${mode === 'validate' ? 'Validation' : 'Retest'} run ${runRef} started`,
+        note: `Assessment ${runRef}.`,
         createdAt: now,
       });
 
-      const queued = run.status === 'queued';
-      res.status(queued ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(run),
-          runnerName: customerRunnerName(run, startResult.runnerName),
-        },
+      res.status(201).json({
+        run: withRunUiFlags(run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
-        runner: run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, findingId: req.params.id, mode }, '[findings] Failed to start lifecycle run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to start lifecycle run',
-      });
+      sendRouteError(res, error, 'Failed to start lifecycle run', { findingId: req.params.id, mode });
     }
   }
 
@@ -1000,12 +924,13 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             type: 'state_changed',
             fromState: findingRow.state,
             toState: nextState,
-            note: 'Risk state updated by operator',
+            note: 'Changed by hand.',
             createdAt: now,
           });
 
           const stateChangePayload = {
             findingId: findingRow.id,
+            scopeId: findingRow.scopeId,
             fromState: findingRow.state,
             toState: nextState,
           };
@@ -1050,7 +975,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             userId,
             findingId: findingRow.id,
             type: 'metadata_updated',
-            note: 'Finding metadata updated',
             createdAt: now,
           });
         }
@@ -1068,7 +992,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         const detail = await mapFindingDetail(orgId, findingRow.id);
         res.json(detail);
       } catch (error) {
-        sendDispositionError(res, error, '[findings] Failed to patch finding');
+        sendRouteError(res, error, 'Failed to patch finding');
       }
     },
   );
@@ -1128,19 +1052,14 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           userId,
           findingId: findingRow.id,
           type: 'assigned',
-          note: assigneeUserId ? `Assigned to ${assigneeUserId}` : 'Assignment cleared',
+          note: assigneeUserId ? null : 'To nobody.',
           createdAt: now,
         });
 
         const detail = await mapFindingDetail(orgId, findingRow.id);
         res.json(detail);
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[findings] Failed to assign finding');
-        sendApiError(res, {
-          code: ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: 'Failed to assign finding',
-        });
+        sendRouteError(res, error, 'Failed to assign finding');
       }
     },
   );
@@ -1210,6 +1129,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       let updatedCount = 0;
       const stateChangeEvents: Array<{
         findingId: string;
+        scopeId: string | null;
         title: string;
         fromState: RiskState;
         toState: RiskState;
@@ -1269,7 +1189,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
               userId,
               findingId: findingRow.id,
               type: 'assigned',
-              note: assignee ? `Assigned to ${assignee}` : 'Assignment cleared',
+              note: assignee ? null : 'To nobody.',
               createdAt: now,
             });
             updatedCount += 1;
@@ -1295,11 +1215,12 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
               type: 'state_changed',
               fromState: findingRow.state,
               toState: stateToApply,
-              note: 'Risk state updated via bulk action',
+              note: 'Changed by hand, together with others.',
               createdAt: now,
             });
             stateChangeEvents.push({
               findingId: findingRow.id,
+              scopeId: findingRow.scopeId,
               title: findingRow.title,
               fromState: findingRow.state,
               toState: stateToApply,
@@ -1331,6 +1252,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
       for (const event of stateChangeEvents) {
         const stateChangePayload = {
           findingId: event.findingId,
+          scopeId: event.scopeId,
           fromState: event.fromState,
           toState: event.toState,
         };
@@ -1359,31 +1281,22 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         }
       }
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'finding.bulk_updated',
-          resourceType: 'finding',
-          changes: {
-            after: {
-              action,
-              updatedCount,
-              requestedCount: uniqueFindingIds.length,
-              params: params ?? null,
-            },
+      await auditRequest(auditService, req, orgId, {
+        action: 'finding.bulk_updated',
+        resourceType: 'finding',
+        changes: {
+          after: {
+            action,
+            updatedCount,
+            requestedCount: uniqueFindingIds.length,
+            params: params ?? null,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error({ err: auditErr, action }, '[findings] Failed to write audit log for bulk action');
-      }
+        },
+      });
 
       res.json({ updatedCount });
     } catch (error) {
-      sendDispositionError(res, error, '[findings] Failed to run bulk action');
+      sendRouteError(res, error, 'Failed to run bulk action');
     }
   });
 

@@ -3,7 +3,7 @@ import type { AgentApiServices } from '@/app/services/agent/types';
 import type { Message, SessionState } from '@/domains/agent-brain/domain/types';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import {
@@ -393,7 +393,7 @@ export class StartRunReplanService {
     }
 
     try {
-      const raw = await fs.readFile(path.resolve(workspaceDir, normalizedRef), 'utf8');
+      const raw = await fs.readFile(fs.pathInside(path.resolve(workspaceDir, expectedRoot), path.resolve(workspaceDir, normalizedRef)), 'utf8');
       const parsed = JSON.parse(raw) as unknown;
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
         ? parsed as T

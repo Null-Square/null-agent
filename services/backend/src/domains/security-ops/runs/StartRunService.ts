@@ -1,4 +1,3 @@
-import { RUN_TRIGGERS, type RunTrigger } from '@/db/schema';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type {
   CodeReviewContext,
@@ -7,8 +6,7 @@ import type {
   RunPhaseReplanRow,
   RunPhaseRow,
   RunRow,
-  RunSchedulingClass,
-  RunnerRow,
+  RunTrigger,
   RunWorkflowDiscipline,
 } from '@/db/schema';
 import type { SessionService } from '@/domains/agent-brain/application/services/SessionService';
@@ -16,8 +14,7 @@ import { workCancellationRegistry } from '@/domains/agent-brain/application/orch
 import type { PromptProfile } from '@/domains/agent-brain/domain/prompts';
 import type { ToolAccessPolicy } from '@/domains/agent-brain/domain/types';
 import type { MissionEnvelopeNode } from '@/domains/agent-brain/domain/workers/missionEnvelope';
-import type { RunnerService } from '@/domains/security-ops/runners/RunnerService';
-import { createRunnerSecurityOpsFlags } from '@/domains/security-ops/runners/runnerSession';
+import { scopeRootOf } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import type { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -35,7 +32,6 @@ import {
 import { PhaseSessionFactory, type CreatePhaseSessionInput } from './PhaseSessionFactory';
 import {
   isRunAwaitingPlanApproval,
-  resolvePolicyForRunnerType,
   type RunPrerequisiteWarning,
   type RunService,
   type ValidationLeadSummary,
@@ -66,7 +62,7 @@ import {
   validateRunWorkflowIdentity,
 } from './codeReviewRunContext';
 import { StartRunReplanService } from './StartRunReplanService';
-import { StartRunRuntimeService } from './StartRunRuntimeService';
+import { RUN_POLICY_SLUG, StartRunRuntimeService } from './StartRunRuntimeService';
 import type { StartRunWorkspaceServiceDeps } from './StartRunWorkspaceService';
 import { StartRunWorkspaceService, toWorkspaceProjectionAppError } from './StartRunWorkspaceService';
 import {
@@ -76,13 +72,10 @@ import {
 } from './enumerationCapability';
 import { resolveControlledExploitationCapabilitySnapshot } from './exploitationCapability';
 import { evaluateControlledExploitationPhaseAdmission } from './controlledExploitationAdmission';
-import { normalizeExecutionTarget, type ExecutionTarget } from './executionTargets';
+import { createRunSecurityOpsFlags } from './runSessionFlags';
 import { syncAssignedSkillsIntoWorkspace } from './skillWorkspaceSync';
 import { PHASE_TERMINALIZED_BLOCKED_REASON } from './RunLifecycleHelpers';
 import type { ExposureLeadInjector } from '@/domains/security-ops/exposure/ExposureLeadInjector';
-import type { CapacityLeaseService } from './scheduling/CapacityLeaseService';
-import { loadCloudRunSchedulingConfig, type CloudRunSchedulingConfig } from './scheduling/CloudRunSchedulingConfig';
-import type { RunAdmissionQueue } from './scheduling/RunAdmissionQueue';
 export {
   CODE_REVIEW_PLANNER_TOOL_POLICY,
   COMPLIANCE_PLANNER_TOOL_POLICY,
@@ -98,8 +91,6 @@ export {
  * the first run rather than lost inside general automation spend.
  */
 type PlannerRunTrigger = RunTrigger;
-
-type RunStartRunnerSummary = Pick<RunnerRow, 'id' | 'name' | 'type' | 'status'>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -213,7 +204,6 @@ export type StartPlannerRunParams = {
   modelCategory?: ModelCategory;
   /** Immutable request input parsed only by the development HTTP composition. */
   executionSelection?: ExecutionSelection;
-  executionTarget?: ExecutionTarget;
   title?: string | null;
   trigger: PlannerRunTrigger;
   vars?: Record<string, unknown>;
@@ -233,89 +223,21 @@ export type StartPlannerRunParams = {
   plannerPromptProfile?: PromptProfile;
   planningSkillSlugs?: string[];
   autoApproveOnPlanning?: boolean;
-  /** The concurrent-run limit for queued cloud admission. Null AI sets none. */
-  maxConcurrentRuns?: number | null;
-  /** Durable backlog bound for queued, not-yet-admitted runs. */
-  maxQueuedBacklog?: number | null;
-  schedulingClass?: RunSchedulingClass;
-  /** Internal scheduler handoff. HTTP callers must never populate this. */
-  admission?: {
-    runId: string;
-    admissionEpoch: number;
-    claimOwner: string;
-    leaseId: string;
-    runner: RunnerRow;
-  };
 };
-
-const cloudAdmissionRuntimeFlags = (
-  admission: StartPlannerRunParams['admission'] | undefined,
-): Record<string, unknown> =>
-  admission
-    ? {
-        cloudAdmission: {
-          admissionEpoch: admission.admissionEpoch,
-          leaseId: admission.leaseId,
-          bundleKey: `run:${admission.runId}:epoch:${admission.admissionEpoch}`,
-        },
-      }
-    : {};
 
 export type StartPlannerRunResult = {
   run: RunRow;
   sessionId: string | null;
-  policySlug: string;
   warnings: RunPrerequisiteWarning[];
-  runner: RunStartRunnerSummary | null;
-  runnerName: string | null;
   idempotentReplay: boolean;
 };
 
-type PlannerLaunchPayloadV1 = {
-  version: 1;
-  kind: 'planner';
-  params: Omit<StartPlannerRunParams, 'admission' | 'maxConcurrentRuns' | 'maxQueuedBacklog' | 'schedulingClass'>;
-};
-
-const serializePlannerLaunchPayload = (params: StartPlannerRunParams): Record<string, unknown> => {
-  const {
-    admission: _admission,
-    maxConcurrentRuns: _maxConcurrentRuns,
-    maxQueuedBacklog: _maxQueuedBacklog,
-    schedulingClass: _schedulingClass,
-    ...launchParams
-  } = params;
-  // JSON round-tripping strips undefined values and proves that the durable
-  // handoff does not depend on closures or process-local objects.
-  return JSON.parse(
-    JSON.stringify({
-      version: 1,
-      kind: 'planner',
-      params: launchParams,
-    }),
-  ) as Record<string, unknown>;
-};
-
-const parsePlannerLaunchPayload = (value: unknown): PlannerLaunchPayloadV1 => {
-  if (!isRecord(value) || value.version !== 1 || value.kind !== 'planner' || !isRecord(value.params)) {
-    throw new AppError(
-      ERROR_CODES.VALIDATION_INVALID_FORMAT,
-      'Queued run launch payload is missing or has an unsupported version.',
-    );
-  }
-  const params = value.params;
-  if (
-    typeof params.orgId !== 'string' ||
-    typeof params.userId !== 'string' ||
-    typeof params.scopeId !== 'string' ||
-    typeof params.goal !== 'string' ||
-    !isRecord(params.toolPolicy) ||
-    !RUN_TRIGGERS.includes(params.trigger as RunTrigger)
-  ) {
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Queued planner launch payload is invalid.');
-  }
-  return value as unknown as PlannerLaunchPayloadV1;
-};
+/**
+ * What the run was started with, kept with the run (`runs.launch_payload`). Every later phase reads
+ * the operator's variables and flags from here. JSON drops what is undefined.
+ */
+const launchPayloadOf = (params: StartPlannerRunParams): Record<string, unknown> =>
+  JSON.parse(JSON.stringify({ version: 1, kind: 'planner', params })) as Record<string, unknown>;
 
 export type StartReportOnlyRunParams = {
   orgId: string;
@@ -328,59 +250,16 @@ export type StartReportOnlyRunParams = {
   modelCategory?: ModelCategory;
   /** Immutable request input parsed only by the development HTTP composition. */
   executionSelection?: ExecutionSelection;
-  executionTarget?: ExecutionTarget;
   trigger: PlannerRunTrigger;
   vars?: Record<string, unknown>;
   sourceRunId?: string | null;
   securityOpsFlags?: Record<string, unknown>;
   workflowDiscipline: 'pentest' | 'compliance';
   complianceFrameworkKey?: ComplianceFrameworkKey | null;
-  maxConcurrentRuns?: number | null;
-  maxQueuedBacklog?: number | null;
-  schedulingClass?: RunSchedulingClass;
-  /** Internal scheduler handoff. */
-  admission?: StartPlannerRunParams['admission'];
 };
 
 export type StartReportOnlyRunResult = StartPlannerRunResult & {
   phaseId: string | null;
-};
-
-type ReportLaunchPayloadV1 = {
-  version: 1;
-  kind: 'report_only';
-  params: Omit<StartReportOnlyRunParams, 'admission' | 'maxConcurrentRuns' | 'maxQueuedBacklog' | 'schedulingClass'>;
-};
-
-const serializeReportLaunchPayload = (params: StartReportOnlyRunParams): Record<string, unknown> => {
-  const {
-    admission: _admission,
-    maxConcurrentRuns: _maxConcurrentRuns,
-    maxQueuedBacklog: _maxQueuedBacklog,
-    schedulingClass: _schedulingClass,
-    ...launchParams
-  } = params;
-  return JSON.parse(JSON.stringify({ version: 1, kind: 'report_only', params: launchParams })) as Record<
-    string,
-    unknown
-  >;
-};
-
-const parseReportLaunchPayload = (value: unknown): ReportLaunchPayloadV1 => {
-  if (!isRecord(value) || value.version !== 1 || value.kind !== 'report_only' || !isRecord(value.params)) {
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Queued report launch payload is invalid.');
-  }
-  const params = value.params;
-  if (
-    typeof params.orgId !== 'string' ||
-    typeof params.userId !== 'string' ||
-    typeof params.scopeId !== 'string' ||
-    typeof params.goal !== 'string' ||
-    !isRecord(params.mission)
-  ) {
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Queued report launch payload is invalid.');
-  }
-  return value as unknown as ReportLaunchPayloadV1;
 };
 
 export type StartFindingDispositionVerificationRunParams = {
@@ -396,61 +275,10 @@ export type StartFindingDispositionVerificationRunParams = {
   modelId?: string;
   modelCategory?: ModelCategory;
   beforeKickoff?: (result: { run: RunRow; sessionId: string; phaseId: string }) => Promise<void>;
-  maxConcurrentRuns?: number | null;
-  maxQueuedBacklog?: number | null;
-  schedulingClass?: RunSchedulingClass;
-  admission?: StartPlannerRunParams['admission'];
 };
 
 export type StartFindingDispositionVerificationRunResult = StartPlannerRunResult & {
   phaseId: string | null;
-};
-
-type FindingDispositionLaunchPayloadV1 = {
-  version: 1;
-  kind: 'finding_disposition';
-  params: Omit<
-    StartFindingDispositionVerificationRunParams,
-    'admission' | 'beforeKickoff' | 'maxConcurrentRuns' | 'maxQueuedBacklog' | 'schedulingClass'
-  >;
-};
-
-const serializeFindingDispositionLaunchPayload = (
-  params: StartFindingDispositionVerificationRunParams,
-): Record<string, unknown> => {
-  const {
-    admission: _admission,
-    beforeKickoff: _beforeKickoff,
-    maxConcurrentRuns: _maxConcurrentRuns,
-    maxQueuedBacklog: _maxQueuedBacklog,
-    schedulingClass: _schedulingClass,
-    ...launchParams
-  } = params;
-  return JSON.parse(
-    JSON.stringify({
-      version: 1,
-      kind: 'finding_disposition',
-      params: launchParams,
-    }),
-  ) as Record<string, unknown>;
-};
-
-const parseFindingDispositionLaunchPayload = (value: unknown): FindingDispositionLaunchPayloadV1 => {
-  if (!isRecord(value) || value.version !== 1 || value.kind !== 'finding_disposition' || !isRecord(value.params)) {
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Queued finding verification payload is invalid.');
-  }
-  const params = value.params;
-  if (
-    typeof params.orgId !== 'string' ||
-    typeof params.userId !== 'string' ||
-    typeof params.scopeId !== 'string' ||
-    typeof params.verificationId !== 'string' ||
-    typeof params.findingId !== 'string' ||
-    !isRecord(params.snapshot)
-  ) {
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Queued finding verification payload is invalid.');
-  }
-  return value as unknown as FindingDispositionLaunchPayloadV1;
 };
 
 export type ApproveRunParams = {
@@ -467,8 +295,6 @@ export type ApproveRunParams = {
 export type ApproveRunResult = {
   run: RunRow;
   sessionId: string;
-  policySlug: string;
-  runnerName: string | null;
 };
 
 export type StartReportingPhaseResult = {
@@ -513,7 +339,6 @@ export type StartReadyPhaseRunsResult = {
 type StartRunServiceDeps = Omit<StartRunWorkspaceServiceDeps, 'runService' | 'agentServices' | 'sessionRepository'> & {
   runService: RunService;
   scopeService: ScopeService;
-  runnerService: RunnerService;
   sessionService: SessionService;
   phaseSessionFactory?: {
     create: (input: CreatePhaseSessionInput) => ReturnType<SessionService['createSession']>;
@@ -531,11 +356,6 @@ type StartRunServiceDeps = Omit<StartRunWorkspaceServiceDeps, 'runService' | 'ag
    * Watch simply starts runs without exposure leads rather than failing.
    */
   exposureLeadInjector?: Pick<ExposureLeadInjector, 'injectForRun'>;
-  cloudScheduling?: {
-    config: CloudRunSchedulingConfig;
-    queue?: RunAdmissionQueue;
-    leases?: CapacityLeaseService;
-  };
 };
 
 export class StartRunService {
@@ -545,12 +365,8 @@ export class StartRunService {
   private readonly replanService: StartRunReplanService;
   private readonly runtimeService: StartRunRuntimeService;
   private readonly phaseSessionFactory: Pick<PhaseSessionFactory, 'create'>;
-  private readonly cloudScheduling: NonNullable<StartRunServiceDeps['cloudScheduling']>;
 
   constructor(private readonly deps: StartRunServiceDeps) {
-    this.cloudScheduling = deps.cloudScheduling ?? {
-      config: loadCloudRunSchedulingConfig(),
-    };
     this.workspaceService = new StartRunWorkspaceService(deps);
     this.replanService = new StartRunReplanService(deps);
     this.phaseSessionFactory = deps.phaseSessionFactory ?? new PhaseSessionFactory(deps.sessionService);
@@ -687,128 +503,6 @@ export class StartRunService {
     });
   }
 
-  usesQueuedCloudAdmission(executionTarget: ExecutionTarget = 'cloud'): boolean {
-    return executionTarget === 'cloud' && this.cloudScheduling.config.queueCloudRuns;
-  }
-
-  async launchAdmittedPlannerRun(params: {
-    run: RunRow;
-    claimOwner: string;
-    leaseId: string;
-    runner: RunnerRow;
-  }): Promise<StartPlannerRunResult> {
-    if (params.run.status !== 'queued' || !params.run.admittedAt) {
-      throw new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Run is not in an admitted queued state.');
-    }
-    const payload = parsePlannerLaunchPayload(params.run.launchPayload);
-    return this.startPlannerRun({
-      ...payload.params,
-      admission: {
-        runId: params.run.id,
-        admissionEpoch: params.run.admissionEpoch,
-        claimOwner: params.claimOwner,
-        leaseId: params.leaseId,
-        runner: params.runner,
-      },
-    });
-  }
-
-  private async cloudAdmissionRuntimeFlagsForRun(
-    run: Pick<RunRow, 'id' | 'executionTarget' | 'admissionEpoch'>,
-  ): Promise<Record<string, unknown>> {
-    if (
-      run.executionTarget !== 'cloud' ||
-      run.admissionEpoch <= 0 ||
-      !this.usesQueuedCloudAdmission(normalizeExecutionTarget(run.executionTarget))
-    ) {
-      return {};
-    }
-    const ownership = await this.cloudScheduling.leases?.getRuntimeOwnership(run.id, run.admissionEpoch);
-    if (!ownership) {
-      throw new AppError(
-        ERROR_CODES.INTERNAL_DEPENDENCY_FAILED,
-        'Active cloud Run capacity ownership is missing; refusing to create an unowned phase runtime.',
-      );
-    }
-    return {
-      cloudAdmission: {
-        admissionEpoch: run.admissionEpoch,
-        leaseId: ownership.leaseId,
-        bundleKey: ownership.bundleKey,
-      },
-    };
-  }
-
-  async launchAdmittedRun(params: {
-    run: RunRow;
-    claimOwner: string;
-    leaseId: string;
-    runner: RunnerRow;
-  }): Promise<StartPlannerRunResult | StartReportOnlyRunResult | StartFindingDispositionVerificationRunResult> {
-    const kind = isRecord(params.run.launchPayload) ? params.run.launchPayload.kind : null;
-    if (kind === 'planner') return this.launchAdmittedPlannerRun(params);
-    if (kind === 'report_only') {
-      if (params.run.status !== 'queued' || !params.run.admittedAt) {
-        throw new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Run is not admitted.');
-      }
-      const payload = parseReportLaunchPayload(params.run.launchPayload);
-      return this.startReportOnlyRun({
-        ...payload.params,
-        admission: {
-          runId: params.run.id,
-          admissionEpoch: params.run.admissionEpoch,
-          claimOwner: params.claimOwner,
-          leaseId: params.leaseId,
-          runner: params.runner,
-        },
-      });
-    }
-    if (kind === 'finding_disposition') {
-      if (params.run.status !== 'queued' || !params.run.admittedAt) {
-        throw new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Run is not admitted.');
-      }
-      const payload = parseFindingDispositionLaunchPayload(params.run.launchPayload);
-      return this.startFindingDispositionVerificationRun({
-        ...payload.params,
-        admission: {
-          runId: params.run.id,
-          admissionEpoch: params.run.admissionEpoch,
-          claimOwner: params.claimOwner,
-          leaseId: params.leaseId,
-          runner: params.runner,
-        },
-      });
-    }
-    throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Unsupported queued run launch kind.');
-  }
-
-  async cleanupAdmittedLaunchFailure(orgId: string, runId: string, admissionEpoch: number): Promise<void> {
-    const run = await this.deps.runService.getById(orgId, runId).catch(() => null);
-    const sessionId = run?.sessionId?.trim();
-    if (sessionId) {
-      const session =
-        (await this.deps.agentServices.sessionStore.getOrHydrate?.(sessionId)) ??
-        this.deps.agentServices.sessionStore.get(sessionId);
-      if (session) {
-        await this.deps.agentServices.sandbox.destroy(session);
-      }
-      await this.deps.agentServices.sessionStore.removeAsync(sessionId, 'explicit').catch((error) => {
-        logger.warn({ err: error, runId, sessionId }, '[runs] Failed to remove rejected admitted session');
-      });
-    }
-    await this.deps.agentServices.sandbox.destroyOwnedBundleAndVerify({
-      runId,
-      admissionEpoch,
-    });
-    if (isRecord(run?.launchPayload) && run.launchPayload.kind === 'finding_disposition') {
-      const payload = parseFindingDispositionLaunchPayload(run.launchPayload);
-      await this.deps.runService.resetFindingDispositionVerificationLaunch({
-        verificationId: payload.params.verificationId,
-        runId,
-      });
-    }
-  }
-
   async startPlannerRun(params: StartPlannerRunParams): Promise<StartPlannerRunResult> {
     const workflowDiscipline = params.workflowDiscipline ?? 'pentest';
     const identityValidation = validateRunWorkflowIdentity({
@@ -826,7 +520,6 @@ export class StartRunService {
     assertCodeReviewLaunchAvailable(workflowDiscipline, params.codeReviewOperation);
 
     await this.deps.scopeService.getById(params.orgId, params.scopeId);
-    const executionTarget = normalizeExecutionTarget(params.executionTarget);
     const codeReviewContext = workflowDiscipline === 'code_review' ? (params.codeReviewContext ?? null) : null;
     if (codeReviewContext && !params.codeReviewManifestFiles) {
       throw new AppError(
@@ -845,29 +538,19 @@ export class StartRunService {
             goal: stablePullRequestIdentity ? workflowIdentity : params.goal,
             modelId: stablePullRequestIdentity ? undefined : params.modelId,
             modelCategory: stablePullRequestIdentity ? undefined : params.modelCategory,
-            executionTarget,
             workflowDiscipline,
             workflowIdentity,
             stable: stablePullRequestIdentity,
           }));
 
-    if (idempotencyKey && !params.admission) {
+    if (idempotencyKey) {
       const existingRun = await this.deps.runService.getByIdempotencyKey(params.orgId, idempotencyKey);
       if (existingRun && !(params.replaceFailedIdempotentRun && existingRun.status === 'failed')) {
-        const existingPolicySlug = await this.runtimeService.resolvePolicySlugForRunner(
-          params.orgId,
-          existingRun.runnerId,
-        );
-        return this.runtimeService.buildReplayResult(existingRun, existingPolicySlug);
+        return this.runtimeService.buildReplayResult(existingRun);
       }
     }
 
-    // The queued Run already reserved its scope slot transactionally at
-    // submission. Re-counting here includes that same row and can deadlock a
-    // full scope backlog where every admitted Run rejects itself.
-    if (!params.admission) {
-      await this.deps.runService.enforceScopeConcurrencyLimit(params.orgId, params.scopeId, workflowDiscipline);
-    }
+    await this.deps.runService.enforceScopeConcurrencyLimit(params.orgId, params.scopeId, workflowDiscipline);
     const scopeContext = await this.deps.scopeService.getScopeContext(params.scopeId);
     if (codeReviewContext) {
       const repository = scopeContext.connectedRepositories.find(
@@ -907,73 +590,10 @@ export class StartRunService {
       scopeId: params.scopeId,
       goal: params.goal,
       scopeContext,
-      executionTarget,
       networkActivityRequired: workflowDiscipline !== 'code_review',
     });
+    await this.deps.agentServices.sandbox.requireReady();
 
-    const scheduling = this.cloudScheduling;
-    if (executionTarget === 'cloud' && this.usesQueuedCloudAdmission(executionTarget) && !params.admission) {
-      if (
-        params.maxConcurrentRuns === undefined ||
-        (params.maxConcurrentRuns !== null &&
-          (!Number.isInteger(params.maxConcurrentRuns) || Number(params.maxConcurrentRuns) <= 0))
-      ) {
-        throw new AppError(
-          ERROR_CODES.INTERNAL_CONFIGURATION,
-          'Cloud scheduling requires the authoritative plan concurrency limit at submission.',
-        );
-      }
-      const schedulingClass = params.schedulingClass ?? 'free';
-      const maxQueuedBacklog = params.maxQueuedBacklog ?? scheduling.config.backlogByClass[schedulingClass];
-      // Reserve the conservative minimum-progress bundle up front. Included
-      // worker subleases consume that reservation; optional workers serialize
-      // behind additional capacity instead of deadlocking two parent Runs.
-      const runResult = await this.deps.runService.createRunRecord({
-        orgId: params.orgId,
-        scopeId: params.scopeId,
-        userId: params.userId,
-        sessionId: null,
-        plannerSessionId: null,
-        goal: params.goal,
-        title: params.title,
-        modelId: params.modelId,
-        modelCategory: params.modelCategory ?? null,
-        workflowDiscipline,
-        codeReviewOperation: workflowDiscipline === 'code_review' ? (params.codeReviewOperation ?? null) : null,
-        codeReviewContext,
-        complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
-        trigger: params.trigger,
-        executionTarget,
-        runnerId: null,
-        initialStatus: 'queued',
-        idempotencyKey,
-        ...(params.replaceFailedIdempotentRun ? { replaceFailedIdempotentRun: true } : {}),
-        maxConcurrentRuns: params.maxConcurrentRuns,
-        maxQueuedBacklog,
-        admissionPurpose: 'planning',
-        schedulingClass,
-        capacityProfile: 'heavy',
-        capacityProfileVersion: scheduling.config.profiles.heavy.version,
-        launchPayload: serializePlannerLaunchPayload(params),
-      });
-      if (!runResult.created) {
-        return this.runtimeService.buildReplayResult(runResult.run, resolvePolicyForRunnerType(undefined));
-      }
-      return {
-        run: runResult.run,
-        sessionId: null,
-        policySlug: resolvePolicyForRunnerType(undefined),
-        warnings,
-        runner: null,
-        runnerName: null,
-        idempotentReplay: false,
-      };
-    }
-
-    const resolvedRunner =
-      params.admission?.runner ??
-      (await this.deps.runnerService.resolveRunner(params.orgId, params.scopeId, executionTarget));
-    const policySlug = resolvePolicyForRunnerType(resolvedRunner?.type);
     const enumerationRuntimeContext = {
       enumerationWorkerV1: resolveEnumerationWorkerCapabilitySnapshot({
         organizationId: params.orgId,
@@ -981,7 +601,7 @@ export class StartRunService {
       enumerationImpactTolerance: scopeContext.impactTolerance,
       enumerationSourceMode:
         scopeContext.testingPosture === 'gray-box' ? 'greybox' : scopeContext.testingPosture.replace('-', ''),
-      enumerationTargetRefs: scopeContext.targets.filter((target) => target.verified).map((target) => target.value),
+      enumerationRoots: scopeContext.targets.filter((target) => target.verified).map(scopeRootOf),
       enumerationExclusions: scopeContext.exclusions,
       exploitationExclusions: scopeContext.exclusions,
     };
@@ -1005,7 +625,7 @@ export class StartRunService {
         : scopeContext;
     const plannerContextBase = codeReviewContext
       ? ['=== CODE REVIEW RUN CONTEXT ===', JSON.stringify(codeReviewContext, null, 2)].join('\n')
-      : await this.deps.runService.buildExtraContextFromParts(params.orgId, promptScopeContext, executionTarget);
+      : await this.deps.runService.buildExtraContextFromParts(params.orgId, promptScopeContext);
     const priorRunContext =
       params.trigger === 'exposure_verification'
         ? ''
@@ -1075,18 +695,14 @@ export class StartRunService {
       modelId: params.modelId,
       modelCategory: params.modelCategory,
       executionSelection: params.executionSelection,
-      profileKey: policySlug,
+      profileKey: RUN_POLICY_SLUG,
       extraContext: plannerExtraContext,
       flags: {
         securityops: {
-          ...createRunnerSecurityOpsFlags({
+          ...createRunSecurityOpsFlags({
             organizationId: params.orgId,
             scopeId: params.scopeId,
-            runId: params.admission?.runId,
             workflowDiscipline,
-            executionTarget,
-            runnerId: resolvedRunner?.id ?? null,
-            runnerName: resolvedRunner?.name ?? null,
             extra: withComplianceFrameworkContext({
               workflowDiscipline,
               frameworkKey: params.complianceFrameworkKey ?? null,
@@ -1096,7 +712,6 @@ export class StartRunService {
                 ...(params.securityOpsFlags ?? {}),
                 runTrigger: params.trigger,
                 ...(workflowDiscipline === 'code_review' ? {} : enumerationRuntimeContext),
-                ...cloudAdmissionRuntimeFlags(params.admission),
               },
             }),
           }),
@@ -1122,45 +737,29 @@ export class StartRunService {
       lazySandbox: true,
     });
 
-    const runResult = params.admission
-      ? {
-          run: await this.deps.runService.attachSessionToAdmittedRun({
-            runId: params.admission.runId,
-            claimOwner: params.admission.claimOwner,
-            admissionEpoch: params.admission.admissionEpoch,
-            sessionId: session.id,
-            modelId: model.id ?? params.modelId,
-            modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
-          }),
-          created: true,
-        }
-      : await this.deps.runService.createRunRecord({
-          orgId: params.orgId,
-          scopeId: params.scopeId,
-          userId: params.userId,
-          sessionId: session.id,
-          plannerSessionId: session.id,
-          goal: params.goal,
-          title: params.title,
-          modelId: model.id ?? params.modelId,
-          modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
-          workflowDiscipline,
-          codeReviewOperation: workflowDiscipline === 'code_review' ? (params.codeReviewOperation ?? null) : null,
-          codeReviewContext,
-          complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
-          trigger: params.trigger,
-          executionTarget,
-          runnerId: resolvedRunner?.id ?? null,
-          initialStatus: 'running',
-          idempotencyKey,
-          ...(params.replaceFailedIdempotentRun ? { replaceFailedIdempotentRun: true } : {}),
-          maxConcurrentRuns: params.maxConcurrentRuns,
-          launchPayload: serializePlannerLaunchPayload(params),
-        });
+    const runResult = await this.deps.runService.createRunRecord({
+      orgId: params.orgId,
+      scopeId: params.scopeId,
+      userId: params.userId,
+      sessionId: session.id,
+      plannerSessionId: session.id,
+      goal: params.goal,
+      title: params.title,
+      modelId: model.id ?? params.modelId,
+      modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
+      workflowDiscipline,
+      codeReviewOperation: workflowDiscipline === 'code_review' ? (params.codeReviewOperation ?? null) : null,
+      codeReviewContext,
+      complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
+      trigger: params.trigger,
+      idempotencyKey,
+      ...(params.replaceFailedIdempotentRun ? { replaceFailedIdempotentRun: true } : {}),
+      launchPayload: launchPayloadOf(params),
+    });
 
     if (!runResult.created) {
       this.deps.agentServices.sessionStore.remove(session.id, 'explicit');
-      return this.runtimeService.buildReplayResult(runResult.run, policySlug);
+      return this.runtimeService.buildReplayResult(runResult.run);
     }
 
     if (codeReviewContext && codeReviewMemorySnapshot) {
@@ -1206,14 +805,11 @@ export class StartRunService {
     }
 
     await this.deps.agentServices.sessionStore.mergeFlagNamespaceAsync(session.id, 'securityops', {
-      ...createRunnerSecurityOpsFlags({
+      ...createRunSecurityOpsFlags({
         organizationId: params.orgId,
         scopeId: params.scopeId,
         runId: runResult.run.id,
         workflowDiscipline,
-        executionTarget,
-        runnerId: resolvedRunner?.id ?? null,
-        runnerName: resolvedRunner?.name ?? null,
         extra: withComplianceFrameworkContext({
           workflowDiscipline,
           frameworkKey: params.complianceFrameworkKey ?? null,
@@ -1223,17 +819,12 @@ export class StartRunService {
             ...(params.securityOpsFlags ?? {}),
             runTrigger: params.trigger,
             ...(workflowDiscipline === 'code_review' ? {} : enumerationRuntimeContext),
-            ...cloudAdmissionRuntimeFlags(params.admission),
           },
         }),
       }),
       activePhaseKey: 'planning',
     });
-    await this.runtimeService.recordExecutionEnvironmentTimeline(
-      session.id,
-      executionTarget,
-      resolvedRunner?.name ?? null,
-    );
+    await this.runtimeService.recordExecutionEnvironmentTimeline(session.id);
 
     try {
       await syncAssignedSkillsIntoWorkspace(planningSkillSlugs, session.workspaceDir);
@@ -1264,69 +855,32 @@ export class StartRunService {
       throw appError;
     }
 
-    let startedRun = runResult.run;
-    if (params.admission) {
-      const queue = scheduling?.queue;
-      const leases = scheduling?.leases;
-      if (!queue || !leases) {
-        throw new AppError(ERROR_CODES.INTERNAL_CONFIGURATION, 'Admission runtime services are unavailable.');
-      }
-      await leases.activateLease({
-        leaseId: params.admission.leaseId,
-        sessionId: session.id,
-      });
-      startedRun = await queue.markStarted({
-        runId: runResult.run.id,
-        owner: params.admission.claimOwner,
-        sessionId: session.id,
-      });
-    }
-
-    await this.runtimeService.kickoffPlanner(startedRun.id, session.id, {
+    await this.runtimeService.kickoffPlanner(runResult.run.id, session.id, {
       workflowDiscipline,
       trigger: params.trigger,
     });
 
     return {
-      run: startedRun,
+      run: runResult.run,
       sessionId: session.id,
-      policySlug,
       warnings,
-      runner: resolvedRunner
-        ? {
-            id: resolvedRunner.id,
-            name: resolvedRunner.name,
-            type: resolvedRunner.type,
-            status: resolvedRunner.status,
-          }
-        : null,
-      runnerName: resolvedRunner?.name ?? null,
       idempotentReplay: false,
     };
   }
 
   async startReportOnlyRun(params: StartReportOnlyRunParams): Promise<StartReportOnlyRunResult> {
     await this.deps.scopeService.getById(params.orgId, params.scopeId);
-    const executionTarget = normalizeExecutionTarget(params.executionTarget);
     const workflowDiscipline = params.workflowDiscipline;
     const isComplianceReportOnly = workflowDiscipline === 'compliance';
-    if (!params.admission) {
-      await this.deps.runService.enforceScopeConcurrencyLimit(params.orgId, params.scopeId, workflowDiscipline);
-    }
+    await this.deps.runService.enforceScopeConcurrencyLimit(params.orgId, params.scopeId, workflowDiscipline);
     const scopeContext = await this.deps.scopeService.getScopeContext(params.scopeId);
     const warnings = await this.deps.runService.enforceRunPrerequisites({
       orgId: params.orgId,
       scopeId: params.scopeId,
       goal: params.goal,
       scopeContext,
-      executionTarget,
       networkActivityRequired: false,
     });
-    const resolvedRunner =
-      params.admission?.runner ??
-      (await this.deps.runnerService.resolveRunner(params.orgId, params.scopeId, executionTarget));
-    const policySlug = resolvePolicyForRunnerType(resolvedRunner?.type);
-    const resolvedRunnerName = resolvedRunner?.name ?? null;
     const reportingSkill = isComplianceReportOnly ? 'compliance-reporting' : 'security-reporting';
     const reportingPromptProfile: PromptProfile = isComplianceReportOnly ? 'compliance-reporting' : 'phase-reporting';
     const reportingToolPolicy = phaseProfileRegistry.buildToolPolicy('reporting', {
@@ -1349,59 +903,9 @@ export class StartRunService {
       'This run is a reporting-only closeout from existing canonical evidence.',
     ].join('\n');
 
-    if (executionTarget === 'cloud' && this.usesQueuedCloudAdmission(executionTarget) && !params.admission) {
-      if (
-        params.maxConcurrentRuns === undefined ||
-        (params.maxConcurrentRuns !== null &&
-          (!Number.isInteger(params.maxConcurrentRuns) || Number(params.maxConcurrentRuns) <= 0))
-      ) {
-        throw new AppError(
-          ERROR_CODES.INTERNAL_CONFIGURATION,
-          'Cloud scheduling requires the authoritative plan concurrency limit at submission.',
-        );
-      }
-      const schedulingClass = params.schedulingClass ?? 'free';
-      const runResult = await this.deps.runService.createRunRecord({
-        orgId: params.orgId,
-        scopeId: params.scopeId,
-        userId: params.userId,
-        sessionId: null,
-        goal: params.goal,
-        title: params.title,
-        modelId: params.modelId,
-        modelCategory: params.modelCategory ?? null,
-        plan: planDocument,
-        missionEnvelope: { missions: missionEnvelopeNodes },
-        assignedSkillSlugs: reportingSkills,
-        workflowDiscipline,
-        complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
-        trigger: params.trigger,
-        executionTarget,
-        initialStatus: 'queued',
-        idempotencyKey: null,
-        maxConcurrentRuns: params.maxConcurrentRuns,
-        maxQueuedBacklog: params.maxQueuedBacklog ?? this.cloudScheduling.config.backlogByClass[schedulingClass],
-        admissionPurpose: 'execution',
-        schedulingClass,
-        capacityProfile: 'heavy',
-        capacityProfileVersion: this.cloudScheduling.config.profiles.heavy.version,
-        launchPayload: serializeReportLaunchPayload(params),
-      });
-      return {
-        run: runResult.run,
-        sessionId: null,
-        phaseId: null,
-        policySlug,
-        warnings,
-        runner: null,
-        runnerName: null,
-        idempotentReplay: false,
-      };
-    }
     const executorScopeContext = await this.deps.runService.buildExtraContextFromParts(
       params.orgId,
       scopeContext,
-      executionTarget,
       'reporting',
     );
     const assignedSkillsContext = await this.deps.runService.buildAssignedSkillsContext(
@@ -1429,19 +933,15 @@ export class StartRunService {
       organizationId: params.orgId,
       modelId: params.modelId,
       modelCategory: params.modelCategory,
-      profileKey: policySlug,
+      profileKey: RUN_POLICY_SLUG,
       promptProfile: reportingPromptProfile,
       extraContext: initialExtraContext,
       executionMode: 'evidence',
       flags: {
-        securityops: createRunnerSecurityOpsFlags({
+        securityops: createRunSecurityOpsFlags({
           organizationId: params.orgId,
           scopeId: params.scopeId,
-          runId: params.admission?.runId,
           workflowDiscipline,
-          executionTarget,
-          runnerId: resolvedRunner?.id ?? null,
-          runnerName: resolvedRunnerName,
           extra: withComplianceFrameworkContext({
             workflowDiscipline,
             frameworkKey: params.complianceFrameworkKey ?? null,
@@ -1450,7 +950,6 @@ export class StartRunService {
             extra: {
               reportingOnly: true,
               ...(params.securityOpsFlags ?? {}),
-              ...cloudAdmissionRuntimeFlags(params.admission),
             },
           }),
         }),
@@ -1462,41 +961,24 @@ export class StartRunService {
       lazySandbox: true,
     });
 
-    const runResult = params.admission
-      ? {
-          run: await this.deps.runService.attachSessionToAdmittedRun({
-            runId: params.admission.runId,
-            claimOwner: params.admission.claimOwner,
-            admissionEpoch: params.admission.admissionEpoch,
-            sessionId: session.id,
-            modelId: model.id ?? params.modelId,
-            modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
-            sessionRole: 'executor',
-          }),
-          created: true,
-        }
-      : await this.deps.runService.createRunRecord({
-          orgId: params.orgId,
-          scopeId: params.scopeId,
-          userId: params.userId,
-          sessionId: session.id,
-          executorSessionId: session.id,
-          goal: params.goal,
-          title: params.title,
-          modelId: model.id ?? params.modelId,
-          modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
-          plan: planDocument,
-          missionEnvelope: { missions: missionEnvelopeNodes },
-          assignedSkillSlugs: reportingSkills,
-          workflowDiscipline,
-          complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
-          trigger: params.trigger,
-          executionTarget,
-          runnerId: resolvedRunner?.id ?? null,
-          initialStatus: 'running',
-          idempotencyKey: null,
-          maxConcurrentRuns: params.maxConcurrentRuns,
-        });
+    const runResult = await this.deps.runService.createRunRecord({
+      orgId: params.orgId,
+      scopeId: params.scopeId,
+      userId: params.userId,
+      sessionId: session.id,
+      executorSessionId: session.id,
+      goal: params.goal,
+      title: params.title,
+      modelId: model.id ?? params.modelId,
+      modelCategory: params.modelCategory ?? model.selectionCategory ?? null,
+      plan: planDocument,
+      missionEnvelope: { missions: missionEnvelopeNodes },
+      assignedSkillSlugs: reportingSkills,
+      workflowDiscipline,
+      complianceFrameworkKey: workflowDiscipline === 'compliance' ? (params.complianceFrameworkKey ?? null) : null,
+      trigger: params.trigger,
+      idempotencyKey: null,
+    });
 
     const phaseRows = await this.deps.runService.replaceRunPhasesForReportOnlyRun({
       runId: runResult.run.id,
@@ -1565,10 +1047,7 @@ export class StartRunService {
       reason: 'report_only_phase_start',
       scopes: ['all'],
     });
-    await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.skills');
-    await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.artifacts');
-    await this.workspaceService.writeAndSyncScopeCredentialsIfAvailable({
-      sessionId: session.id,
+    await this.workspaceService.writeScopeCredentialsIfAvailable({
       workspaceDir: session.workspaceDir,
       orgId: params.orgId,
       scopeId: params.scopeId,
@@ -1584,14 +1063,11 @@ export class StartRunService {
         plan: buildPhasePlanSeed(missionEnvelopeNodes, reportingPhase.stepIds, planDocument),
         flags: {
           ...(reportSession.flags ?? {}),
-          securityops: createRunnerSecurityOpsFlags({
+          securityops: createRunSecurityOpsFlags({
             organizationId: params.orgId,
             scopeId: params.scopeId,
             runId: runResult.run.id,
             workflowDiscipline,
-            executionTarget,
-            runnerId: resolvedRunner?.id ?? null,
-            runnerName: resolvedRunnerName,
             extra: withComplianceFrameworkContext({
               workflowDiscipline,
               frameworkKey: params.complianceFrameworkKey ?? null,
@@ -1609,7 +1085,6 @@ export class StartRunService {
                 phaseAssignedSkillSlugs: reportingSkills,
                 handoffInRef: null,
                 ...(params.securityOpsFlags ?? {}),
-                ...cloudAdmissionRuntimeFlags(params.admission),
               },
             }),
           }),
@@ -1638,46 +1113,18 @@ export class StartRunService {
       throw error;
     }
 
-    let startedRun = updatedRun;
-    if (params.admission) {
-      const queue = this.cloudScheduling.queue;
-      const leases = this.cloudScheduling.leases;
-      if (!queue || !leases) {
-        throw new AppError(ERROR_CODES.INTERNAL_CONFIGURATION, 'Admission runtime services are unavailable.');
-      }
-      await leases.activateLease({
-        leaseId: params.admission.leaseId,
-        sessionId: session.id,
-      });
-      startedRun = await queue.markStarted({
-        runId: updatedRun.id,
-        owner: params.admission.claimOwner,
-        sessionId: session.id,
-      });
-    }
-
-    await this.runtimeService.recordExecutionEnvironmentTimeline(session.id, executionTarget, resolvedRunnerName);
+    await this.runtimeService.recordExecutionEnvironmentTimeline(session.id);
     await this.runtimeService.kickoffExecutor(
-      startedRun.id,
+      updatedRun.id,
       session.id,
       REPORTING_PHASE_KICKOFF_PROMPT,
     );
 
     return {
-      run: startedRun,
+      run: updatedRun,
       sessionId: session.id,
       phaseId: reportingPhase.id,
-      policySlug,
       warnings,
-      runner: resolvedRunner
-        ? {
-            id: resolvedRunner.id,
-            name: resolvedRunner.name,
-            type: resolvedRunner.type,
-            status: resolvedRunner.status,
-          }
-        : null,
-      runnerName: resolvedRunnerName,
       idempotentReplay: false,
     };
   }
@@ -1693,15 +1140,8 @@ export class StartRunService {
   ): Promise<StartFindingDispositionVerificationRunResult> {
     await this.deps.scopeService.getById(params.orgId, params.scopeId);
 
-    const attachedRunner = params.admission
-      ? null
-      : await this.deps.runnerService.getAttachedRunner(params.orgId, params.scopeId);
-    const executionTarget: ExecutionTarget = params.admission ? 'cloud' : attachedRunner ? 'scope_runner' : 'cloud';
-    const existingRun = params.admission
-      ? null
-      : await this.deps.runService.getByIdempotencyKey(params.orgId, params.launchKey);
-
-    if (!existingRun && !params.admission) {
+    const existingRun = await this.deps.runService.getByIdempotencyKey(params.orgId, params.launchKey);
+    if (!existingRun) {
       await this.deps.runService.enforceScopeConcurrencyLimit(params.orgId, params.scopeId, 'pentest');
     }
 
@@ -1717,17 +1157,8 @@ export class StartRunService {
           scopeId: params.scopeId,
           goal,
           scopeContext,
-          executionTarget,
           networkActivityRequired: true,
         });
-    const resolvedRunner =
-      params.admission?.runner ??
-      (existingRun
-        ? existingRun.runnerId
-          ? await this.deps.runnerService.getRunner(params.orgId, existingRun.runnerId)
-          : null
-        : await this.deps.runnerService.resolveRunner(params.orgId, params.scopeId, executionTarget));
-    const policySlug = resolvePolicyForRunnerType(resolvedRunner?.type);
     const assignedSkills = ['validation'];
     const mission: MissionEnvelopeNode = {
       id: `verify-finding-${params.findingId}`,
@@ -1760,63 +1191,6 @@ export class StartRunService {
       'This is a focused, planner-free finding disposition verification.',
     ].join('\n');
 
-    if (existingRun?.status === 'queued' && !existingRun.sessionId) {
-      return {
-        run: existingRun,
-        sessionId: null,
-        phaseId: null,
-        policySlug,
-        warnings,
-        runner: null,
-        runnerName: null,
-        idempotentReplay: true,
-      };
-    }
-
-    if (executionTarget === 'cloud' && this.usesQueuedCloudAdmission(executionTarget) && !params.admission) {
-      if (params.maxConcurrentRuns === undefined) {
-        throw new AppError(
-          ERROR_CODES.INTERNAL_CONFIGURATION,
-          'Cloud scheduling requires the authoritative plan concurrency limit at submission.',
-        );
-      }
-      const schedulingClass = params.schedulingClass ?? 'internal';
-      const runResult = await this.deps.runService.createRunRecord({
-        orgId: params.orgId,
-        scopeId: params.scopeId,
-        userId: params.userId,
-        sessionId: null,
-        goal,
-        title,
-        modelId: params.modelId,
-        modelCategory: params.modelCategory ?? null,
-        plan: planDocument,
-        missionEnvelope: { missions: missionEnvelopeNodes },
-        assignedSkillSlugs: assignedSkills,
-        workflowDiscipline: 'pentest',
-        trigger: 'event',
-        executionTarget,
-        initialStatus: 'queued',
-        idempotencyKey: params.launchKey,
-        maxConcurrentRuns: params.maxConcurrentRuns,
-        maxQueuedBacklog: params.maxQueuedBacklog ?? this.cloudScheduling.config.backlogByClass[schedulingClass],
-        admissionPurpose: 'execution',
-        schedulingClass,
-        capacityProfile: 'heavy',
-        capacityProfileVersion: this.cloudScheduling.config.profiles.heavy.version,
-        launchPayload: serializeFindingDispositionLaunchPayload(params),
-      });
-      return {
-        run: runResult.run,
-        sessionId: null,
-        phaseId: null,
-        policySlug,
-        warnings,
-        runner: null,
-        runnerName: null,
-        idempotentReplay: !runResult.created,
-      };
-    }
     const focusedSnapshot = {
       ...params.snapshot,
       targets: params.snapshot.asset
@@ -1843,7 +1217,6 @@ export class StartRunService {
     const executorScopeContext = await this.deps.runService.buildExtraContextFromParts(
       params.orgId,
       focusedScopeContext,
-      executionTarget,
       'executor',
     );
     const assignedSkillsContext = await this.deps.runService.buildAssignedSkillsContext(
@@ -1955,25 +1328,20 @@ export class StartRunService {
         organizationId: params.orgId,
         modelId: params.modelId,
         modelCategory: params.modelCategory,
-        profileKey: policySlug,
+        profileKey: RUN_POLICY_SLUG,
         promptProfile: 'phase-validation',
         extraContext,
         executionMode: 'validation',
         flags: {
-          securityops: createRunnerSecurityOpsFlags({
+          securityops: createRunSecurityOpsFlags({
             organizationId: params.orgId,
             scopeId: params.scopeId,
-            runId: params.admission?.runId,
             workflowDiscipline: 'pentest',
-            executionTarget,
-            runnerId: resolvedRunner?.id ?? null,
-            runnerName: resolvedRunner?.name ?? null,
             extra: {
               findingDispositionVerificationId: params.verificationId,
               findingId: params.findingId,
               requestedRiskState: params.requestedState,
               findingDispositionOutcomeSubmitted: false,
-              ...cloudAdmissionRuntimeFlags(params.admission),
             },
           }),
         },
@@ -1983,40 +1351,23 @@ export class StartRunService {
         lazySandbox: true,
       });
       createdSession = created.session;
-      const runResult = params.admission
-        ? {
-            run: await this.deps.runService.attachSessionToAdmittedRun({
-              runId: params.admission.runId,
-              claimOwner: params.admission.claimOwner,
-              admissionEpoch: params.admission.admissionEpoch,
-              sessionId: created.session.id,
-              modelId: created.model.id ?? params.modelId,
-              modelCategory: params.modelCategory ?? created.model.selectionCategory ?? null,
-              sessionRole: 'executor',
-            }),
-            created: true,
-          }
-        : await this.deps.runService.createRunRecord({
-            orgId: params.orgId,
-            scopeId: params.scopeId,
-            userId: params.userId,
-            sessionId: created.session.id,
-            executorSessionId: created.session.id,
-            goal,
-            title,
-            modelId: created.model.id ?? params.modelId,
-            modelCategory: params.modelCategory ?? created.model.selectionCategory ?? null,
-            plan: planDocument,
-            missionEnvelope: { missions: missionEnvelopeNodes },
-            assignedSkillSlugs: assignedSkills,
-            workflowDiscipline: 'pentest',
-            trigger: 'event',
-            executionTarget,
-            runnerId: resolvedRunner?.id ?? null,
-            initialStatus: 'running',
-            idempotencyKey: params.launchKey,
-            maxConcurrentRuns: params.maxConcurrentRuns,
-          });
+      const runResult = await this.deps.runService.createRunRecord({
+        orgId: params.orgId,
+        scopeId: params.scopeId,
+        userId: params.userId,
+        sessionId: created.session.id,
+        executorSessionId: created.session.id,
+        goal,
+        title,
+        modelId: created.model.id ?? params.modelId,
+        modelCategory: params.modelCategory ?? created.model.selectionCategory ?? null,
+        plan: planDocument,
+        missionEnvelope: { missions: missionEnvelopeNodes },
+        assignedSkillSlugs: assignedSkills,
+        workflowDiscipline: 'pentest',
+        trigger: 'event',
+        idempotencyKey: params.launchKey,
+      });
       selectedRun = runResult.run;
       idempotentReplay = !runResult.created;
       if (!runResult.created) {
@@ -2092,18 +1443,7 @@ export class StartRunService {
       reason: 'finding_disposition_validation_start',
       scopes: ['all'],
     });
-    await this.workspaceService.syncWorkspaceSubtreeToRunner(
-      selectedSession.id,
-      selectedSession.workspaceDir,
-      '.skills',
-    );
-    await this.workspaceService.syncWorkspaceSubtreeToRunner(
-      selectedSession.id,
-      selectedSession.workspaceDir,
-      '.artifacts',
-    );
-    await this.workspaceService.writeAndSyncScopeCredentialsIfAvailable({
-      sessionId: selectedSession.id,
+    await this.workspaceService.writeScopeCredentialsIfAvailable({
       workspaceDir: selectedSession.workspaceDir,
       orgId: params.orgId,
       scopeId: params.scopeId,
@@ -2124,14 +1464,11 @@ export class StartRunService {
         session.toolPolicy = toolPolicy;
         session.flags = {
           ...(session.flags ?? {}),
-          securityops: createRunnerSecurityOpsFlags({
+          securityops: createRunSecurityOpsFlags({
             organizationId: params.orgId,
             scopeId: params.scopeId,
             runId: selectedRun.id,
             workflowDiscipline: 'pentest',
-            executionTarget,
-            runnerId: resolvedRunner?.id ?? null,
-            runnerName: resolvedRunner?.name ?? null,
             extra: {
               findingDispositionVerificationId: params.verificationId,
               findingId: params.findingId,
@@ -2146,7 +1483,6 @@ export class StartRunService {
               promptProfile: validationPhase.promptProfile,
               phaseAssignedSkillSlugs: assignedSkills,
               handoffInRef: null,
-              ...cloudAdmissionRuntimeFlags(params.admission),
             },
           }),
         };
@@ -2179,47 +1515,18 @@ export class StartRunService {
       );
     }
 
-    if (params.admission) {
-      const queue = this.cloudScheduling.queue;
-      const leases = this.cloudScheduling.leases;
-      if (!queue || !leases) {
-        throw new AppError(ERROR_CODES.INTERNAL_CONFIGURATION, 'Admission runtime services are unavailable.');
-      }
-      await this.deps.runService.markFindingDispositionVerificationStarted({
-        verificationId: params.verificationId,
-        runId: updatedRun.id,
-        sessionId: selectedSession.id,
-        organizationId: params.orgId,
-        findingId: params.findingId,
-        userId: params.userId,
-      });
-      await leases.activateLease({
-        leaseId: params.admission.leaseId,
-        sessionId: selectedSession.id,
-      });
-      updatedRun = await queue.markStarted({
-        runId: updatedRun.id,
-        owner: params.admission.claimOwner,
-        sessionId: selectedSession.id,
-      });
-    } else {
-      await params.beforeKickoff?.({
-        run: updatedRun,
-        sessionId: selectedSession.id,
-        phaseId: validationPhase.id,
-      });
-    }
+    await params.beforeKickoff?.({
+      run: updatedRun,
+      sessionId: selectedSession.id,
+      phaseId: validationPhase.id,
+    });
 
     const hydratedSession =
       (await this.deps.agentServices.sessionStore.getOrHydrate?.(selectedSession.id)) ??
       this.deps.agentServices.sessionStore.get(selectedSession.id) ??
       selectedSession;
     if (!hydratedSession.completed && hydratedSession.messages.length === 0) {
-      await this.runtimeService.recordExecutionEnvironmentTimeline(
-        selectedSession.id,
-        executionTarget,
-        resolvedRunner?.name ?? null,
-      );
+      await this.runtimeService.recordExecutionEnvironmentTimeline(selectedSession.id);
       await this.runtimeService.kickoffExecutor(
         updatedRun.id,
         selectedSession.id,
@@ -2231,17 +1538,7 @@ export class StartRunService {
       run: updatedRun,
       sessionId: selectedSession.id,
       phaseId: validationPhase.id,
-      policySlug,
       warnings,
-      runner: resolvedRunner
-        ? {
-            id: resolvedRunner.id,
-            name: resolvedRunner.name,
-            type: resolvedRunner.type,
-            status: resolvedRunner.status,
-          }
-        : null,
-      runnerName: resolvedRunner?.name ?? null,
       idempotentReplay,
     };
   }
@@ -2258,7 +1555,6 @@ export class StartRunService {
       throw new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Run is not awaiting plan approval');
     }
 
-    const policySlug = await this.runtimeService.resolvePolicySlugForRunner(params.orgId, detail.runnerId);
     const planDocument = detail.plan?.trim();
     if (!planDocument) {
       throw new AppError(
@@ -2281,23 +1577,15 @@ export class StartRunService {
       }),
     });
 
-    return this.approvePhaseBasedRun(params, policySlug);
+    return this.approvePhaseBasedRun(params);
   }
 
-  private async approvePhaseBasedRun(params: ApproveRunParams, policySlug: string): Promise<ApproveRunResult> {
-    const detail = await this.deps.runService.getById(params.orgId, params.runId);
-    const resolvedRunnerName = detail.runnerId
-      ? await this.deps.runnerService
-          .getRunner(params.orgId, detail.runnerId)
-          .then((runner) => runner.name)
-          .catch(() => null)
-      : null;
-    const executorParams = {
+  private async approvePhaseBasedRun(params: ApproveRunParams): Promise<ApproveRunResult> {
+    const phaseResult = await this.startNextReadyPhase({
       orgId: params.orgId,
       runId: params.runId,
       userId: params.userId,
-    };
-    const phaseResult = await this.startNextReadyPhase(executorParams);
+    });
 
     if (!phaseResult) {
       throw new AppError(
@@ -2309,13 +1597,7 @@ export class StartRunService {
     return {
       run: phaseResult.run,
       sessionId: phaseResult.sessionId,
-      policySlug,
-      runnerName: resolvedRunnerName,
     };
-  }
-
-  private async approveReplannedRun(params: ApproveRunParams, policySlug: string): Promise<ApproveRunResult> {
-    return this.approvePhaseBasedRun(params, policySlug);
   }
 
   /** Start a specific run at its next durable pending-phase boundary. */
@@ -2365,7 +1647,6 @@ export class StartRunService {
     ) {
       return null;
     }
-    const cloudAdmissionFlags = await this.cloudAdmissionRuntimeFlagsForRun(detail);
     const inheritedSecurityOpsFlags = readRunSecurityOpsFlags(detail.launchPayload);
     const runPlannerVars = readRunPlannerVars(detail.launchPayload);
 
@@ -2432,8 +1713,6 @@ export class StartRunService {
       executionPhase.checkpointRef,
     );
     const phaseSkills = await this.runtimeService.reconcileRecommendedSkillsForPhase(executionPhase, handoffPayload);
-    const policySlug = await this.runtimeService.resolvePolicySlugForRunner(params.orgId, detail.runnerId);
-    const executionTarget = normalizeExecutionTarget(detail.executionTarget);
     const capabilitySourceSessionId = detail.plannerSessionId ?? detail.sessionId;
     const capabilitySourceSession = capabilitySourceSessionId
       ? this.deps.agentServices.sessionStore.get(capabilitySourceSessionId)
@@ -2459,7 +1738,6 @@ export class StartRunService {
         : await this.deps.runService.buildExtraContextFromParts(
             params.orgId,
             phaseScopeContext,
-            executionTarget,
             'executor',
           );
     const priorRunContext = !previousHandoff
@@ -2483,12 +1761,6 @@ export class StartRunService {
     const missionEnvelopeNodes = attachMissionPhases(resolveStoredMissionEnvelopeNodes(detail.missionEnvelope));
     const phaseMissions = missionEnvelopeNodes.filter((mission) => executionPhase.stepIds.includes(mission.id));
     const planSeed = buildPhasePlanSeed(missionEnvelopeNodes, executionPhase.stepIds, detail.plan);
-    const resolvedRunnerName = detail.runnerId
-      ? await this.deps.runnerService
-          .getRunner(params.orgId, detail.runnerId)
-          .then((runner) => runner.name)
-          .catch(() => null)
-      : null;
     const phaseContext = buildFreshExecutionPhaseContext({
       phaseMissions,
       includeFactualLiveModel: (detail.workflowDiscipline ?? 'pentest') === 'pentest',
@@ -2523,19 +1795,16 @@ export class StartRunService {
       modelId: detail.modelCategory ? undefined : (detail.modelId ?? undefined),
       modelCategory: detail.modelCategory ?? undefined,
       executionProfile: readSessionExecutionProfile(sourceSession?.flags),
-      profileKey: policySlug,
+      profileKey: RUN_POLICY_SLUG,
       promptProfile: executionPhase.promptProfile as PromptProfile,
       extraContext,
       executionMode: PHASE_EXECUTION_MODE[phaseKey],
       flags: {
-        securityops: createRunnerSecurityOpsFlags({
+        securityops: createRunSecurityOpsFlags({
           organizationId: params.orgId,
           scopeId: detail.scopeId,
           runId: detail.id,
           workflowDiscipline: detail.workflowDiscipline ?? 'pentest',
-          executionTarget,
-          runnerId: detail.runnerId ?? null,
-          runnerName: resolvedRunnerName,
           extra: withComplianceFrameworkContext({
             workflowDiscipline: detail.workflowDiscipline ?? 'pentest',
             frameworkKey: detail.complianceFrameworkKey ?? null,
@@ -2543,7 +1812,6 @@ export class StartRunService {
             codeReviewContext: detail.codeReviewContext ?? null,
             extra: {
               ...inheritedSecurityOpsFlags,
-              ...cloudAdmissionFlags,
               ...hostedSidecarPhaseFlags,
               runTrigger: detail.trigger,
               activePhaseId: executionPhase.id,
@@ -2565,9 +1833,9 @@ export class StartRunService {
                       scopeContext.testingPosture === 'gray-box'
                         ? 'greybox'
                         : scopeContext.testingPosture.replace('-', ''),
-                    enumerationTargetRefs: scopeContext.targets
+                    enumerationRoots: scopeContext.targets
                       .filter((target) => target.verified)
-                      .map((target) => target.value),
+                      .map(scopeRootOf),
                     enumerationExclusions: scopeContext.exclusions,
                     controlledExploitationV1,
                     exploitationRunTrigger: detail.trigger,
@@ -2597,11 +1865,8 @@ export class StartRunService {
     try {
       await ensureRunArtifactRoot(session.workspaceDir, missionEnvelopeNodes);
       await syncAssignedSkillsIntoWorkspace(phaseSkills, session.workspaceDir);
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.skills');
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.artifacts');
       if (detail.workflowDiscipline !== 'code_review') {
-        await this.workspaceService.writeAndSyncScopeCredentialsIfAvailable({
-          sessionId: session.id,
+        await this.workspaceService.writeScopeCredentialsIfAvailable({
           workspaceDir: session.workspaceDir,
           orgId: params.orgId,
           scopeId: detail.scopeId,
@@ -2618,7 +1883,7 @@ export class StartRunService {
         reason: 'phase_start',
         scopes: ['all'],
       });
-      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id, executionTarget, resolvedRunnerName);
+      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id);
     } catch (error) {
       await this.workspaceService.markCreatedPhaseSessionUnused({
         session,
@@ -2689,7 +1954,6 @@ export class StartRunService {
     ) {
       return null;
     }
-    const cloudAdmissionFlags = await this.cloudAdmissionRuntimeFlagsForRun(detail);
     const inheritedSecurityOpsFlags = readRunSecurityOpsFlags(detail.launchPayload);
 
     const reportingPhase = await this.deps.runService.findNextReadyReportingPhase(detail.id);
@@ -2733,8 +1997,6 @@ export class StartRunService {
       ...reconciledReportingSkills.filter((slug) => slug.trim().toLowerCase() !== incompatibleReportingSkill),
       requiredReportingSkill,
     ]);
-    const policySlug = await this.runtimeService.resolvePolicySlugForRunner(params.orgId, detail.runnerId);
-    const executionTarget = normalizeExecutionTarget(detail.executionTarget);
     const scopeContext = await this.deps.scopeService.getScopeContext(detail.scopeId);
     const reportingToolPolicy = phaseProfileRegistry.buildToolPolicy('reporting', {
       ...scopeContext,
@@ -2743,7 +2005,6 @@ export class StartRunService {
     const executorScopeContext = await this.deps.runService.buildExtraContextFromParts(
       params.orgId,
       scopeContext,
-      executionTarget,
       'reporting',
     );
     const assignedSkillsContext = await this.deps.runService.buildAssignedSkillsContext(
@@ -2754,12 +2015,6 @@ export class StartRunService {
     const missionEnvelopeNodes = attachMissionPhases(resolveStoredMissionEnvelopeNodes(detail.missionEnvelope));
     const reportingMissions = missionEnvelopeNodes.filter((mission) => reportingPhase.stepIds.includes(mission.id));
     const planSeed = buildPhasePlanSeed(missionEnvelopeNodes, reportingPhase.stepIds, detail.plan);
-    const resolvedRunnerName = detail.runnerId
-      ? await this.deps.runnerService
-          .getRunner(params.orgId, detail.runnerId)
-          .then((runner) => runner.name)
-          .catch(() => null)
-      : null;
     const phaseContext = buildReportingPhaseContext({
       reportingMissions,
       phase: {
@@ -2781,19 +2036,16 @@ export class StartRunService {
       modelId: detail.modelCategory ? undefined : (detail.modelId ?? undefined),
       modelCategory: detail.modelCategory ?? undefined,
       executionProfile: readSessionExecutionProfile(sourceSession?.flags),
-      profileKey: policySlug,
+      profileKey: RUN_POLICY_SLUG,
       promptProfile: (isComplianceReportingPhase ? 'compliance-reporting' : 'phase-reporting') as PromptProfile,
       extraContext,
       executionMode: 'evidence',
       flags: {
-        securityops: createRunnerSecurityOpsFlags({
+        securityops: createRunSecurityOpsFlags({
           organizationId: params.orgId,
           scopeId: detail.scopeId,
           runId: detail.id,
           workflowDiscipline: detail.workflowDiscipline ?? (isComplianceReportingPhase ? 'compliance' : 'pentest'),
-          executionTarget,
-          runnerId: detail.runnerId ?? null,
-          runnerName: resolvedRunnerName,
           extra: withComplianceFrameworkContext({
             workflowDiscipline: detail.workflowDiscipline ?? (isComplianceReportingPhase ? 'compliance' : 'pentest'),
             frameworkKey: detail.complianceFrameworkKey ?? null,
@@ -2803,7 +2055,6 @@ export class StartRunService {
             reportSourceRunId: detail.id,
             extra: {
               ...inheritedSecurityOpsFlags,
-              ...cloudAdmissionFlags,
               ...hostedSidecarPhaseFlags,
               activePhaseId: reportingPhase.id,
               activePhaseKey: 'reporting',
@@ -2826,10 +2077,7 @@ export class StartRunService {
     try {
       await ensureRunArtifactRoot(session.workspaceDir, missionEnvelopeNodes);
       await syncAssignedSkillsIntoWorkspace(reportingSkills, session.workspaceDir);
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.skills');
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.artifacts');
-      await this.workspaceService.writeAndSyncScopeCredentialsIfAvailable({
-        sessionId: session.id,
+      await this.workspaceService.writeScopeCredentialsIfAvailable({
         workspaceDir: session.workspaceDir,
         orgId: params.orgId,
         scopeId: detail.scopeId,
@@ -2845,7 +2093,7 @@ export class StartRunService {
         reason: 'reporting_phase_start',
         scopes: ['all'],
       });
-      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id, executionTarget, resolvedRunnerName);
+      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id);
     } catch (error) {
       await this.workspaceService.markCreatedPhaseSessionUnused({
         session,
@@ -2915,7 +2163,6 @@ export class StartRunService {
     ) {
       return null;
     }
-    const cloudAdmissionFlags = await this.cloudAdmissionRuntimeFlagsForRun(detail);
     const inheritedSecurityOpsFlags = readRunSecurityOpsFlags(detail.launchPayload);
 
     const validationPhase = await this.deps.runService.findNextReadyValidationPhase(detail.id);
@@ -3011,13 +2258,10 @@ export class StartRunService {
       ...(await this.runtimeService.reconcileRecommendedSkillsForPhase(validationPhase, handoffPayload)),
       'validation',
     ]);
-    const policySlug = await this.runtimeService.resolvePolicySlugForRunner(params.orgId, detail.runnerId);
-    const executionTarget = normalizeExecutionTarget(detail.executionTarget);
     const scopeContext = await this.deps.scopeService.getScopeContext(detail.scopeId);
     const executorScopeContext = await this.deps.runService.buildExtraContextFromParts(
       params.orgId,
       scopeContext,
-      executionTarget,
       'executor',
     );
     const assignedSkillsContext = await this.deps.runService.buildAssignedSkillsContext(
@@ -3025,12 +2269,6 @@ export class StartRunService {
       detail.scopeId,
       validationSkills,
     );
-    const resolvedRunnerName = detail.runnerId
-      ? await this.deps.runnerService
-          .getRunner(params.orgId, detail.runnerId)
-          .then((runner) => runner.name)
-          .catch(() => null)
-      : null;
     const phaseContext = buildValidationPhaseContext({
       validationMissions,
       queuedFindings,
@@ -3057,19 +2295,16 @@ export class StartRunService {
       modelId: detail.modelCategory ? undefined : (detail.modelId ?? undefined),
       modelCategory: detail.modelCategory ?? undefined,
       executionProfile: readSessionExecutionProfile(sourceSession?.flags),
-      profileKey: policySlug,
+      profileKey: RUN_POLICY_SLUG,
       promptProfile: validationPhase.promptProfile as PromptProfile,
       extraContext,
       executionMode: 'validation',
       flags: {
-        securityops: createRunnerSecurityOpsFlags({
+        securityops: createRunSecurityOpsFlags({
           organizationId: params.orgId,
           scopeId: detail.scopeId,
           runId: detail.id,
           workflowDiscipline: detail.workflowDiscipline ?? 'pentest',
-          executionTarget,
-          runnerId: detail.runnerId ?? null,
-          runnerName: resolvedRunnerName,
           extra: withComplianceFrameworkContext({
             workflowDiscipline: detail.workflowDiscipline ?? 'pentest',
             frameworkKey: detail.complianceFrameworkKey ?? null,
@@ -3077,7 +2312,6 @@ export class StartRunService {
             codeReviewContext: detail.codeReviewContext ?? null,
             extra: {
               ...inheritedSecurityOpsFlags,
-              ...cloudAdmissionFlags,
               ...hostedSidecarPhaseFlags,
               activePhaseId: validationPhase.id,
               activePhaseKey: 'validation',
@@ -3106,10 +2340,7 @@ export class StartRunService {
     try {
       await ensureRunArtifactRoot(session.workspaceDir, missionEnvelopeNodes);
       await syncAssignedSkillsIntoWorkspace(validationSkills, session.workspaceDir);
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.skills');
-      await this.workspaceService.syncWorkspaceSubtreeToRunner(session.id, session.workspaceDir, '.artifacts');
-      await this.workspaceService.writeAndSyncScopeCredentialsIfAvailable({
-        sessionId: session.id,
+      await this.workspaceService.writeScopeCredentialsIfAvailable({
         workspaceDir: session.workspaceDir,
         orgId: params.orgId,
         scopeId: detail.scopeId,
@@ -3125,7 +2356,7 @@ export class StartRunService {
         reason: 'validation_phase_start',
         scopes: ['all'],
       });
-      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id, executionTarget, resolvedRunnerName);
+      await this.runtimeService.recordExecutionEnvironmentTimeline(session.id);
     } catch (error) {
       await this.workspaceService.markCreatedPhaseSessionUnused({
         session,

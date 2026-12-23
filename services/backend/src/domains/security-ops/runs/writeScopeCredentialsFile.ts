@@ -1,4 +1,4 @@
-import { writeFile, chmod } from 'fs/promises';
+import { chmod, writeFile } from '@/shared/fs/workspaceFs';
 import { join } from 'path';
 import type { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeAccessMaterialService';
 import { logger } from '@/shared/logger';
@@ -102,7 +102,8 @@ export async function writeScopeCredentialsFile(params: {
 
   const filePath = join(workspaceDir, CREDENTIALS_FILE);
   try {
-    await writeFile(filePath, lines.join('\n'), { encoding: 'utf8' });
+    await writeFile(filePath, lines.join('\n'), { mode: 0o600 });
+    // A file from an earlier start of this run keeps the mode it has.
     await chmod(filePath, 0o600);
   } catch (error) {
     logger.warn({ err: error, filePath }, 'Failed to write scope credentials file');

@@ -247,7 +247,7 @@ describe('AssetDetailPage routing', () => {
   it('returns to the inventory from the back link', () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: /back to assets/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assets' }));
 
     expect(screen.getByText('Inventory')).toBeInTheDocument();
   });

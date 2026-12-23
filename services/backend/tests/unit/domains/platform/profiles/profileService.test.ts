@@ -163,7 +163,6 @@ describe('profileService', () => {
       formData: { orgName: 'NullSquare' },
       scopeId: 'scope-1',
       targetId: 'target-1',
-      targetSnapshot: 'domain:example.com:dns_txt',
       updatedAt: '2026-07-26T00:04:00.000Z',
     };
     const existingRow = {
@@ -184,7 +183,6 @@ describe('profileService', () => {
           lastCompletedStep: 2,
           scopeId: null,
           targetId: null,
-          targetSnapshot: '',
           updatedAt: '2026-07-26T00:02:00.000Z',
         },
       },
@@ -200,7 +198,6 @@ describe('profileService', () => {
       formData: { orgName: 'NullSquare', scopeName: 'Legacy' },
       scopeId: 'scope-old',
       targetId: 'target-old',
-      targetSnapshot: 'domain:old.example:dns_txt',
       updatedAt: '2026-07-26T00:05:00.000Z',
     };
     const completedProgress = {
@@ -209,7 +206,6 @@ describe('profileService', () => {
       formData: { orgName: 'NullSquare', scopeName: 'example.com Website', targetValue: 'example.com' },
       scopeId: 'scope-1',
       targetId: 'target-1',
-      targetSnapshot: 'domain:example.com:dns_txt',
       updatedAt: '2026-08-11T10:00:00.000Z',
     };
     const existingRow = {

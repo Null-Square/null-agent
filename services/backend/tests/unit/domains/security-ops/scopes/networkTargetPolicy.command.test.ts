@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findCloudBlockedNetworkTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { findOutOfReachTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
 
 /**
  * D4 — the guard used to run its regexes over every byte of the raw command, so a browser
@@ -8,7 +8,7 @@ import { findCloudBlockedNetworkTargetsInCommand } from '@/domains/security-ops/
  *
  * The rule now is: unambiguous forms anywhere, ambiguous shorthand only in a host position.
  */
-describe('cloud network target detection in a shell command', () => {
+describe('private and reserved targets in a shell command', () => {
   describe('does not block text that merely looks like an address', () => {
     const allowed: Array<[string, string]> = [
       [
@@ -27,7 +27,7 @@ describe('cloud network target detection in a shell command', () => {
 
     for (const [name, command] of allowed) {
       it(name, () => {
-        expect(findCloudBlockedNetworkTargetsInCommand(command)).toEqual([]);
+        expect(findOutOfReachTargetsInCommand(command)).toEqual([]);
       });
     }
   });
@@ -49,35 +49,45 @@ describe('cloud network target detection in a shell command', () => {
 
     for (const [name, command, expected] of blocked) {
       it(name, () => {
-        expect(findCloudBlockedNetworkTargetsInCommand(command)).toContain(expected);
+        expect(findOutOfReachTargetsInCommand(command)).toContain(expected);
       });
     }
   });
 
   it('does not let a pipeline leak a command word into the next command', () => {
     // `10.0` is a positional argument of `awk`, not of the `curl` before the pipe.
-    expect(findCloudBlockedNetworkTargetsInCommand(
+    expect(findOutOfReachTargetsInCommand(
       'curl https://app.example.com | awk 10.0',
     )).toEqual([]);
   });
 
   it('reads a host-bearing flag on the command after a pipe', () => {
-    expect(findCloudBlockedNetworkTargetsInCommand(
+    expect(findOutOfReachTargetsInCommand(
       'cat targets.txt | httpx -u 10.0',
     )).toContain('10.0');
   });
 
   it('treats an escaped space as part of one token rather than a new argument', () => {
-    expect(findCloudBlockedNetworkTargetsInCommand(
+    expect(findOutOfReachTargetsInCommand(
       'cat /tmp/report\\ 10.0/notes.txt',
     )).toEqual([]);
   });
 
   it('reports every distinct blocked target once, sorted', () => {
-    const found = findCloudBlockedNetworkTargetsInCommand(
+    const found = findOutOfReachTargetsInCommand(
       'curl http://10.0.0.1 && curl http://10.0.0.1 && curl http://127.0.0.1',
     );
 
     expect(found).toEqual(['10.0.0.1', '127.0.0.1']);
+  });
+
+  it('lets a command name the private networks the person opened, and no other', () => {
+    const named = ['192.168.50.0/24', '10.20.0.5/32'];
+
+    expect(findOutOfReachTargetsInCommand('nmap -sV 192.168.50.0/24', named)).toEqual([]);
+    expect(findOutOfReachTargetsInCommand('nmap -sV 192.168.50.128/25', named)).toEqual([]);
+    expect(findOutOfReachTargetsInCommand('curl http://10.20.0.5:8080/', named)).toEqual([]);
+    expect(findOutOfReachTargetsInCommand('nmap 192.168.0.0/16', named)).toContain('192.168.0.0/16');
+    expect(findOutOfReachTargetsInCommand('curl http://10.20.0.6/ http://localhost/', named)).toEqual(['10.20.0.6', 'localhost']);
   });
 });

@@ -39,7 +39,6 @@ const createOpenReplan = async (harness: Harness) => {
     .values({
       organizationId: organization.id,
       name: 'Replan Claim Scope',
-      executionNetwork: 'external',
     })
     .returning({ id: scopes.id });
   const [run] = await db

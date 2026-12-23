@@ -4,18 +4,15 @@
  * Extracted from sessions.router.ts to centralize response building logic.
  * This service handles:
  * - Session status derivation
- * - Usage metrics resolution
  * - Message/Artifact DTO transformations
  * - Artifact content caching with TTL
  * - Download URL generation
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import { parseS3Uri } from '@/shared/storage/s3Utils';
 import { ErrorFactory, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import type { SessionState } from '@/domains/agent-brain/domain/types';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import { redactProviderReasoningMetadata } from '@/domains/agent-brain/domain/reasoning/providerReasoning';
 import {
@@ -28,31 +25,6 @@ import type { SessionRowDTO } from '@/shared/types/dtos';
 // ============================================================================
 // Types
 // ============================================================================
-
-export interface SessionUsageDTO {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  contextWindow?: number | null;
-  lastTurnInputTokens?: number;
-  contextRemaining?: number | null;
-  cachedPromptTokens?: number;
-  cost?: number;
-  overhead?: number;
-  platformCost?: number;
-  platformPrice?: number;
-  credits?: number;
-  currency?: string;
-  model?: string;
-}
-
-export interface UsageHistoryEntryDTO {
-  turn: number;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  timestamp?: number;
-}
 
 export interface MessageRowDTO {
   id: string;
@@ -104,10 +76,6 @@ export interface SessionArtifact {
   fileType?: string;
   originalName?: string;
 }
-
-// Flag keys for usage data
-const TOKEN_USAGE_FLAG = 'token_usage';
-const TOKEN_USAGE_HISTORY_FLAG = 'token_usage_history';
 
 // ============================================================================
 // SessionResponseBuilder Class
@@ -229,53 +197,6 @@ export class SessionResponseBuilder {
   }
 
   // ============================================================================
-  // Usage Resolution
-  // ============================================================================
-
-  resolveUsage(session: SessionState | null): SessionUsageDTO | null {
-    const usageFromSession = session?.usage;
-    const usageFromFlags = session?.flags ? session.flags[TOKEN_USAGE_FLAG] : undefined;
-    const baseUsage = (usageFromSession ?? usageFromFlags ?? null) as SessionUsageDTO | null;
-    
-    // Get last turn's input tokens from usage history
-    const historyFlag = session?.flags ? session.flags[TOKEN_USAGE_HISTORY_FLAG] : undefined;
-    const historyEntries = Array.isArray(historyFlag) 
-      ? historyFlag 
-      : ((historyFlag as Record<string, unknown>)?.entries ?? []) as UsageHistoryEntryDTO[];
-    const lastEntry = historyEntries.length > 0 ? historyEntries[historyEntries.length - 1] : null;
-    
-    const lastTurnInputTokens = lastEntry?.promptTokens ?? baseUsage?.promptTokens ?? 0;
-    
-    if (baseUsage && session?.modelContextWindow) {
-      return {
-        ...baseUsage,
-        contextWindow: session.modelContextWindow,
-        lastTurnInputTokens,
-        contextRemaining: Math.max(0, session.modelContextWindow - lastTurnInputTokens),
-      };
-    }
-    
-    if (baseUsage) {
-      return {
-        ...baseUsage,
-        lastTurnInputTokens,
-      };
-    }
-    return baseUsage;
-  }
-
-  resolveUsageHistory(session: SessionState | null): UsageHistoryEntryDTO[] | undefined {
-    const historyFlag = session?.flags ? session.flags[TOKEN_USAGE_HISTORY_FLAG] : undefined;
-    if (Array.isArray(historyFlag)) {
-      return historyFlag as UsageHistoryEntryDTO[];
-    }
-    if (historyFlag && typeof historyFlag === 'object' && Array.isArray((historyFlag as Record<string, unknown>).entries)) {
-      return (historyFlag as Record<string, UsageHistoryEntryDTO[]>).entries;
-    }
-    return undefined;
-  }
-
-  // ============================================================================
   // DTO Transformations
   // ============================================================================
 
@@ -356,37 +277,53 @@ export class SessionResponseBuilder {
   // Artifact Content Reading
   // ============================================================================
 
-  async readArtifactContent(
+  /**
+   * The bytes of a stored artifact: from the object storage, else from the artifact folder, else from the
+   * session's workspace. Its path was written down while the sandbox was running, so it may only name a
+   * file in one of those places.
+   */
+  async readArtifact(
     sessionId: string,
-    artifact: SessionArtifact,
-  ): Promise<{ content: string; kind: string }> {
+    artifact: Pick<SessionArtifact, 'id' | 'filePath'>,
+    workspaceDir?: string,
+  ): Promise<Buffer> {
     const { s3Artifacts, artifactStorageRoot } = this.deps;
-    const parsed = parseS3Uri(artifact.filePath);
-    
-    if (parsed && s3Artifacts && parsed.bucket === s3Artifacts.getBucket()) {
+    const stored = parseS3Uri(artifact.filePath);
+    if (stored && s3Artifacts && stored.bucket === s3Artifacts.getBucket()) {
       try {
-        const buffer = await s3Artifacts.getObjectBuffer(parsed.key);
-        return { content: buffer.toString('utf-8'), kind: artifact.fileType || 'file' };
+        return await s3Artifacts.getObjectBuffer(stored.key);
       } catch (error) {
-        const appErr = toAppError(error);
-        this.log.warn({ err: appErr, sessionId, artifactId: artifact.id }, 'failed to read artifact content from s3');
+        this.log.warn(
+          { err: toAppError(error), sessionId, artifactId: artifact.id },
+          'failed to read artifact from s3; falling back to local storage',
+        );
       }
     }
 
-    const absolutePath = path.resolve(artifactStorageRoot, artifact.filePath);
-    const relative = path.relative(artifactStorageRoot, absolutePath);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-      throw ErrorFactory.auth.insufficientPermissions('artifact', {
-        context: { sessionId, artifactId: artifact.id, path: artifact.filePath },
-      });
+    const context = { sessionId, artifactId: artifact.id, path: artifact.filePath };
+    const places = [artifactStorageRoot, ...(workspaceDir ? [workspaceDir] : [])].flatMap((root) => {
+      try {
+        return [fs.pathInside(root, artifact.filePath)];
+      } catch {
+        return [];
+      }
+    });
+    if (places.length === 0) {
+      throw ErrorFactory.auth.insufficientPermissions('artifact', { context });
     }
-    if (!fs.existsSync(absolutePath)) {
-      throw ErrorFactory.resource.notFound('artifact', artifact.filePath, {
-        context: { sessionId, artifactId: artifact.id },
-      });
+    for (const place of places) {
+      const found = await fs.stat(place).catch(() => null);
+      if (found?.isFile()) return fs.readFile(place);
     }
-    const raw = await fs.promises.readFile(absolutePath, 'utf-8');
-    return { content: raw, kind: artifact.fileType || 'file' };
+    throw ErrorFactory.resource.notFound('artifact', artifact.id, { context });
+  }
+
+  async readArtifactContent(
+    sessionId: string,
+    artifact: Pick<SessionArtifact, 'id' | 'filePath' | 'fileType'>,
+  ): Promise<{ content: string; kind: string }> {
+    const buffer = await this.readArtifact(sessionId, artifact);
+    return { content: buffer.toString('utf-8'), kind: artifact.fileType || 'file' };
   }
 
   // ============================================================================

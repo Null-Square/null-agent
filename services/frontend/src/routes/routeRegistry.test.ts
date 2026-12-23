@@ -38,13 +38,6 @@ describe('routeRegistry', () => {
     expect(routeRegistry.some((route) => route.path === '/integrations')).toBe(false);
   });
 
-  it('keeps the chat route but not as a nav destination', () => {
-    // The route renders a conversation; the assistant panel is what opens it.
-    const chatRoute = routeRegistry.find((route) => route.path === '/chat');
-    expect(chatRoute).toBeTruthy();
-    expect(chatRoute?.nav).toBeFalsy();
-  });
-
   it('does not register a standalone Code Review launcher route', () => {
     expect(routeRegistry.some((route) => route.path === '/code-review')).toBe(false);
   });
@@ -77,6 +70,20 @@ describe('routeRegistry', () => {
     }
     expect(routeRegistry.some((route) => route.path.startsWith('/watch'))).toBe(false);
     expect(routeRegistry.some((route) => route.path.startsWith('/demo'))).toBe(false);
+  });
+
+  it('gives no page an address that the web server uses for something else', () => {
+    const root = path.join(routesDir, '../..');
+    const nginx = fs.readFileSync(path.join(root, 'nginx.conf'), 'utf8');
+    const taken = Array.from(nginx.matchAll(/^\s*location (?:= )?(\/\S+)/gm)).map((match) => match[1]);
+    const builtFiles = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8').match(/assetsDir: '([^']+)'/)?.[1];
+
+    // nginx keeps the built files for a year, so it must look for them where the build puts them.
+    expect(taken).toEqual(expect.arrayContaining(['/api/', '/auth/callback', `/${builtFiles}/`]));
+    for (const { path: page } of routeRegistry) {
+      const inTheWay = taken.filter((prefix) => `${page}/`.startsWith(prefix));
+      expect(inTheWay, `${page} is also ${inTheWay.join(', ')} in nginx.conf`).toEqual([]);
+    }
   });
 
   it('keeps every route except not-found behind the owner guard', () => {

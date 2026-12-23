@@ -66,6 +66,10 @@ export class AgentEngine {
     await this.sandboxProvisioner.destroy(session);
   }
 
+  async removeRunSandboxes(runId: string): Promise<void> {
+    await this.sandboxProvisioner.removeRunSandboxes(runId);
+  }
+
   async cleanupSession(sessionId: string, session?: SessionState): Promise<void> {
     if (session) {
       try {

@@ -2,7 +2,7 @@ import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } 
 import { SessionRetentionReaper } from '@/domains/agent-brain/application/services/SessionRetentionReaper';
 import { sessionRetentionAdapter } from '@/domains/agent-brain/adapters/SessionRetentionAdapter';
 import { db } from '@/db/client';
-import { agentSessions } from '@/db/schema';
+import { agentSessions, organizations, runs, scopes, users } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 
@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto';
  * - Does not delete pending retry sessions
  * - Deletes old idle sessions beyond maxAge
  * - Enforces maxCountPerUser without touching protected sessions
+ * - Never deletes a session an assessment refers to, nor the assessment
  */
 describe('SessionRetentionReaper', () => {
   const now = Date.now();
@@ -119,6 +120,57 @@ describe('SessionRetentionReaper', () => {
     const simpleIds = [s1, s2, s3, s4];
     const keptSimple = remaining.filter((id) => simpleIds.includes(id));
     expect(keptSimple.length).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps assessments and the sessions that did their work, whatever the limits', async () => {
+    if (skip) {
+      expect(true).toBe(true);
+      return;
+    }
+    const mark = randomUUID();
+    const [user] = await db.insert(users).values({ email: `${mark}@example.com`, password_hash: 'unused' }).returning({ id: users.id });
+    const [org] = await db.insert(organizations).values({ name: mark, slug: mark }).returning({ id: organizations.id });
+    const [scope] = await db
+      .insert(scopes)
+      .values({ organizationId: org.id, name: mark })
+      .returning({ id: scopes.id });
+    try {
+      const chat = await insertSession('chat', { userId: user.id });
+      const worker = await insertSession('worker', { userId: user.id });
+      const helper = await insertSession('helper', {
+        userId: user.id,
+        metadata: { flags: { securityops: { runId: randomUUID() } } },
+      });
+      const [run] = await db
+        .insert(runs)
+        .values({
+          organizationId: org.id,
+          scopeId: scope.id,
+          userId: user.id,
+          sessionId: worker,
+          goal: 'An old assessment',
+          status: 'completed',
+        })
+        .returning({ id: runs.id });
+
+      const reaper = new SessionRetentionReaper(
+        { retentionEnabled: true, maxAgeDays: 1, maxCountPerUser: 1 },
+        sessionRetentionAdapter,
+      );
+      const result = await reaper.runOnce();
+
+      expect(result).toEqual({ deletedCount: 1, errors: [] });
+      expect((await getSessionIds()).sort()).toEqual([worker, helper].sort());
+      expect(await getSessionIds()).not.toContain(chat);
+
+      // Deleting the conversation itself, from anywhere, leaves the assessment.
+      await db.delete(agentSessions).where(eq(agentSessions.id, worker));
+      const [kept] = await db.select().from(runs).where(eq(runs.id, run.id));
+      expect(kept).toMatchObject({ goal: 'An old assessment', sessionId: null });
+    } finally {
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+      await db.delete(users).where(eq(users.id, user.id));
+    }
   });
 });
 

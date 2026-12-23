@@ -96,22 +96,6 @@ export {
   validateArtifacts,
 } from './artifact/types.js';
 
-// Settings types and schemas
-export {
-  type NetworkSettings,
-  type SandboxSettings,
-  type RuntimeSettings,
-  type TraceSettings,
-  type GuardrailSettings,
-  type SettingsCategory,
-  networkSettingsSchema,
-  sandboxSettingsSchema,
-  runtimeSettingsSchema,
-  traceSettingsSchema,
-  guardrailSettingsSchema,
-  SETTINGS_CATEGORIES,
-} from './settings/types.js';
-
 // Model selection categories
 export {
   type ModelCategory,
@@ -133,19 +117,42 @@ export {
 
 // SecurityOps target ownership verification (single source of truth)
 export {
-  type TargetVerificationInstructions,
   DNS_VERIFICATION_HOST_LABEL,
   HTTP_VERIFICATION_WELL_KNOWN_PATH,
+  PROOF_GRACE_DAYS,
+  PROOF_RECHECK_HOURS,
+  TARGET_VERIFICATION_STATEMENT,
   VERIFICATION_VALUE_PREFIX,
-  normalizeVerificationDomain,
+  buildTargetVerificationInstructions,
   dnsVerificationHost,
   expectedVerificationValue,
   httpVerificationUrls,
-  buildTargetVerificationInstructions,
+  isDomainName,
   normalizeChallengeValue,
-  valueMatchesToken,
+  normalizeVerificationDomain,
+  proofCoversSubdomains,
   txtRecordsMatchToken,
+  valueMatchesToken,
+  type TargetProofMethod,
+  TARGET_PROOF_METHODS,
+  isTargetProofMethod,
+  type TargetVerificationInstructions,
 } from './security-ops/verification.js';
+export {
+  NON_PUBLIC_IPV4_CIDRS,
+  doesIpv4CidrOverlap,
+  isIpv4CidrContainedIn,
+  isIpv4InCidr,
+  isPrivateIpv4Cidr,
+  isValidIpv4Cidr,
+  networkTargetKind,
+  parseIpv4Address,
+  parseIpv4CidrRange,
+  singleAddressOf,
+  touchesNonPublicIpv4,
+  type Ipv4CidrRange,
+  type NetworkTargetKind,
+} from './security-ops/ipv4.js';
 
 export {
   type ScopeRuleType,
@@ -180,7 +187,6 @@ export {
   type ContextCompactedEvent,
   type ContextTrimmedEvent,
   type CreditsExhaustedEvent,
-  type CreditsLowEvent,
   type TokenLimitExceededEvent,
   type SessionStatusEvent,
   type TimelineEntry,
@@ -226,6 +232,7 @@ export {
   getHttpStatus,
   getUserMessage,
   getErrorCategory,
+  speaksForItself,
   // Client-side error utilities
   ClientApiError,
   isClientApiError,

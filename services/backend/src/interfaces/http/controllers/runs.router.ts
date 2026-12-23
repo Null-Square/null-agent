@@ -30,18 +30,15 @@ import {
   StartRunService,
 } from '@/domains/security-ops/runs/StartRunService';
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { securityOpsRunSkillContextService } from '@/domains/security-ops/runs/RunSkillContextService';
-import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
+import { cancelRun } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { createAgentRepositories, type AgentRepositories } from '@/app/services/agent/agentRepositories';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
-import { AppError, sendApiError, ERROR_CODES } from '@/shared/errors';
-import { toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { AppError, sendApiError, ERROR_CODES, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import type { ModelCategory } from '@null-ai/contracts';
 import type { CodeReviewContext } from '@/db/schema';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
@@ -64,13 +61,9 @@ import {
   RunCreateBodySchema,
   RunsListQuerySchema,
 } from './runs.schemas';
-import { customerRunnerId, customerRunnerName, schedulingProjection, withRunUiFlags } from './runPublicProjection';
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
+import { auditRequest } from './auditRequest';
+import { withRunUiFlags } from './runPublicProjection';
+import { organizationOfRequest } from './organizationOfRequest';
 
 const isComplianceAgentWorkflowEnabled = (): boolean => {
   const value = process.env.COMPLIANCE_AGENT_WORKFLOW_ENABLED;
@@ -203,14 +196,12 @@ const createRunSessionStatusPort = (
 });
 
 const RUN_STATUS_FILTERS: Record<string, string[]> = {
-  queued: ['queued'],
   running: ['running'],
   paused: [
     'credits_exhausted',
     'user_paused',
     'awaiting_user',
     'awaiting_approval',
-    'runner_unavailable',
     'system_paused',
   ],
   completed: ['completed'],
@@ -242,7 +233,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
@@ -291,7 +281,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -302,12 +291,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string } }): Promise<string> {
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function ensureRunOwned(req: { user?: { id: string } }, runId: string): Promise<string> {
     const orgId = await getOrgId(req);
@@ -337,11 +321,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = RunsListQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        const issue = parsedQuery.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid query parameters',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
       const { scopeId, status, trigger, limit } = parsedQuery.data;
       const safeLimit = limit ? Math.min(Math.floor(Number(limit)), MAX_RUN_LIST_LIMIT) : DEFAULT_RUN_LIST_LIMIT;
@@ -353,40 +333,20 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         trigger: trigger === 'all' ? undefined : trigger,
         limit: safeLimit,
       });
-      const runnerNameById = new Map(
-        (await runnerService.listRunners(orgId)).map((runner) => [runner.id, runner.name]),
+
+      res.json(
+        list.map((run) => {
+          const { plan: _plan, ...listed } = withRunUiFlags(run);
+          return {
+            ...listed,
+            displayId: `#r${run.displayId}`,
+            findingsDiscovered: run.findingsCount,
+            inventoryChanges: `+${run.inventoryAdded}`,
+          };
+        }),
       );
-
-      // Batch-fetch scope names for all unique scopeIds
-      const scopeIds = [...new Set(list.map((r) => r.scopeId))];
-      const scopeNames = new Map<string, string>();
-      for (const sid of scopeIds) {
-        try {
-          const detail = await scopeService.getById(orgId, sid);
-          scopeNames.set(sid, detail.scope.name);
-        } catch {
-          scopeNames.set(sid, 'Unknown');
-        }
-      }
-
-      const enriched = list.map((r) => ({
-        ...withRunUiFlags(r),
-        displayId: typeof r.displayId === 'number' ? `#r${r.displayId}` : `#r${r.id.slice(0, 4)}`,
-        scopeName: scopeNames.get(r.scopeId) ?? 'Unknown',
-        findingsDiscovered: r.findingsCount,
-        inventoryChanges: `+${r.inventoryAdded}`,
-        runnerId: customerRunnerId(r),
-        runnerName: customerRunnerName(r, r.runnerId ? runnerNameById.get(r.runnerId) : null),
-      }));
-
-      res.json(enriched);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to list runs');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to list runs',
-      });
+      sendRouteError(res, error, 'Failed to list runs');
     }
   });
 
@@ -414,24 +374,19 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const userId = actorId ?? '';
       const parsedBody = RunCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid run payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const {
         scopeId,
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
         vars,
+        approvePlan = false,
       } = parsedBody.data;
       await ensureSelectedModelAvailable(modelId, modelCategory);
       await scopeService.getById(orgId, scopeId);
-      const effectiveAutoApprove = true;
 
       const startResult = await startRunService.startPlannerRun({
         orgId,
@@ -440,94 +395,46 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget,
         trigger: trigger as 'manual' | 'scheduled' | 'event',
         vars,
         toolPolicy: DEFAULT_PLANNER_TOOL_POLICY,
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
       if (startResult.idempotentReplay) {
         res.status(200).json({
-          run: {
-            ...withRunUiFlags(startResult.run),
-            executionTarget: startResult.run.executionTarget,
-            runnerId: customerRunnerId(startResult.run),
-            runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-          },
+          run: withRunUiFlags(startResult.run),
           sessionId: startResult.sessionId,
-          policySlug: startResult.policySlug,
           warnings: startResult.warnings,
           idempotentReplay: true,
-          runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-          scheduling: schedulingProjection(startResult.run),
         });
         return;
       }
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: normalizedGoal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: startResult.run.id },
-            '[runs] Failed to write audit log for run creation',
-          );
-        }
-      }
-
-      res.status(startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: normalizedGoal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            trigger,
+            status: startResult.run.status,
+          },
         },
+      });
+
+      res.status(201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create run',
-      });
+      sendRouteError(res, error, 'Failed to create run');
     }
   });
 
@@ -559,12 +466,9 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await getOrgId(req);
       const parsedBody = CodeReviewCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid Code Review payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
-      const { scopeId, allowedPaths, excludedPaths, goal, modelId, modelCategory } = parsedBody.data;
+      const { scopeId, allowedPaths, excludedPaths, goal, modelId, modelCategory, approvePlan = false } = parsedBody.data;
       await scopeService.getById(orgId, scopeId);
       const codeSource = await codeSourceService.getForScope(orgId, scopeId);
       if (!codeSource) {
@@ -636,7 +540,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       };
 
-      const effectiveAutoApprove = true;
       const normalizedGoal =
         goal ??
         `Perform a security-focused Code Review of ${snapshot.fullName} at immutable commit ${snapshot.immutableCommitSha}.`;
@@ -647,7 +550,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         goal: normalizedGoal,
         modelId,
         modelCategory,
-        executionTarget: 'cloud',
         trigger: 'manual',
         toolPolicy: CODE_REVIEW_PLANNER_TOOL_POLICY,
         workflowDiscipline: 'code_review',
@@ -656,50 +558,34 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         codeReviewManifestFiles: snapshot.files,
         codeReviewRepositoryBrief: snapshot.reviewBrief,
         plannerPromptProfile: 'code-review-planner',
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
       if (!startResult.idempotentReplay) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'code_review.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                repositoryId: snapshot.repositoryId,
-                repository: snapshot.fullName,
-                immutableCommitSha: snapshot.immutableCommitSha,
-                manifestHash,
-                manifestFileCount: manifestFiles.length,
-                completeness: snapshot.completeness,
-                status: startResult.run.status,
-              },
+        await auditRequest(auditService, req, orgId, {
+          action: 'code_review.created',
+          resourceType: 'run',
+          resourceId: startResult.run.id,
+          changes: {
+            after: {
+              scopeId,
+              repositoryId: snapshot.repositoryId,
+              repository: snapshot.fullName,
+              immutableCommitSha: snapshot.immutableCommitSha,
+              manifestHash,
+              manifestFileCount: manifestFiles.length,
+              completeness: snapshot.completeness,
+              status: startResult.run.status,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), runId: startResult.run.id }, '[runs] Failed to write audit log for Code Review');
-        }
+          },
+        });
       }
 
-      res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
-        },
+      res.status(startResult.idempotentReplay ? 200 : 201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
         idempotentReplay: startResult.idempotentReplay,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
         codeReview: {
           repository: snapshot.fullName,
           immutableCommitSha: snapshot.immutableCommitSha,
@@ -709,15 +595,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to start Code Review');
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to start Code Review',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to start Code Review');
     }
   });
 
@@ -742,11 +620,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = ComplianceReportCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid compliance report payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
@@ -759,7 +633,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         sourceRunId: requestedSourceRunId,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
       } = parsedBody.data;
 
@@ -809,7 +682,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         userId,
         scopeId,
         goal:
-          `Generate a ${frameworkLabel} report from existing NullSquare evidence for this scope. ` +
+          `Generate a ${frameworkLabel} report from existing Null AI evidence for this scope. ` +
           'Use deterministic compliance readiness context, cite only canonical findings, notes, HTTP exchanges, scanner observations, inventory facts, or artifact paths, and do not claim audit attestation or certification.',
         title: reportTitle,
         mission: {
@@ -829,7 +702,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
         modelId,
         modelCategory,
-        executionTarget,
         trigger,
         workflowDiscipline: 'compliance',
         complianceFrameworkKey: framework,
@@ -850,74 +722,35 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         },
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: startResult.run.goal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-                complianceReport: {
-                  framework,
-                  sourceRunId,
-                },
-              },
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: startResult.run.goal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            trigger,
+            status: startResult.run.status,
+            complianceReport: {
+              framework,
+              sourceRunId,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const err = toAppError(auditError);
-          logger.error(
-            { err, runId: startResult.run.id },
-            '[runs] Failed to write audit log for compliance report run creation',
-          );
-        }
-      }
-
-      res.status(startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
+          },
         },
+      });
+
+      res.status(201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
         phaseId: startResult.phaseId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create compliance report run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create compliance report run',
-      });
+      sendRouteError(res, error, 'Failed to create compliance report run');
     }
   });
 
@@ -949,11 +782,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = ComplianceAssessmentCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid compliance assessment payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
@@ -966,9 +795,9 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         title: customTitle,
         modelId,
         modelCategory,
-        executionTarget = 'cloud',
         trigger = 'manual',
         focus = 'assessment',
+        approvePlan = false,
       } = parsedBody.data;
       const evidenceMappingFocus = focus === 'evidence_mapping';
       const explicitControlIds = controlIds ? Array.from(new Set(controlIds)) : [];
@@ -1077,7 +906,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         pciDssProfileStatus,
       };
 
-      const effectiveAutoApprove = true;
       const goal = evidenceMappingFocus
         ? [
             `Dedicated ${frameworkLabel} evidence mapping review.`,
@@ -1119,7 +947,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             : `${frameworkLabel} Readiness Assessment`),
         modelId,
         modelCategory,
-        executionTarget,
         trigger: trigger as 'manual' | 'scheduled' | 'event',
         vars: {
           complianceAssessment: complianceAssessmentContext,
@@ -1132,83 +959,44 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         plannerPromptProfile: 'compliance-planner',
         planningSkillSlugs: ['compliance-planning'],
         toolPolicy: COMPLIANCE_PLANNER_TOOL_POLICY,
-        autoApproveOnPlanning: effectiveAutoApprove,
+        autoApproveOnPlanning: !approvePlan,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.created',
-            resourceType: 'run',
-            resourceId: startResult.run.id,
-            changes: {
-              after: {
-                scopeId,
-                sessionId: startResult.sessionId,
-                goal: startResult.run.goal,
-                modelId: modelId ?? null,
-                modelCategory: modelCategory ?? null,
-                executionTarget,
-                trigger,
-                runnerId: startResult.runner?.id ?? null,
-                status: startResult.run.status,
-                complianceAssessment: {
-                  framework,
-                  focus,
-                  selectionMode: complianceAssessmentContext.selectionMode,
-                  supportedControlPack: SUPPORTED_COMPLIANCE_ASSESSMENT_PACK,
-                  candidateControlIds,
-                  controlIds: selectedControlIds,
-                  proofObligationIds,
-                },
-              },
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.created',
+        resourceType: 'run',
+        resourceId: startResult.run.id,
+        changes: {
+          after: {
+            scopeId,
+            sessionId: startResult.sessionId,
+            goal: startResult.run.goal,
+            modelId: modelId ?? null,
+            modelCategory: modelCategory ?? null,
+            trigger,
+            status: startResult.run.status,
+            complianceAssessment: {
+              framework,
+              focus,
+              selectionMode: complianceAssessmentContext.selectionMode,
+              supportedControlPack: SUPPORTED_COMPLIANCE_ASSESSMENT_PACK,
+              candidateControlIds,
+              controlIds: selectedControlIds,
+              proofObligationIds,
             },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: startResult.run.id },
-            '[runs] Failed to write audit log for compliance assessment run creation',
-          );
-        }
-      }
-
-      res.status(startResult.idempotentReplay ? 200 : startResult.run.status === 'queued' ? 202 : 201).json({
-        run: {
-          ...withRunUiFlags(startResult.run),
-          executionTarget: startResult.run.executionTarget,
-          runnerId: customerRunnerId(startResult.run),
-          runnerName: customerRunnerName(startResult.run, startResult.runnerName),
+          },
         },
+      });
+
+      res.status(startResult.idempotentReplay ? 200 : 201).json({
+        run: withRunUiFlags(startResult.run),
         sessionId: startResult.sessionId,
-        policySlug: startResult.policySlug,
         warnings: startResult.warnings,
         idempotentReplay: startResult.idempotentReplay || undefined,
-        runner: startResult.run.executionTarget === 'cloud' ? null : startResult.runner,
-        scheduling: schedulingProjection(startResult.run),
         complianceAssessment: complianceAssessmentContext,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to create compliance assessment run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to create compliance assessment run',
-      });
+      sendRouteError(res, error, 'Failed to create compliance assessment run');
     }
   });
 
@@ -1220,9 +1008,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
     try {
       const orgId = await getOrgId(req);
       const detail = await runService.getById(orgId, req.params.id);
-      const runnerNameById = new Map(
-        (await runnerService.listRunners(orgId)).map((runner) => [runner.id, runner.name]),
-      );
 
       let scopeName = 'Unknown';
       let impactTolerance: 'non_destructive' | 'poc' | 'full' = 'non_destructive';
@@ -1244,16 +1029,9 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         impactTolerance,
         findingsDiscovered: detail.findingsCount,
         inventoryChanges: `+${detail.inventoryAdded}`,
-        runnerId: customerRunnerId(detail),
-        runnerName: customerRunnerName(detail, detail.runnerId ? runnerNameById.get(detail.runnerId) : null),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get run');
-      sendApiError(res, {
-        code: ERROR_CODES.RESOURCE_NOT_FOUND,
-        message: 'Run not found',
-      });
+      sendRouteError(res, error, 'Failed to get run');
     }
   });
 
@@ -1305,61 +1083,29 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         approvalSource: 'user',
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.approved',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-                sessionId: detail.sessionId,
-              },
-              after: {
-                status: approval.run.status,
-                sessionId: approval.sessionId,
-                executorSessionId: approval.sessionId,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run approval');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.approved',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+            sessionId: detail.sessionId,
+          },
+          after: {
+            status: approval.run.status,
+            sessionId: approval.sessionId,
+            executorSessionId: approval.sessionId,
+          },
+        },
+      });
 
       res.json({
-        run: {
-          ...withRunUiFlags(approval.run),
-          executionTarget: approval.run.executionTarget,
-          runnerId: customerRunnerId(approval.run),
-          runnerName: customerRunnerName(approval.run, approval.runnerName),
-        },
+        run: withRunUiFlags(approval.run),
         sessionId: approval.sessionId,
-        policySlug: approval.policySlug,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to approve run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to approve run',
-      });
+      sendRouteError(res, error, 'Failed to approve run');
     }
   });
 
@@ -1367,7 +1113,6 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   router.post('/:id/reject', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       if (!detail.goal) {
         return sendApiError(res, {
@@ -1384,45 +1129,19 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       await runService.cancel(orgId, detail.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.rejected',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: { status: detail.status },
-              after: { status: 'cancelled', reason: 'planner_rejected' },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run rejection');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.rejected',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: { status: detail.status },
+          after: { status: 'cancelled', reason: 'planner_rejected' },
+        },
+      });
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to reject run');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to reject run',
-      });
+      sendRouteError(res, error, 'Failed to reject run');
     }
   });
 
@@ -1438,15 +1157,10 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
 
       const parsedBody = PlanFeedbackBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        const issue = parsedBody.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid feedback payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       const result = await startRunService.requestPlanFeedback({
         orgId,
@@ -1454,36 +1168,22 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         feedback: parsedBody.data.feedback,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.plan_feedback_requested',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-                plan: detail.plan ?? null,
-              },
-              after: {
-                status: result.run.status,
-                plannerSessionId: result.plannerSessionId,
-                feedback: parsedBody.data.feedback,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error(
-            { err: auditErr, runId: detail.id },
-            '[runs] Failed to write audit log for plan feedback request',
-          );
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.plan_feedback_requested',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+            plan: detail.plan ?? null,
+          },
+          after: {
+            status: result.run.status,
+            plannerSessionId: result.plannerSessionId,
+            feedback: parsedBody.data.feedback,
+          },
+        },
+      });
 
       res.status(202).json({
         success: true,
@@ -1491,22 +1191,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         plannerSessionId: result.plannerSessionId,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to request plan feedback');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to request plan feedback',
-      });
+      sendRouteError(res, error, 'Failed to request plan feedback');
     }
   });
 
@@ -1514,57 +1199,38 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
   router.post('/:id/cancel', async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const detail = await runService.getById(orgId, req.params.id);
       const reason = 'run_cancelled_by_operator';
 
-      try {
-        await abortLiveRunSessions({
-          runId: detail.id,
-          services: deps.services,
-          sessionRepository,
-          caller: 'runs.router.cancel',
-        });
-      } finally {
-        // A run is terminal only after active turns were asked to abort and
-        // given a bounded opportunity to settle their provider accounting.
-        await runService.cancel(orgId, req.params.id);
-      }
+      // A run is terminal only after active turns were asked to abort and
+      // given a bounded opportunity to settle their provider accounting.
+      await cancelRun({
+        organizationId: orgId,
+        runId: detail.id,
+        runService,
+        services: deps.services,
+        sessionRepository,
+        caller: 'runs.router.cancel',
+      });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'run.cancelled',
-            resourceType: 'run',
-            resourceId: detail.id,
-            changes: {
-              before: {
-                status: detail.status,
-              },
-              after: {
-                status: 'cancelled',
-                reason,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, runId: detail.id }, '[runs] Failed to write audit log for run cancellation');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'run.cancelled',
+        resourceType: 'run',
+        resourceId: detail.id,
+        changes: {
+          before: {
+            status: detail.status,
+          },
+          after: {
+            status: 'cancelled',
+            reason,
+          },
+        },
+      });
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to cancel run');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to cancel run',
-      });
+      sendRouteError(res, error, 'Failed to cancel run');
     }
   });
 
@@ -1576,29 +1242,23 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const rows = await runPhaseRepository.listByRunId(detail.id);
       res.json(projectRunPhaseRows(rows, detail.status));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get phases');
-      if (err.httpStatus === 404) {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get phases',
-      });
+      sendRouteError(res, error, 'Failed to get phases', { runId: req.params.id });
+    }
+  });
+
+  // GET /api/app/runs/:id/helpers - the agents that its phases gave a part of the work
+  router.get('/:id/helpers', async (req, res) => {
+    try {
+      const orgId = await getOrgId(req);
+      const detail = await runService.getById(orgId, req.params.id);
+      const stored = await sessionRepository.listWorkerTasksByRunId(detail.id);
+      // A session that is at work here knows more than what was last stored of it.
+      const helpers = stored.flatMap(
+        ({ sessionId, workerTasks }) => deps.services?.sessionStore?.get(sessionId)?.workerTasks ?? workerTasks,
+      );
+      res.json({ helpers });
+    } catch (error) {
+      sendRouteError(res, error, 'Failed to get the helpers of this run', { runId: req.params.id });
     }
   });
 
@@ -1610,29 +1270,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const activity = await runActivityService.getSummaryForRun(detail);
       res.json(activity);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get activity');
-      if (err.httpStatus === 404) {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get activity',
-      });
+      sendRouteError(res, error, 'Failed to get activity', { runId: req.params.id });
     }
   });
 
@@ -1647,19 +1285,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
       res.json(readiness);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get compliance readiness');
-      if (err.httpStatus === 404 || err.message === 'Run not found') {
-        sendApiError(res, {
-          code: ERROR_CODES.RESOURCE_NOT_FOUND,
-          message: 'Run not found',
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get compliance readiness',
-      });
+      sendRouteError(res, error, 'Failed to get compliance readiness', { runId: req.params.id });
     }
   });
 
@@ -1670,12 +1296,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const events = await runService.getEvents(req.params.id);
       res.json(events);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get events');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get events',
-      });
+      sendRouteError(res, error, 'Failed to get events');
     }
   });
 
@@ -1696,15 +1317,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       });
       res.json(bundle);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, runId: req.params.id }, '[runs] Failed to get Code Review bundle');
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to get Code Review',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to get Code Review bundle', { runId: req.params.id });
     }
   });
 
@@ -1720,10 +1333,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const orgId = await ensureRunOwned(req, req.params.id);
       const parsedBody = CodeReviewFixRequestBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid Code Review fix request',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const fixRequest = await codeReviewFindingService.requestFix({
         organizationId: orgId,
@@ -1733,10 +1343,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
         vulnerableCommitSha: parsedBody.data.vulnerableCommitSha,
         requestedByUserId: actorId,
       });
-      await auditService.log({
-        organizationId: orgId,
-        actorId,
-        actorType: 'user',
+      await auditRequest(auditService, req, orgId, {
         action: 'code_review.fix_requested',
         resourceType: 'code_review_finding',
         resourceId: req.params.findingId,
@@ -1748,22 +1355,10 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
             status: fixRequest.status,
           },
         },
-        metadata: buildAuditMetadata(req),
       });
       res.status(fixRequest.status === 'requested' ? 202 : 200).json(fixRequest);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error(
-        { err, runId: req.params.id, findingId: req.params.findingId },
-        '[runs] Failed to request Code Review fix',
-      );
-      sendApiError(res, {
-        code: err.code || ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to request Code Review fix',
-        status: err.httpStatus,
-        context: err.context,
-        userMessage: err.message,
-      });
+      sendRouteError(res, error, 'Failed to request Code Review fix', { runId: req.params.id, findingId: req.params.findingId });
     }
   });
 
@@ -1782,12 +1377,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const runFindings = await runService.getFindings(req.params.id);
       res.json(runFindings);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get findings');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get findings',
-      });
+      sendRouteError(res, error, 'Failed to get findings');
     }
   });
 
@@ -1798,12 +1388,7 @@ export function createRunsRouter(deps: RunsRouterDeps = {}): Router {
       const diff = await runService.getInventoryDiff(req.params.id);
       res.json(diff);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[runs] Failed to get inventory diff');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get inventory diff',
-      });
+      sendRouteError(res, error, 'Failed to get inventory diff');
     }
   });
 

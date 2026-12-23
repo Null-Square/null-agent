@@ -9,18 +9,10 @@ export enum NotificationType {
   TASK_COMPLETED = 'task_completed',
   /** Agent needs user input/approval */
   ACTION_REQUIRED = 'action_required',
-  /** User credits running low */
-  CREDITS_LOW = 'credits_low',
   /** Session encountered an error */
   SESSION_ERROR = 'session_error',
   /** General system notification */
   SYSTEM = 'system',
-  /** Support ticket notification */
-  SUPPORT = 'support',
-  /** Payment failure notification */
-  PAYMENT_FAILED = 'payment_failed',
-  /** New user signup notification */
-  USER_SIGNUP = 'user_signup',
   /** Warning notification */
   WARNING = 'warning',
   /** Alert/error notification */

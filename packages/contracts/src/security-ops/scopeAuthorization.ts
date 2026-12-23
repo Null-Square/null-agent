@@ -32,7 +32,7 @@ export interface ScopeRule {
 export type ScopeImpactTolerance = 'non_destructive' | 'poc' | 'full';
 
 /**
- * The four things that actually change what the agent may do.
+ * The three things that actually change what the agent may do.
  *
  * Name, mission and compliance frameworks are excluded by construction: they
  * describe a scope, they do not widen it, and asking for a fresh warranty on a
@@ -42,7 +42,6 @@ export interface ScopeContract {
   roots: ScopeRule[];
   exclusions: ScopeRule[];
   impactTolerance: ScopeImpactTolerance;
-  executionNetwork: string;
 }
 
 const IMPACT_RANK: Record<ScopeImpactTolerance, number> = {
@@ -66,7 +65,6 @@ export const normalizeContract = (contract: ScopeContract): ScopeContract => ({
   roots: sortRules(contract.roots.map(normalizeRule)),
   exclusions: sortRules(contract.exclusions.map(normalizeRule)),
   impactTolerance: contract.impactTolerance,
-  executionNetwork: contract.executionNetwork,
 });
 
 /**
@@ -85,18 +83,13 @@ export const scopeRuleCovers = (candidate: ScopeRule, rule: ScopeRule): boolean 
   return rule.value.endsWith(`.${candidate.value}`);
 };
 
-export type ScopeWideningReason =
-  | 'root_added'
-  | 'exclusion_removed'
-  | 'impact_raised'
-  | 'execution_network_changed';
+export type ScopeWideningReason = 'root_added' | 'exclusion_removed' | 'impact_raised';
 
 /** One short sentence per reason, for the screen that asks. */
 export const SCOPE_WIDENING_REASON_LABELS: Record<ScopeWideningReason, string> = {
   root_added: 'A new target is being brought into the boundary.',
   exclusion_removed: 'An exclusion is being removed, making a protected host reachable again.',
   impact_raised: 'The impact limit is being raised.',
-  execution_network_changed: 'Tests will run from a different network.',
 };
 
 /**
@@ -128,9 +121,6 @@ export const findScopeWideningReasons = (
   }
   if (IMPACT_RANK[current.impactTolerance] > IMPACT_RANK[previous.impactTolerance]) {
     reasons.push('impact_raised');
-  }
-  if (current.executionNetwork !== previous.executionNetwork) {
-    reasons.push('execution_network_changed');
   }
   return reasons;
 };

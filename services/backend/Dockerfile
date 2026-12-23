@@ -8,18 +8,20 @@
 # =============================================================================
 
 # --- Pruner: only the backend workspace and what it depends on ---
-FROM node:22-slim AS pruner
+FROM node:22-bookworm-slim AS pruner
 RUN npm install -g turbo@2.10.2
 WORKDIR /app
 COPY . .
 RUN turbo prune backend-service --docker
 
 # --- Base ---
-FROM node:22-slim AS base
+FROM node:22-bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# Reports are rendered by Debian's Chromium (below): npm need not fetch another one.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
 WORKDIR /app
 
 # --- Builder ---
@@ -48,11 +50,14 @@ FROM base AS production
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Chromium for PDF reports; git, because code review clones a scope's git URL.
+# Chromium for PDF reports, with fonts for the scripts and symbols that evidence can hold; git, because
+# code review clones a scope's git URL.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
     fonts-liberation \
     fonts-dejavu-core \
+    fonts-droid-fallback \
+    fonts-noto-color-emoji \
     libnss3 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
@@ -71,7 +76,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # the compose file mounts.
 COPY --from=docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 /usr/local/bin/docker /usr/local/bin/docker
 
-ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 # Production dependencies only (hoisted at /app/node_modules).

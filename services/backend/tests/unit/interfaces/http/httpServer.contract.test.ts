@@ -46,7 +46,6 @@ vi.mock('@/shared/middleware/auth.middleware', () => ({
 }));
 
 const baseConfig = {
-  network: { corsAllowedOrigins: [] as string[] },
   trace: {
     traceLogsRoot: 'storage/traces',
     traceInlineLimit: 0,

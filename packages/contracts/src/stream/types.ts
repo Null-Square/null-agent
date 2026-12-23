@@ -59,7 +59,6 @@ export const SSE_EVENT_TYPES = [
 
   // Credits & limits
   'credits_exhausted',  // Out of credits
-  'credits_low',        // Low credits warning
   'token_limit_exceeded', // Per-session/daily limit
 
   // Checkpoint events
@@ -136,7 +135,6 @@ export const SSE_EVENTS = {
 
   // Credits & limits
   CREDITS_EXHAUSTED: 'credits_exhausted',
-  CREDITS_LOW: 'credits_low',
   TOKEN_LIMIT_EXCEEDED: 'token_limit_exceeded',
 
   // Checkpoint events
@@ -318,16 +316,6 @@ export interface CreditsExhaustedEvent {
   };
 }
 
-export interface CreditsLowEvent {
-  type: 'credits_low';
-  data: {
-    sessionId: string;
-    creditsRemaining: number;
-    percentRemaining: number;
-    periodResetAt: number;
-  };
-}
-
 export interface TokenLimitExceededEvent {
   type: 'token_limit_exceeded';
   data: {
@@ -350,7 +338,7 @@ export interface SessionStatusEvent {
     status: string;
     previousStatus: string;
     blocked_reason?: string | null;
-    pause_reason?: 'manual' | 'approval' | 'credits' | 'runner' | null;
+    pause_reason?: 'manual' | 'approval' | 'credits' | null;
     interaction_type?: 'none';
     reason?: string;
     version: number;
@@ -465,7 +453,6 @@ export type SSEEvent =
   | ContextCompactedEvent
   | ContextTrimmedEvent
   | CreditsExhaustedEvent
-  | CreditsLowEvent
   | TokenLimitExceededEvent
   | SessionStatusEvent
   | TimelineEvent

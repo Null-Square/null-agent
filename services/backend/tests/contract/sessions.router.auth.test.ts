@@ -138,27 +138,22 @@ describe('session routes authorization', () => {
     expect(res.body.code).toBeDefined();
   });
 
-  it('blocks stream access for non-owners and preserves configured CORS header', async () => {
+  it('blocks stream access for non-owners', async () => {
     const session = { id: 's1', userId: 'owner' };
     const services = buildServices(session);
     const router = streamRouter(services) as any;
     const layer = router.stack.find((l: any) => l.route?.path === '/sessions/:id/stream');
     const handler = layer.route.stack[layer.route.stack.length - 1].handle as any;
 
-    const headers: Record<string, string> = {};
     const res: any = {
       statusCode: undefined,
-      setHeader: (key: string, value: string) => {
-        headers[key.toLowerCase()] = String(value);
-      },
-      getHeader: (key: string) => headers[key.toLowerCase()],
+      setHeader: vi.fn(),
       status: vi.fn((code: number) => {
         res.statusCode = code;
         return res;
       }),
       json: vi.fn(),
     };
-    res.setHeader('Access-Control-Allow-Origin', 'http://allowed.test');
 
     const req = Object.assign(new EventEmitter(), {
       params: { id: 's1' },
@@ -170,7 +165,6 @@ describe('session routes authorization', () => {
     errorHandler(next.mock.calls[0][0], req as any, res as any, vi.fn());
 
     expect(res.statusCode).toBe(403);
-    expect(res.getHeader('access-control-allow-origin')).toBe('http://allowed.test');
   });
 
   it('blocks approvals for non-owners', async () => {
@@ -191,7 +185,7 @@ describe('session routes authorization', () => {
     expect(res.body.code).toBeDefined();
   });
 
-  it('allows stream for owner and reuses configured origin header', async () => {
+  it('allows stream for owner', async () => {
     const session = { id: 's1', userId: 'owner' };
     const services = buildServices(session);
     const router = streamRouter(services) as any;
@@ -210,7 +204,6 @@ describe('session routes authorization', () => {
       writeHead: vi.fn(),
       flushHeaders: vi.fn(),
       write: vi.fn(),
-      getHeader: vi.fn(() => 'http://allowed.test'),
       writableEnded: false,
       destroyed: false,
       once: (EventEmitter.prototype.once as any),
@@ -223,10 +216,7 @@ describe('session routes authorization', () => {
 
       expect(res.writeHead).toHaveBeenCalledWith(
         200,
-        expect.objectContaining({
-          'Content-Type': 'text/event-stream',
-          'Access-Control-Allow-Origin': 'http://allowed.test',
-        }),
+        expect.objectContaining({ 'Content-Type': 'text/event-stream' }),
       );
       expect(services.ports.events.subscribe).toHaveBeenCalledTimes(1);
 

@@ -8,6 +8,27 @@
       "when": 1795679058596,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797954683897,
+      "tag": "0001_keep_assessment_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797958562610,
+      "tag": "0002_proofs_reach_only_what_they_prove",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797978933418,
+      "tag": "0003_run_only_on_this_computer",
+      "breakpoints": true
     }
   ]
 }

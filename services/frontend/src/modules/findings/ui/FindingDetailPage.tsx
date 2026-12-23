@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkBreaks from 'remark-breaks';
-import remarkGfm from 'remark-gfm';
 import {
-  AlertTriangle,
   Download,
   ExternalLink,
   Play,
@@ -47,9 +43,15 @@ import { CodeFixRail } from '@/modules/risks/ui/CodeFixRail';
 import { riskDetailToFinding } from '@/modules/risks/riskToFinding';
 import { downloadArtifactBlob } from '@/modules/sessions/api/artifacts';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
-import { toApiError } from '@shared/lib/apiError';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { ApiError, describeError, ERROR_CODES } from '@shared/lib/apiError';
+import { listAsLeft } from '@shared/lib/listAddress';
 import { isRasterImagePath } from '@shared/lib/reportImages';
+import { saveBlob } from '@shared/lib/saveBlob';
+import { confirmAction } from '@shared/services/confirmAction';
 import { toastService } from '@shared/services/toastService';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
+import { Markdown } from '@shared/ui/Markdown';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import { useOrgPermissions } from '@modules/permissions';
 import type {
@@ -93,28 +95,30 @@ function isRasterImageEvidence(ev: FindingEvidence): boolean {
   return isRasterImagePath(ev.displayPath ?? ev.path);
 }
 
-// Event types are internal enum values, so they get read out as sentences rather
-// than shouted back at the reader in SCREAMING_SNAKE.
+// The kinds of entries are internal names, so they are read out in words.
 const FINDING_EVENT_LABELS: Record<string, string> = {
-  created: 'Created',
-  validation_started: 'Validation started',
-  validation_run_started: 'Validation run started',
-  validation_state_changed: 'Validation changed',
-  status_changed: 'Status changed',
+  created: 'Found',
+  dedup_merged: 'Found again',
+  metadata_updated: 'Details changed',
   assigned: 'Assigned',
+  impact_disposition: 'Impact shown',
+  validation_run_started: 'Check started',
+  retest_run_started: 'Check started',
+  disposition_verification_requested: 'Verification requested',
+  disposition_verification_started: 'Verification started',
+  disposition_verification_waiting: 'Verification waits',
+  disposition_verification_completed: 'Verification done',
+  disposition_verification_inconclusive: 'Verification without a clear answer',
+  disposition_verification_failed: 'Verification failed',
+  disposition_verification_cancelled: 'Verification stopped',
+  disposition_verification_superseded: 'Verification replaced',
 };
 
-function findingEventLabel(type: string): string {
-  return FINDING_EVENT_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-}
-
-function findingEventDetail(event: FindingEvent): string | null {
-  if (event.detail) return event.detail;
-  if (event.note) return event.note;
-  if (event.type === 'status_changed' && event.fromStatus && event.toStatus) {
-    return `${event.fromStatus} → ${event.toStatus}`;
+function findingEventLabel({ type, fromState, toState }: FindingEvent): string {
+  if (type === 'state_changed' && toState) {
+    return fromState ? `${riskStateLabel(fromState)} → ${riskStateLabel(toState)}` : riskStateLabel(toState);
   }
-  return null;
+  return FINDING_EVENT_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
 
 function fallbackText(value: string | null | undefined, legacyFallback = 'Not provided.') {
@@ -165,22 +169,7 @@ function ProseSection({
 }) {
   return (
     <DetailSection label={label}>
-      <div className="max-w-[72ch] text-[15px] leading-8 text-foreground">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkBreaks]}
-          components={{
-            p: ({ children }) => <p className="mb-5 last:mb-0">{children}</p>,
-            ul: ({ children }) => <ul className="mb-5 list-disc space-y-2 pl-5 last:mb-0">{children}</ul>,
-            ol: ({ children }) => <ol className="mb-5 list-decimal space-y-2 pl-5 last:mb-0">{children}</ol>,
-            li: ({ children }) => <li>{children}</li>,
-            code: ({ children }) => (
-              <code className="rounded bg-surface-1 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground">{children}</code>
-            ),
-          }}
-        >
-          {fallbackText(value, fallback)}
-        </ReactMarkdown>
-      </div>
+      <Markdown text={fallbackText(value, fallback)} className="text-[15px] leading-8 text-foreground" />
     </DetailSection>
   );
 }
@@ -196,7 +185,7 @@ function CodeSection({
 }) {
   return (
     <DetailSection label={label}>
-      <pre className="scrollbar-slim overflow-x-auto border border-border bg-surface-inset p-4 font-mono text-[11.5px] leading-[1.9] text-foreground">
+      <pre className="scrollbar-slim overflow-x-auto border border-border bg-muted p-4 font-mono text-[11.5px] leading-[1.9] text-foreground">
         {fallbackText(value, fallback)}
       </pre>
     </DetailSection>
@@ -294,7 +283,7 @@ function EvidenceViewer({
       .then(async (blob) => {
         if (isImage) {
           if (typeof URL.createObjectURL !== 'function') {
-            throw new Error('Image preview is unavailable in this browser.');
+            throw new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This browser cannot show images here. Download the file instead.');
           }
           objectUrl = URL.createObjectURL(blob);
           if (cancelled) {
@@ -311,7 +300,7 @@ function EvidenceViewer({
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(toApiError(err).message);
+        if (!cancelled) setError(describeError(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -347,7 +336,7 @@ function EvidenceViewer({
   if (error) {
     return (
       <div className="relative">
-        <pre className="scrollbar-slim overflow-x-auto bg-surface-inset p-4 font-mono text-[11px] leading-relaxed text-foreground">
+        <pre className="scrollbar-slim overflow-x-auto bg-muted p-4 font-mono text-[11px] leading-relaxed text-foreground">
           {ev.excerpt ?? 'No cached excerpt available.'}
         </pre>
 
@@ -361,7 +350,7 @@ function EvidenceViewer({
 
   if (isImage) {
     return (
-      <div className="bg-surface-inset p-4">
+      <div className="bg-muted p-4">
         {loading ? (
           <div className="flex min-h-[220px] items-center justify-center font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
             Loading image evidence...
@@ -389,18 +378,12 @@ function EvidenceViewer({
   }
 
   return (
-    <pre className="scrollbar-slim overflow-x-auto bg-surface-inset p-4 font-mono text-[11px] leading-relaxed text-foreground selection:bg-primary selection:text-primary-foreground">
+    <pre className="scrollbar-slim overflow-x-auto bg-muted p-4 font-mono text-[11px] leading-relaxed text-foreground selection:bg-primary selection:text-primary-foreground">
       {loading ? 'LOADING FULL EVIDENCE FILE...' : content ?? ev.excerpt ?? 'No content available.'}
     </pre>
 
   );
 }
-
-type FindingDetailPageProps = {
-  backPath?: string;
-  backLabel?: string;
-  notFoundActionLabel?: string;
-};
 
 const dispositionStatusLabel = (
   status: string,
@@ -427,27 +410,18 @@ const isTerminalDispositionStatus = (status: string): boolean =>
   || status === 'cancelled'
   || status === 'superseded';
 
-export default function FindingDetailPage({
-  backPath = '/risks',
-  backLabel = 'Back to Risks',
-  notFoundActionLabel = 'Return to Inbox',
-}: FindingDetailPageProps) {
+export default function FindingDetailPage() {
   const navigate = useNavigate();
   const { id: routeId, occurrenceId } = useParams<{ id: string; occurrenceId: string }>();
   const isOccurrence = Boolean(occurrenceId);
   const id = occurrenceId ?? routeId;
   const paths = useAppPaths();
-  const { data: findingRecord, isLoading: findingLoading } = useFindingDetailQuery(id ?? '', {
-    enabled: !isOccurrence,
-  });
+  const findingQuery = useFindingDetailQuery(id ?? '', { enabled: !isOccurrence });
+  const findingRecord = findingQuery.data;
   const { data: canonicalRisk } = useRiskDetailQuery(id ?? '', { enabled: !isOccurrence });
-  const { data: occurrence, isLoading: occurrenceLoading } = useCodeOccurrenceDetailQuery(
-    occurrenceId ?? '',
-    { enabled: isOccurrence },
-  );
+  const occurrenceQuery = useCodeOccurrenceDetailQuery(occurrenceId ?? '', { enabled: isOccurrence });
 
-  const risk = isOccurrence ? occurrence : canonicalRisk;
-  const isLoading = isOccurrence ? occurrenceLoading : findingLoading;
+  const risk = isOccurrence ? occurrenceQuery.data : canonicalRisk;
   // The page renders a Finding; an occurrence becomes one so it can.
   const finding = findingRecord ?? (risk ? riskDetailToFinding(risk) : undefined);
   const { data: dispositionHistory } = useFindingDispositionVerificationsQuery(id ?? '');
@@ -518,17 +492,9 @@ export default function FindingDetailPage({
     setDownloadingEvidenceId(rowId);
     try {
       const blob = await downloadArtifactBlob(params.sessionId, params.artifactId);
-      const filename = params.path.split('/').pop() || 'evidence.txt';
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', filename);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, params.path.split('/').pop() || 'evidence.txt');
     } catch (error) {
-      toastService.error('Download Failed', toApiError(error).message);
+      toastService.error('Could not download the file', describeError(error));
     } finally {
       setDownloadingEvidenceId(null);
     }
@@ -571,25 +537,33 @@ export default function FindingDetailPage({
         navigate(paths.runDetail(result.run.id));
       },
       onError: (error) => {
-        toastService.error('Validation Failed', toApiError(error).message);
+        toastService.error('Could not start the check', describeError(error));
       },
     });
   };
 
-  const handleRequestDisposition = (requestedState: 'resolved' | 'dismissed') => {
+  const handleRequestDisposition = async (requestedState: 'resolved' | 'dismissed') => {
     if (!finding) return;
-    const baseConfirmation =
+    const replaced =
+      activeDisposition && activeDisposition.requestedState !== requestedState
+        ? ` The ${activeDisposition.requestedState === 'resolved' ? 'fix' : 'false-positive'} check that is running now is cancelled.`
+        : '';
+    const confirmed = await confirmAction(
       requestedState === 'resolved'
-        ? 'Resolve and verify?\n\nThe risk stays open until the agent confirms the fix. This starts a normal agent run.'
-        : 'Review as false positive?\n\nThe risk keeps its current validation state until the agent confirms the claim is invalid. This starts a normal agent run.';
-    const confirmation =
-      activeDisposition
-      && activeDisposition.requestedState !== requestedState
-        ? `${baseConfirmation}\n\nThis will supersede and cancel the active ${activeDisposition.requestedState === 'resolved' ? 'resolution' : 'false-positive'} verification.`
-        : baseConfirmation;
-    if (!window.confirm(confirmation)) {
-      return;
-    }
+        ? {
+            title: 'Check that this is fixed?',
+            description: `This starts an assessment that tries the risk again. It stays open until the agent confirms the fix.${replaced}`,
+            confirmLabel: 'Check the fix',
+            variant: 'info',
+          }
+        : {
+            title: 'Check whether this is a false positive?',
+            description: `This starts an assessment that reviews the claim. The risk keeps its state until the agent confirms that it is wrong.${replaced}`,
+            confirmLabel: 'Review the claim',
+            variant: 'info',
+          },
+    );
+    if (!confirmed) return;
     requestDisposition.mutate(
       {
         findingId: finding.id,
@@ -605,29 +579,24 @@ export default function FindingDetailPage({
           );
         },
         onError: (error) => {
-          toastService.error('Verification request failed', toApiError(error).message);
+          toastService.error('Could not ask for a check', describeError(error));
         },
       },
     );
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background font-mono uppercase tracking-widest text-foreground">
-        Loading vulnerability data…
-      </div>
-    );
-  }
+  usePageTitle(finding?.title);
+
+  const backLink = <DetailBackLink label="Risks" onClick={() => navigate(listAsLeft(paths.risksList))} />;
 
   if (!finding) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-background font-mono uppercase tracking-widest text-foreground">
-        <AlertTriangle className="mb-4 h-12 w-12 text-muted-foreground" />
-        <p>Risk Not Found</p>
-        <Button onClick={() => navigate(backPath)} className="mt-4" variant="outline">
-          {notFoundActionLabel}
-        </Button>
-      </div>
+      <RecordPlaceholder
+        kind="risk"
+        icon="findings"
+        backLink={backLink}
+        query={isOccurrence ? occurrenceQuery : findingQuery}
+      />
     );
   }
 
@@ -699,7 +668,7 @@ export default function FindingDetailPage({
                       {dispositionCanceller?.fullName
                         ?? dispositionCanceller?.email
                         ?? latestDisposition.cancelledByUserId?.slice(0, 8)
-                        ?? 'an operator'}
+                        ?? 'somebody'}
                     </span>
                     {latestDisposition.cancelledAt ? (
                       <> <TimeAgo date={latestDisposition.cancelledAt} />.</>
@@ -712,11 +681,10 @@ export default function FindingDetailPage({
                     className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground/50"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    Run{' '}
+                    Assessment{' '}
                     {latestDisposition.runDisplayId
                       ? `#r${latestDisposition.runDisplayId}`
                       : latestDisposition.runId.slice(0, 8)}
-                    {' '}· live activity, usage, and cost
                   </Link>
                 ) : null}
                 {latestDisposition.waitReason
@@ -735,14 +703,21 @@ export default function FindingDetailPage({
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-destructive hover:text-destructive"
                     disabled={cancelDisposition.isPending}
-                    onClick={() => {
-                      if (!window.confirm('Cancel this verification and its linked Run?')) return;
+                    onClick={async () => {
+                      const confirmed = await confirmAction({
+                        title: 'Cancel this check?',
+                        description: 'The assessment doing it stops. The risk keeps the state it has now.',
+                        confirmLabel: 'Cancel the check',
+                        cancelLabel: 'Keep it running',
+                        variant: 'warning',
+                      });
+                      if (!confirmed) return;
                       cancelDisposition.mutate({
                         findingId: finding.id,
                         verificationId: activeDisposition.id,
                       }, {
-                        onSuccess: () => toastService.success('Verification cancelled', 'Canonical risk state was not changed.'),
-                        onError: (error) => toastService.error('Cancel failed', toApiError(error).message),
+                        onSuccess: () => toastService.success('Check cancelled', 'The risk keeps the state it had.'),
+                        onError: (error) => toastService.error('Could not cancel the check', describeError(error)),
                       });
                     }}
                   >
@@ -764,7 +739,7 @@ export default function FindingDetailPage({
                       verificationId: latestDisposition.id,
                     }, {
                       onSuccess: () => toastService.success('Retry queued', 'A new linked attempt was created.'),
-                      onError: (error) => toastService.error('Retry failed', toApiError(error).message),
+                      onError: (error) => toastService.error('Could not repeat the check', describeError(error)),
                     })}
                   >
                     <RefreshCcw className="mr-2 h-3.5 w-3.5" />
@@ -785,24 +760,27 @@ export default function FindingDetailPage({
                     Current Status
                   </label>
                   <select
-                    data-tour="finding-status"
                     value={effectiveState}
                     disabled={!canTriage}
-                    title={canTriage ? undefined : 'Your role does not permit triaging risks.'}
-                    onChange={(e) => {
+                    title={canTriage ? undefined : 'Your account may not change risks.'}
+                    onChange={async (e) => {
                       if (!canTriage) return;
                       const nextState = e.target.value as Finding['state'];
-                      if (
-                        activeDisposition
-                        && !window.confirm(
-                          'This will supersede and cancel the active verification. Continue?',
-                        )
-                      ) {
-                        return;
+                      if (activeDisposition) {
+                        const confirmed = await confirmAction({
+                          title: 'Change the state now?',
+                          description: 'A check of this risk is running. Changing the state by hand cancels it.',
+                          confirmLabel: 'Change the state',
+                          variant: 'warning',
+                        });
+                        if (!confirmed) return;
                       }
-                      updateFinding.mutate({ id: finding.id, state: nextState });
+                      updateFinding.mutate(
+                        { id: finding.id, state: nextState },
+                        { onError: (error) => toastService.error('Could not change the state', describeError(error)) },
+                      );
                     }}
-                    className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    className="h-10 w-full border border-border bg-card px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                   >
                       {/* Resolved and dismissed are earned, not chosen: each
                           needs a verification run to prove it. */}
@@ -817,11 +795,10 @@ export default function FindingDetailPage({
                   </label>
                   <div className="flex gap-2">
                     <select
-                      data-tour="finding-assign"
                       value={selectedAssignee}
                       disabled={!canTriage}
                       onChange={(e) => setSelectedAssignee(e.target.value)}
-                      className="h-10 w-full border border-border bg-input px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      className="h-10 w-full border border-border bg-card px-3 text-xs uppercase text-foreground outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="" className="bg-background">Unassigned</option>
                       {availableMembers.map((member) => (
@@ -842,7 +819,7 @@ export default function FindingDetailPage({
                         assignFinding.mutate({ id: finding.id, userId: selectedAssignee || null });
                       }}
                       disabled={!canTriage || assignFinding.isPending}
-                      title={canTriage ? 'Assign User' : 'Your role does not permit triaging risks.'}
+                      title={canTriage ? 'Save the assignee' : 'Your account may not change risks.'}
                     >
                       <UserPlus className="h-4 w-4" />
                     </Button>
@@ -877,7 +854,7 @@ export default function FindingDetailPage({
                   <Button
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-foreground/40 hover:text-foreground"
-                    onClick={() => handleRequestDisposition('resolved')}
+                    onClick={() => void handleRequestDisposition('resolved')}
                     disabled={
                       requestDisposition.isPending
                       || updateFinding.isPending
@@ -892,7 +869,7 @@ export default function FindingDetailPage({
                   <Button
                     variant="outline"
                     className="w-full justify-center rounded-none border-border text-[10px] uppercase tracking-widest hover:border-foreground/40 hover:text-foreground"
-                    onClick={() => handleRequestDisposition('dismissed')}
+                    onClick={() => void handleRequestDisposition('dismissed')}
                     disabled={
                       requestDisposition.isPending
                       || updateFinding.isPending
@@ -921,7 +898,7 @@ export default function FindingDetailPage({
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />}
+      backLink={backLink}
       displayId={
         <>
           ID {finding.id.split('-')[0]} · Discovered <TimeAgo date={finding.firstSeenAt} />
@@ -975,7 +952,6 @@ export default function FindingDetailPage({
           aria-label="Risk sections"
           value={activeTab}
           onChange={setActiveTab}
-          itemAttributes={(item) => ({ 'data-tour': `finding-tab-${item.value}` })}
           items={[
             { value: 'overview', label: 'Overview' },
             { value: 'evidence', label: 'Evidence' },
@@ -1155,7 +1131,7 @@ export default function FindingDetailPage({
                                 </div>
                               </div>
 
-                              <div className="border-b border-border/70 bg-surface-1/30 px-5 py-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+                              <div className="border-b border-border/70 bg-background/30 px-5 py-3 text-[11px] uppercase tracking-wider text-muted-foreground">
                                 {ev.displayPath ?? ev.path}
                               </div>
 
@@ -1179,7 +1155,6 @@ export default function FindingDetailPage({
                       finding.summary ? (
                         <Button
                           variant="outline"
-                          data-tour="finding-copy-fix"
                           onClick={() => handleCopyFixPrompt()}
                           className="h-8 border-border bg-muted px-4 text-xs font-semibold uppercase tracking-widest text-foreground hover:bg-muted hover:text-foreground"
                         >
@@ -1194,22 +1169,10 @@ export default function FindingDetailPage({
                         {fixEffortLabel}
                       </Badge>
                     </div>
-                    <div className="mt-6 text-[15px] leading-8 text-foreground">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkBreaks]}
-                        components={{
-                          p: ({ children }) => <p className="mb-5 last:mb-0">{children}</p>,
-                          ul: ({ children }) => <ul className="mb-5 list-disc space-y-2 pl-5 last:mb-0">{children}</ul>,
-                          ol: ({ children }) => <ol className="mb-5 list-decimal space-y-2 pl-5 last:mb-0">{children}</ol>,
-                          li: ({ children }) => <li>{children}</li>,
-                          code: ({ children }) => (
-                            <code className="rounded bg-surface-1 px-1.5 py-0.5 font-mono text-[0.92em] text-foreground">{children}</code>
-                          ),
-                        }}
-                      >
-                        {fallbackText(finding.remediation, remediationFallback)}
-                      </ReactMarkdown>
-                    </div>
+                    <Markdown
+                      text={fallbackText(finding.remediation, remediationFallback)}
+                      className="mt-6 text-[15px] leading-8 text-foreground"
+                    />
                   </DetailSection>
 
                   {finding.codeLocations && finding.codeLocations.length > 0 && (
@@ -1237,7 +1200,7 @@ export default function FindingDetailPage({
                             {loc.fixAfter && (
                               <div>
                                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Fix Suggestion</div>
-                                <pre className="scrollbar-slim overflow-x-auto rounded border border-success/30 bg-success/10 p-3 font-mono text-[11px] text-success">
+                                <pre className="scrollbar-slim overflow-x-auto border border-success/30 bg-success/10 p-3 font-mono text-[11px] text-success">
                                   {loc.fixAfter}
                                 </pre>
 
@@ -1274,8 +1237,10 @@ export default function FindingDetailPage({
                       rows={events ?? []}
                       getRowKey={(event) => event.id}
                       titleWidth="minmax(0,1.4fr)"
-                      title={(event) => findingEventLabel(event.type)}
-                      subtitle={(event) => findingEventDetail(event)}
+                      titleHeader="What happened"
+                      title={findingEventLabel}
+                      // The reason of the agent is what one comes to read here, so it is shown in full.
+                      subtitle={(event) => event.note && <span className="whitespace-normal leading-relaxed">{event.note}</span>}
                       columns={[
                         {
                           key: 'at',

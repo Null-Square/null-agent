@@ -24,8 +24,17 @@ import {
   requireComplianceEvidenceOrgContext,
   requirePrimaryOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import {
+  ERROR_CODES,
+  sendApiError,
+  toAppError,
+  sendRouteError,
+  uploadRefusal,
+  sendInvalidRequest,
+} from '@/shared/errors';
 import { logger } from '@/shared/logger';
+import { auditRequest } from './auditRequest';
+import { organizationOfRequest } from './organizationOfRequest';
 
 const ComplianceProfileQuerySchema = z.object({
   scopeId: z.string().uuid('scopeId must be a valid UUID').optional(),
@@ -179,12 +188,6 @@ const evidenceUpload = multer({
   },
 });
 
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId,
-  ip: req.ip,
-  userAgent: req.get('user-agent') ?? null,
-});
-
 const firstString = (value: unknown): string | undefined => {
   if (Array.isArray(value)) return firstString(value[0]);
   return typeof value === 'string' ? value : undefined;
@@ -265,14 +268,7 @@ const deleteUploadedEvidenceFile = async (absolutePath: string | null): Promise<
   }
 };
 
-async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-  if (req.organizationId) return req.organizationId;
-  const userId = req.user?.id;
-  if (!userId) throw new Error('Not authenticated');
-  const org = await orgService.getForUser(userId);
-  req.organizationId = org.id;
-  return org.id;
-}
+const getOrgId = organizationOfRequest(orgService);
 
 export function createComplianceRouter(): Router {
   const router = Router();
@@ -282,22 +278,7 @@ export function createComplianceRouter(): Router {
       await getOrgId(req);
       next();
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Could not resolve the organization');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to resolve the organization for compliance',
-      });
+      sendRouteError(res, error, 'Could not resolve the organization');
     }
   });
 
@@ -306,10 +287,7 @@ export function createComplianceRouter(): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = ComplianceProfileQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.error.issues[0]?.message ?? 'Invalid compliance readiness query',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
 
       const readiness = await readinessService.getScopeReadiness({
@@ -318,12 +296,7 @@ export function createComplianceRouter(): Router {
       });
       res.json(readiness);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load compliance readiness');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to load compliance readiness',
-      });
+      sendRouteError(res, error, 'Failed to load compliance readiness');
     }
   });
 
@@ -331,12 +304,11 @@ export function createComplianceRouter(): Router {
     try {
       const orgId = await getOrgId(req);
       const parsedQuery = ComplianceControlStateQuerySchema.safeParse(req.query);
-      if (!parsedQuery.success || !parsedQuery.data.scopeId) {
+      if (!parsedQuery.success) return sendInvalidRequest(res, parsedQuery.error);
+      if (!parsedQuery.data.scopeId) {
         return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.success
-            ? 'scopeId is required'
-            : parsedQuery.error.issues[0]?.message ?? 'Invalid compliance control state query',
+          code: ERROR_CODES.VALIDATION_MISSING_REQUIRED,
+          message: 'scopeId is required',
         });
       }
       const states = await controlStateService.listExplicitStates({
@@ -346,12 +318,7 @@ export function createComplianceRouter(): Router {
       });
       res.json({ states });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load compliance control states');
-      sendApiError(res, {
-        code: err.message === 'Scope not found' ? ERROR_CODES.RESOURCE_NOT_FOUND : ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message === 'Scope not found' ? 'Scope not found' : 'Failed to load compliance control states',
-      });
+      sendRouteError(res, error, 'Failed to load compliance control states');
     }
   });
 
@@ -401,12 +368,7 @@ export function createComplianceRouter(): Router {
           }));
         res.json({ events: timeline });
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[compliance] Failed to load compliance control history');
-        sendApiError(res, {
-          code: ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: 'Failed to load compliance control history',
-        });
+        sendRouteError(res, error, 'Failed to load compliance control history');
       }
     },
   );
@@ -427,10 +389,7 @@ export function createComplianceRouter(): Router {
         }
         const parsedBody = ComplianceControlStateUpdateBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
-          return sendApiError(res, {
-            code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-            message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance control state payload',
-          });
+          return sendInvalidRequest(res, parsedBody.error);
         }
         const state = await controlStateService.upsertState({
           organizationId: orgId,
@@ -444,22 +403,7 @@ export function createComplianceRouter(): Router {
         });
         res.json({ state });
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[compliance] Failed to update compliance control state');
-        const isValidation = [
-          'Exclusion reason is required when excluding a compliance control',
-          'Assigned user is not a member of this organization',
-        ].includes(err.message) || err.message.startsWith('Unknown compliance control') || err.message.startsWith('Unsupported compliance framework');
-        sendApiError(res, {
-          code: err.message === 'Scope not found'
-            ? ERROR_CODES.RESOURCE_NOT_FOUND
-            : isValidation
-              ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-              : ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: err.message === 'Scope not found' || isValidation
-            ? err.message
-            : 'Failed to update compliance control state',
-        });
+        sendRouteError(res, error, 'Failed to update compliance control state');
       }
     },
   );
@@ -480,10 +424,7 @@ export function createComplianceRouter(): Router {
         }
         const parsedBody = ComplianceControlStateBulkUpdateBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
-          return sendApiError(res, {
-            code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-            message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance control state payload',
-          });
+          return sendInvalidRequest(res, parsedBody.error);
         }
         const states = await controlStateService.bulkUpsertState({
           organizationId: orgId,
@@ -494,41 +435,19 @@ export function createComplianceRouter(): Router {
           exclusionReason: parsedBody.data.exclusionReason ?? null,
           actorUserId: req.user?.id ?? null,
         });
-        if (req.user?.id) {
-          await auditService.log({
-            organizationId: orgId,
-            actorId: req.user.id,
-            actorType: 'user',
-            action: 'compliance.control_state.bulk_updated',
-            resourceType: 'compliance_control_group',
-            resourceId: frameworkParse.data,
-            changes: {
-              state: parsedBody.data.state,
-              exclusionReason: parsedBody.data.exclusionReason ?? null,
-              controlIds: states.map((state) => state.controlId),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.control_state.bulk_updated',
+          resourceType: 'compliance_control_group',
+          resourceId: frameworkParse.data,
+          changes: {
+            state: parsedBody.data.state,
+            exclusionReason: parsedBody.data.exclusionReason ?? null,
+            controlIds: states.map((state) => state.controlId),
+          },
+        });
         res.json({ states, updatedCount: states.length });
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[compliance] Failed to bulk update compliance control states');
-        const isValidation = [
-          'At least one compliance control is required',
-          'Cannot update more than 100 compliance controls at once',
-          'Exclusion reason is required when excluding a compliance control',
-        ].includes(err.message) || err.message.startsWith('Unknown compliance control') || err.message.startsWith('Unsupported compliance framework');
-        sendApiError(res, {
-          code: err.message === 'Scope not found'
-            ? ERROR_CODES.RESOURCE_NOT_FOUND
-            : isValidation
-              ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-              : ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: err.message === 'Scope not found' || isValidation
-            ? err.message
-            : 'Failed to bulk update compliance control states',
-        });
+        sendRouteError(res, error, 'Failed to bulk update compliance control states');
       }
     },
   );
@@ -549,10 +468,7 @@ export function createComplianceRouter(): Router {
         }
         const parsedBody = ComplianceControlRequestFulfillBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
-          return sendApiError(res, {
-            code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-            message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance request fulfillment payload',
-          });
+          return sendInvalidRequest(res, parsedBody.error);
         }
         const result = await controlRequestService.fulfill({
           userId: req.user?.id ?? '',
@@ -562,22 +478,7 @@ export function createComplianceRouter(): Router {
         });
         res.json(result);
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err, requestId: req.params.requestId }, '[compliance] Failed to fulfill control request');
-        const isValidation = [
-          'Compliance control request not found',
-          'Compliance evidence item not found',
-          'Compliance evidence item is outside the request scope',
-          'Compliance evidence item is not mapped to this requested control',
-        ].includes(err.message) || err.message.startsWith('Compliance control request is already');
-        sendApiError(res, {
-          code: err.message === 'Compliance control request not found' || err.message === 'Compliance evidence item not found'
-            ? ERROR_CODES.RESOURCE_NOT_FOUND
-            : isValidation
-              ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-              : ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: isValidation ? err.message : 'Failed to fulfill compliance control request',
-        });
+        sendRouteError(res, error, 'Failed to fulfill compliance control request', { requestId: req.params.requestId });
       }
     },
   );
@@ -598,10 +499,7 @@ export function createComplianceRouter(): Router {
         }
         const parsedBody = ComplianceControlRequestReviewBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
-          return sendApiError(res, {
-            code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-            message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance request review payload',
-          });
+          return sendInvalidRequest(res, parsedBody.error);
         }
         const result = await controlRequestService.review({
           actorId: req.user?.id ?? '',
@@ -612,24 +510,7 @@ export function createComplianceRouter(): Router {
         });
         res.json(result);
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err, requestId: req.params.requestId }, '[compliance] Failed to review control request');
-        const isValidation = [
-          'Compliance control request not found',
-          'Compliance control check not found',
-          'Compliance control check does not review this request control',
-          'Compliance request review must be backed by an evidence-review control check',
-          'Compliance control check is not from the current review run',
-          'nextReverificationAt must be in the future',
-        ].includes(err.message) || err.message.startsWith('Compliance control request is already');
-        sendApiError(res, {
-          code: err.message === 'Compliance control request not found' || err.message === 'Compliance control check not found'
-            ? ERROR_CODES.RESOURCE_NOT_FOUND
-            : isValidation
-              ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-              : ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: isValidation ? err.message : 'Failed to review compliance control request',
-        });
+        sendRouteError(res, error, 'Failed to review compliance control request', { requestId: req.params.requestId });
       }
     },
   );
@@ -639,10 +520,7 @@ export function createComplianceRouter(): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = ComplianceProfileQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.error.issues[0]?.message ?? 'Invalid compliance profile query',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
 
       const readiness = await readinessService.getScopeReadiness({
@@ -690,12 +568,7 @@ export function createComplianceRouter(): Router {
         source,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load compliance profile');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to load compliance profile',
-      });
+      sendRouteError(res, error, 'Failed to load compliance profile');
     }
   });
 
@@ -704,10 +577,7 @@ export function createComplianceRouter(): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = ComplianceReportHistoryQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.error.issues[0]?.message ?? 'Invalid compliance report history query',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
 
       const reports = await readinessService.listReportHistory({
@@ -718,12 +588,7 @@ export function createComplianceRouter(): Router {
       });
       res.json({ reports });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load compliance report history');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to load compliance report history',
-      });
+      sendRouteError(res, error, 'Failed to load compliance report history');
     }
   });
 
@@ -732,10 +597,7 @@ export function createComplianceRouter(): Router {
       const orgId = await getOrgId(req);
       const parsedQuery = ComplianceEvidenceQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.error.issues[0]?.message ?? 'Invalid compliance evidence query',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
 
       const evidence = await evidenceService.listEvidenceItems({
@@ -748,12 +610,7 @@ export function createComplianceRouter(): Router {
       });
       res.json({ evidence });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load compliance evidence');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to load compliance evidence',
-      });
+      sendRouteError(res, error, 'Failed to load compliance evidence');
     }
   });
 
@@ -786,12 +643,7 @@ export function createComplianceRouter(): Router {
       const absolutePath = resolveComplianceEvidenceStoragePath(artifact.storageRef);
       res.download(absolutePath, artifact.fileName);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, evidenceId: req.params.id }, '[compliance] Failed to download compliance evidence file');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: err.message || 'Failed to download compliance evidence file',
-      });
+      sendRouteError(res, error, 'Failed to download compliance evidence file', { evidenceId: req.params.id });
     }
     },
   );
@@ -803,10 +655,7 @@ export function createComplianceRouter(): Router {
         framework: z.enum(COMPLIANCE_FRAMEWORK_KEYS).optional(),
       }).safeParse(req.query);
       if (!parsedQuery.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedQuery.error.issues[0]?.message ?? 'Invalid missing evidence query',
-        });
+        return sendInvalidRequest(res, parsedQuery.error);
       }
 
       const missing = await evidenceService.listMissingEvidence({
@@ -816,12 +665,7 @@ export function createComplianceRouter(): Router {
       });
       res.json({ missing });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to load missing compliance evidence');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to load missing compliance evidence',
-      });
+      sendRouteError(res, error, 'Failed to load missing compliance evidence');
     }
   });
 
@@ -875,10 +719,7 @@ export function createComplianceRouter(): Router {
           },
           '[compliance] Evidence upload payload validation failed',
         );
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance evidence payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
       const sourceType = parsedBody.data.sourceType ?? 'user_upload';
       if (sourceType !== 'user_upload') {
@@ -919,49 +760,25 @@ export function createComplianceRouter(): Router {
       });
       uploadedFilePath = null;
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.created',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              title: evidence.title,
-              status: evidence.status,
-              scopeId: evidence.scopeId,
-              mappings: evidence.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.created',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          title: evidence.title,
+          status: evidence.status,
+          scopeId: evidence.scopeId,
+          mappings: evidence.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+          })),
+        },
+      });
 
       res.status(201).json({ evidence });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to create compliance evidence');
       await deleteUploadedEvidenceFile(uploadedFilePath);
-      if (error instanceof multer.MulterError) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-          message:
-            error.code === 'LIMIT_FILE_SIZE'
-              ? `Compliance evidence file exceeds ${Math.floor(EVIDENCE_UPLOAD_MAX_BYTES / (1024 * 1024))} MB`
-              : error.message,
-        });
-      }
-      sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-        message: err.message || 'Failed to create compliance evidence',
-      });
+      sendRouteError(res, uploadRefusal(error, EVIDENCE_UPLOAD_MAX_BYTES) ?? error, 'Failed to create compliance evidence');
     }
   });
 
@@ -975,10 +792,7 @@ export function createComplianceRouter(): Router {
       const actorId = req.user?.id ?? null;
       const parsedBody = ComplianceEvidenceFromFindingBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid finding evidence payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const evidence = await evidenceService.createEvidenceFromFinding({
@@ -989,37 +803,22 @@ export function createComplianceRouter(): Router {
         mappings: parsedBody.data.mappings,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.created_from_finding',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              findingId: parsedBody.data.findingId,
-              mappings: evidence.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write finding evidence audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.created_from_finding',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          findingId: parsedBody.data.findingId,
+          mappings: evidence.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+          })),
+        },
+      });
 
       res.status(201).json({ evidence });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to create evidence from finding');
-      sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-        message: err.message || 'Failed to create evidence from finding',
-      });
+      sendRouteError(res, error, 'Failed to create evidence from finding');
     }
     },
   );
@@ -1038,10 +837,7 @@ export function createComplianceRouter(): Router {
         }
         const parsedBody = ComplianceEvidenceUpdateBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
-          return sendApiError(res, {
-            code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-            message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance evidence update payload',
-          });
+          return sendInvalidRequest(res, parsedBody.error);
         }
 
         const evidence = await evidenceService.updateEvidenceItem({
@@ -1058,49 +854,26 @@ export function createComplianceRouter(): Router {
           mappings: parsedBody.data.mappings,
         });
 
-        if (actorId) {
-          try {
-            await auditService.log({
-              organizationId: orgId,
-              actorId,
-              actorType: 'user',
-              action: 'compliance.evidence.updated',
-              resourceType: 'compliance_evidence_item',
-              resourceId: evidence.id,
-              changes: {
-                title: evidence.title,
-                evidenceType: evidence.evidenceType,
-                validUntil: evidence.validUntil?.toISOString() ?? null,
-                mappings: evidence.mappings.map((mapping) => ({
-                  frameworkKey: mapping.frameworkKey,
-                  controlId: mapping.controlId,
-                  mappingSource: mapping.mappingSource,
-                  confidence: mapping.confidence,
-                })),
-              },
-              metadata: buildAuditMetadata(req),
-            });
-          } catch (auditError) {
-            logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence update audit log');
-          }
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.evidence.updated',
+          resourceType: 'compliance_evidence_item',
+          resourceId: evidence.id,
+          changes: {
+            title: evidence.title,
+            evidenceType: evidence.evidenceType,
+            validUntil: evidence.validUntil?.toISOString() ?? null,
+            mappings: evidence.mappings.map((mapping) => ({
+              frameworkKey: mapping.frameworkKey,
+              controlId: mapping.controlId,
+              mappingSource: mapping.mappingSource,
+              confidence: mapping.confidence,
+            })),
+          },
+        });
 
         res.json({ evidence });
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err, evidenceId: req.params.id }, '[compliance] Failed to update compliance evidence item');
-        const isValidation = err.message === 'Compliance evidence item not found' ||
-          err.message.startsWith('Control ') ||
-          err.message.startsWith('Unsupported compliance framework') ||
-          err.message === 'At least one compliance evidence mapping is required';
-        sendApiError(res, {
-          code: err.message === 'Compliance evidence item not found'
-            ? ERROR_CODES.RESOURCE_NOT_FOUND
-            : isValidation
-              ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-              : ERROR_CODES.INTERNAL_UNEXPECTED,
-          message: isValidation ? err.message : 'Failed to update compliance evidence item',
-        });
+        sendRouteError(res, error, 'Failed to update compliance evidence item', { evidenceId: req.params.id });
       }
     },
   );
@@ -1112,7 +885,6 @@ export function createComplianceRouter(): Router {
     async (req, res) => {
       try {
         const orgId = await getOrgId(req);
-        const actorId = req.user?.id ?? null;
         const parsed = z.object({ id: z.string().uuid() }).safeParse(req.params);
         if (!parsed.success) {
           return sendApiError(res, { code: ERROR_CODES.VALIDATION_INVALID_FORMAT, message: 'Invalid evidence id' });
@@ -1129,33 +901,21 @@ export function createComplianceRouter(): Router {
         if (artifact.storageRef) {
           await deleteUploadedEvidenceFile(resolveComplianceEvidenceStoragePath(artifact.storageRef));
         }
-        if (actorId) {
-          try {
-            await auditService.log({
-              organizationId: orgId,
-              actorId,
-              actorType: 'user',
-              action: 'compliance.evidence.deleted',
-              resourceType: 'compliance_evidence_item',
-              resourceId: evidence.id,
-              changes: {
-                title: evidence.title,
-                mappings: evidence.mappings.map((mapping) => ({
-                  frameworkKey: mapping.frameworkKey,
-                  controlId: mapping.controlId,
-                })),
-              },
-              metadata: buildAuditMetadata(req),
-            });
-          } catch (auditError) {
-            logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence deletion audit log');
-          }
-        }
+        await auditRequest(auditService, req, orgId, {
+          action: 'compliance.evidence.deleted',
+          resourceType: 'compliance_evidence_item',
+          resourceId: evidence.id,
+          changes: {
+            title: evidence.title,
+            mappings: evidence.mappings.map((mapping) => ({
+              frameworkKey: mapping.frameworkKey,
+              controlId: mapping.controlId,
+            })),
+          },
+        });
         res.json({ deleted: true });
       } catch (error) {
-        const err = toAppError(error);
-        logger.error({ err }, '[compliance] Failed to delete evidence item');
-        sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to delete evidence item' });
+        sendRouteError(res, error, 'Failed to delete evidence item');
       }
     },
   );
@@ -1174,10 +934,7 @@ export function createComplianceRouter(): Router {
       }
       const parsedBody = ComplianceEvidenceMappingsUpsertBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid compliance evidence mapping payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const evidence = await evidenceService.upsertEvidenceMappings({
@@ -1187,45 +944,23 @@ export function createComplianceRouter(): Router {
         mappings: parsedBody.data.mappings,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.evidence.mappings_updated',
-            resourceType: 'compliance_evidence_item',
-            resourceId: evidence.id,
-            changes: {
-              mappings: parsedBody.data.mappings.map((mapping) => ({
-                frameworkKey: mapping.frameworkKey,
-                controlId: mapping.controlId,
-                mappingSource: mapping.mappingSource ?? 'user_declared',
-                confidence: mapping.confidence ?? 'medium',
-              })),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), evidenceId: evidence.id }, '[compliance] Failed to write evidence mapping audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.evidence.mappings_updated',
+        resourceType: 'compliance_evidence_item',
+        resourceId: evidence.id,
+        changes: {
+          mappings: parsedBody.data.mappings.map((mapping) => ({
+            frameworkKey: mapping.frameworkKey,
+            controlId: mapping.controlId,
+            mappingSource: mapping.mappingSource ?? 'user_declared',
+            confidence: mapping.confidence ?? 'medium',
+          })),
+        },
+      });
 
       res.json({ evidence });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err, evidenceId: req.params.id }, '[compliance] Failed to update compliance evidence mappings');
-      const isValidation = err.message === 'Compliance evidence item not found' ||
-        err.message.startsWith('Control ') ||
-        err.message.startsWith('Unsupported compliance framework');
-      sendApiError(res, {
-        code: err.message === 'Compliance evidence item not found'
-          ? ERROR_CODES.RESOURCE_NOT_FOUND
-          : isValidation
-            ? ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED
-            : ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: isValidation ? err.message : 'Failed to update compliance evidence mappings',
-      });
+      sendRouteError(res, error, 'Failed to update compliance evidence mappings', { evidenceId: req.params.id });
     }
     },
   );
@@ -1236,10 +971,7 @@ export function createComplianceRouter(): Router {
       const actorId = req.user?.id ?? null;
       const parsedBody = ComplianceAcceptedRiskCreateBodySchema.safeParse(req.body);
       if (!parsedBody.success) {
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: parsedBody.error.issues[0]?.message ?? 'Invalid accepted risk payload',
-        });
+        return sendInvalidRequest(res, parsedBody.error);
       }
 
       const acceptedRisk = await evidenceService.createAcceptedRisk({
@@ -1254,35 +986,20 @@ export function createComplianceRouter(): Router {
         expiresAt: parsedBody.data.expiresAt,
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'compliance.accepted_risk.created',
-            resourceType: 'compliance_accepted_risk',
-            resourceId: acceptedRisk.id,
-            changes: {
-              frameworkKey: acceptedRisk.frameworkKey,
-              controlId: acceptedRisk.controlId,
-              expiresAt: acceptedRisk.expiresAt.toISOString(),
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          logger.error({ err: toAppError(auditError), acceptedRiskId: acceptedRisk.id }, '[compliance] Failed to write accepted risk audit log');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'compliance.accepted_risk.created',
+        resourceType: 'compliance_accepted_risk',
+        resourceId: acceptedRisk.id,
+        changes: {
+          frameworkKey: acceptedRisk.frameworkKey,
+          controlId: acceptedRisk.controlId,
+          expiresAt: acceptedRisk.expiresAt.toISOString(),
+        },
+      });
 
       res.status(201).json({ acceptedRisk });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[compliance] Failed to create accepted risk');
-      sendApiError(res, {
-        code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED,
-        message: err.message || 'Failed to create accepted risk',
-      });
+      sendRouteError(res, error, 'Failed to create accepted risk');
     }
   });
 

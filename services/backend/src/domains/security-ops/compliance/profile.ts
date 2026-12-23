@@ -26,25 +26,3 @@ export const normalizeComplianceFrameworkKeys = (value: unknown): ComplianceFram
   }
   return COMPLIANCE_FRAMEWORK_ORDER.filter((key) => keys.has(key));
 };
-
-export const parseComplianceFrameworkKeysInput = (
-  raw: unknown,
-  fieldName: string,
-  options: { allowNull?: boolean } = {},
-):
-  | { valid: true; value: ComplianceFrameworkKey[] | null | undefined }
-  | { valid: false; message: string } => {
-  if (raw === undefined) return { valid: true, value: undefined };
-  if (raw === null && options.allowNull) return { valid: true, value: null };
-  if (!Array.isArray(raw)) {
-    return { valid: false, message: `${fieldName} must be an array of compliance framework keys` };
-  }
-  const invalid = raw.filter((entry) => !isComplianceFrameworkKey(entry));
-  if (invalid.length > 0) {
-    return {
-      valid: false,
-      message: `${fieldName} contains unsupported framework key(s): ${invalid.join(', ')}`,
-    };
-  }
-  return { valid: true, value: normalizeComplianceFrameworkKeys(raw) };
-};

@@ -16,24 +16,3 @@ export { RadarChart } from './RadarChart';
 export type { RadarChartProps, RadarAxis } from './RadarChart';
 export { StackedBars } from './StackedBars';
 export type { StackedBarsProps, StackedBarColumn, StackedBarSegment } from './StackedBars';
-export { GaugeArc } from './GaugeArc';
-export type { GaugeArcProps } from './GaugeArc';
-export { MatrixHeatmap } from './MatrixHeatmap';
-export type { MatrixHeatmapProps } from './MatrixHeatmap';
-export { ScatterMatrix } from './ScatterMatrix';
-export type { ScatterMatrixProps, ScatterPoint } from './ScatterMatrix';
-export { TimingLanes } from './TimingLanes';
-export type { TimingLanesProps } from './TimingLanes';
-export {
-  TIMING_AXES,
-  deriveTimingModel,
-  spansInFocus,
-  zoomTimingFocus,
-} from './timingModel';
-export type {
-  TimingAxis,
-  TimingLane,
-  TimingSpanInput,
-  TimingModel,
-  TimingFocus,
-} from './timingModel';

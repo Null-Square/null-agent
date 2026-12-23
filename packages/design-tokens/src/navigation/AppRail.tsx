@@ -1,24 +1,29 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 import { cn } from '../cn';
 import { CellIcon, type CellIconName } from '../CellIcon';
+import { NotificationDot } from '../feedback/NotificationDot';
 import { useTheme } from '../theme/ThemeProvider';
 
 /**
- * AppRail — the frame around every page, for every service.
+ * AppRail — the frame around every page.
  *
- * Product kit, "The shell": a rail that expands on hover, carrying the same
- * three things in the same order — the identity block, the destinations, and a
- * utility group that leads with the account. Nothing else earns a permanent
- * place on screen.
+ * Product kit, "The shell": a rail carrying the same three things in the same
+ * order — the identity block, the destinations, and a utility group that ends
+ * with the account. Nothing else earns a permanent place on screen.
+ *
+ * Collapsed, it is a column of marks; open, the marks have names. It opens on
+ * hover, on keyboard focus (a rail that only answers a mouse has no names for
+ * anybody tabbing through it), or for good when it is pinned.
  *
  * Destinations are named by `CellIcon`, never by stroke glyphs: a nav item
  * names a place, which is exactly what the icon set is for, and the lit cell in
  * the current page's mark carries the active state.
  *
- * It is deliberately router-agnostic: drive it with link-shaped items through
- * `href`, or with `onSelect` where there is no router.
+ * It is router-agnostic: `renderLink` draws a destination, so an app hands over
+ * its router's link and a click does not reload the page.
  */
 
 export const RAIL_COLLAPSED_WIDTH = 72;
@@ -33,6 +38,8 @@ export interface AppRailItem {
   locked?: boolean;
   disabled?: boolean;
   preview?: boolean;
+  /** Things waiting for the person behind this destination. 0 shows nothing. */
+  count?: number;
   href?: string;
   onSelect?: () => void;
 }
@@ -60,16 +67,37 @@ export interface AppRailAccount {
   onSelect?: () => void;
 }
 
+/** Everything a destination link needs; spread it on the router's own link. */
+export interface AppRailLinkProps {
+  href: string;
+  title: string;
+  'aria-label': string;
+  'aria-current': 'page' | undefined;
+  'data-nav': string;
+  'data-locked': 'true' | 'false';
+  className: string;
+  onClick?: () => void;
+  children: React.ReactNode;
+}
+
 export interface AppRailProps {
-  identity?: AppRailIdentity;
+  /** The block at the top, or a function when it draws itself (a scope switcher). */
+  identity?: AppRailIdentity | ((expanded: boolean) => React.ReactNode);
   groups: AppRailGroup[];
   account?: AppRailAccount;
   /**
-   * The utility group, after the account and before the mode toggle. Icon
-   * buttons only — `railUtilityClass` gives them the rail's own treatment.
+   * The utility group, before the mode toggle. Icon buttons only —
+   * `railUtilityClass` gives them the rail's own treatment.
    */
   utility?: React.ReactNode;
-  /** Renders as a static panel instead of a fixed, hover-expanding rail. */
+  /** Draws a destination. Defaults to a plain anchor. */
+  renderLink?: (props: AppRailLinkProps) => React.ReactNode;
+  /** Kept open. Pass `onPinnedChange` as well to show the control for it. */
+  pinned?: boolean;
+  onPinnedChange?: (pinned: boolean) => void;
+  /** Holds the rail open while something inside it is in use, such as a menu. */
+  holdOpen?: boolean;
+  /** Renders as a static panel instead of a fixed, expanding rail. */
   variant?: 'fixed' | 'panel';
   className?: string;
   'aria-label'?: string;
@@ -79,9 +107,18 @@ export interface AppRailProps {
 export const railUtilityClass =
   'relative flex h-9 w-9 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
 
-const RailItem: React.FC<{ item: AppRailItem; expanded: boolean }> = ({ item, expanded }) => {
+const renderAnchor = ({ children, ...props }: AppRailLinkProps) => <a {...props}>{children}</a>;
+
+const RailItem: React.FC<{
+  item: AppRailItem;
+  expanded: boolean;
+  renderLink: (props: AppRailLinkProps) => React.ReactNode;
+}> = ({ item, expanded, renderLink }) => {
+  /* A locked destination never shows a count: a number on a door that will not
+     open is a disclosure, and a taunt. */
+  const waiting = item.locked ? 0 : (item.count ?? 0);
   const classes = cn(
-    'relative flex h-12 items-center text-sm font-medium transition-colors duration-200',
+    'relative flex h-12 shrink-0 items-center text-sm font-medium transition-colors duration-200',
     expanded ? 'w-full px-6' : 'w-full justify-center px-0',
     item.active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
     item.disabled && 'cursor-not-allowed hover:text-muted-foreground',
@@ -90,12 +127,13 @@ const RailItem: React.FC<{ item: AppRailItem; expanded: boolean }> = ({ item, ex
   const content = (
     <>
       {item.active ? <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-primary" /> : null}
-      <CellIcon
-        name={item.icon}
-        size={19}
-        className="shrink-0"
-        signalColor={item.active ? undefined : 'currentColor'}
-      />
+      <span className="relative shrink-0">
+        <CellIcon name={item.icon} size={19} signalColor={item.active ? undefined : 'currentColor'} />
+        {/* Collapsed there is no room for the number, so the mark carries it. */}
+        {waiting > 0 && !expanded ? (
+          <NotificationDot size="sm" alert className="absolute -right-1 -top-1 border border-background" />
+        ) : null}
+      </span>
       <div
         className={cn(
           'overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out',
@@ -110,6 +148,7 @@ const RailItem: React.FC<{ item: AppRailItem; expanded: boolean }> = ({ item, ex
           {/* Locked stays legible and says why with the glyph; dimming it to
               near-invisible reads as broken. */}
           {item.locked ? <CellIcon name="credentials" size={13} className="text-muted-foreground" /> : null}
+          {waiting > 0 ? <NotificationDot count={waiting} alert /> : null}
         </div>
       </div>
     </>
@@ -117,19 +156,15 @@ const RailItem: React.FC<{ item: AppRailItem; expanded: boolean }> = ({ item, ex
 
   const shared = {
     title: item.label,
-    'aria-label': item.label,
+    'aria-label': waiting > 0 ? `${item.label}, ${waiting} new` : item.label,
     'data-nav': item.id,
-    'data-locked': item.locked ? 'true' : 'false',
+    'data-locked': item.locked ? ('true' as const) : ('false' as const),
     'aria-current': item.active ? ('page' as const) : undefined,
     className: classes,
   };
 
   if (item.href && !item.disabled) {
-    return (
-      <a href={item.href} {...shared}>
-        {content}
-      </a>
-    );
+    return <>{renderLink({ ...shared, href: item.href, onClick: item.onSelect, children: content })}</>;
   }
 
   return (
@@ -144,18 +179,28 @@ export const AppRail: React.FC<AppRailProps> = ({
   groups,
   account,
   utility,
+  renderLink = renderAnchor,
+  pinned = false,
+  onPinnedChange,
+  holdOpen = false,
   variant = 'fixed',
   className,
   'aria-label': ariaLabel = 'Primary',
 }) => {
   const { theme, toggleTheme } = useTheme();
+  const reducedMotion = useReducedMotion();
   const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   // A panel lives inside a drawer, which has no hover state and no reason to collapse.
-  const expanded = variant === 'panel' || hovered;
+  const expanded = variant === 'panel' || pinned || holdOpen || hovered || focused;
+  const themeLabel = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  const pinLabel = pinned ? 'Collapse the menu' : 'Keep the menu open';
 
   const body = (
     <>
-      {identity ? (
+      {typeof identity === 'function' ? (
+        <div className="border-b border-border">{identity(expanded)}</div>
+      ) : identity ? (
         <div className="border-b border-border">
           <button
             type="button"
@@ -180,7 +225,7 @@ export const AppRail: React.FC<AppRailProps> = ({
         </div>
       ) : null}
 
-      <nav aria-label={ariaLabel} className="custom-scrollbar flex flex-1 flex-col gap-1 overflow-y-auto pt-4">
+      <nav aria-label={ariaLabel} className="custom-scrollbar flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pt-4">
         {groups.map((group, groupIndex) => (
           <React.Fragment key={group.label ?? `group-${groupIndex}`}>
             {/* The seam between one group and the next. Expanded, the group
@@ -194,7 +239,7 @@ export const AppRail: React.FC<AppRailProps> = ({
             {group.label ? (
               <div
                 className={cn(
-                  'overflow-hidden whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground transition-all duration-200',
+                  'shrink-0 overflow-hidden whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground transition-all duration-200',
                   expanded ? 'mx-6 mb-2 max-h-4 opacity-100' : 'mx-4 mb-0 max-h-0 opacity-0',
                 )}
               >
@@ -202,34 +247,56 @@ export const AppRail: React.FC<AppRailProps> = ({
               </div>
             ) : null}
             {group.items.map((item) => (
-              <RailItem key={item.id} item={item} expanded={expanded} />
+              <RailItem key={item.id} item={item} expanded={expanded} renderLink={renderLink} />
             ))}
           </React.Fragment>
         ))}
       </nav>
 
       <div className="mt-auto border-t border-border">
-        {/* The utility group leads with the account, then whatever the service
-            adds, then the mode toggle. */}
+        {/* Whatever the app adds, the mode toggle, then the rail's own control. */}
         <div
           className={cn(
-            'flex h-10 items-center border-b border-border transition-all duration-200',
-            expanded ? 'justify-start px-2' : 'justify-center px-0',
+            'flex border-b border-border',
+            expanded ? 'h-11 flex-row items-center px-2' : 'flex-col items-center py-1',
           )}
         >
           {utility}
           <button
             type="button"
             onClick={toggleTheme}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className={cn(railUtilityClass, expanded && 'ml-auto')}
+            title={themeLabel}
+            aria-label={themeLabel}
+            className={railUtilityClass}
           >
             {/* icons.html: sun and moon are the one control that carries a
                 CellIcon — they name the two modes rather than an action. Never
                 below 18px, which is why they are not sized to the rail glyphs. */}
             <CellIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
           </button>
+          {onPinnedChange && variant === 'fixed' ? (
+            <button
+              type="button"
+              onClick={() => {
+                onPinnedChange(!pinned);
+                // Collapsing means now, not once the pointer has left.
+                if (pinned) {
+                  setHovered(false);
+                  setFocused(false);
+                }
+              }}
+              title={pinLabel}
+              aria-label={pinLabel}
+              aria-pressed={pinned}
+              className={cn(railUtilityClass, expanded && 'ml-auto')}
+            >
+              {pinned ? (
+                <PanelLeftClose size={16} strokeWidth={1.6} aria-hidden />
+              ) : (
+                <PanelLeftOpen size={16} strokeWidth={1.6} aria-hidden />
+              )}
+            </button>
+          ) : null}
         </div>
 
         {account ? (
@@ -254,11 +321,9 @@ export const AppRail: React.FC<AppRailProps> = ({
                 expanded ? 'ml-3 w-auto max-w-[160px] opacity-100' : 'ml-0 w-0 max-w-0 opacity-0',
               )}
             >
-              <span className="mb-1 truncate text-xs font-bold uppercase leading-none">{account.name}</span>
+              <span className="mb-1 truncate text-xs font-semibold leading-none">{account.name}</span>
               {account.meta ? (
-                <span className="truncate text-[10px] uppercase leading-none text-muted-foreground">
-                  {account.meta}
-                </span>
+                <span className="truncate text-[11px] leading-tight text-muted-foreground">{account.meta}</span>
               ) : null}
             </span>
           </button>
@@ -269,7 +334,7 @@ export const AppRail: React.FC<AppRailProps> = ({
 
   if (variant === 'panel') {
     return (
-      <div className={cn('flex h-full w-[260px] flex-col border-r border-border bg-background', className)}>
+      <div className={cn('flex h-full w-[260px] flex-col bg-background', className)}>
         {body}
       </div>
     );
@@ -279,11 +344,18 @@ export const AppRail: React.FC<AppRailProps> = ({
     <motion.aside
       initial={false}
       animate={{ width: expanded ? RAIL_EXPANDED_WIDTH : RAIL_COLLAPSED_WIDTH }}
-      transition={{ type: 'tween', ease: 'easeInOut', duration: 0.3 }}
+      transition={{ type: 'tween', ease: 'easeInOut', duration: reducedMotion ? 0 : 0.3 }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onFocus={(event) => {
+        // Keyboard focus only: a click already has the pointer over the rail.
+        if (event.target.matches(':focus-visible')) setFocused(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
       className={cn(
-        'fixed inset-y-0 left-0 z-[160] hidden border-r border-border bg-background lg:flex lg:flex-col',
+        'fixed inset-y-0 left-0 z-[160] hidden border-r border-border bg-background md:flex md:flex-col',
         className,
       )}
     >

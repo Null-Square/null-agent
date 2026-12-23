@@ -6,7 +6,6 @@ import {
   describeUnhandledRejection,
   isExpectedCancellationRejection,
 } from './shared/process/unhandledRejection';
-import { startTracing } from './shared/telemetry';
 
 const container = new AppContainer();
 const env = loadAppConfig(process.env);
@@ -14,9 +13,6 @@ const port = env.PORT ?? 3000;
 
 const startServer = async () => {
   try {
-    // Initialize OpenTelemetry tracing before starting the server
-    await startTracing();
-
     await container.start(port);
   } catch (error) {
     logger.error({ err: error }, 'Failed to start server');

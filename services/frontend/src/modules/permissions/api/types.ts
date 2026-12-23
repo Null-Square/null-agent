@@ -20,7 +20,6 @@ export type OrgCapability =
   | "org.evidence.write"
   | "org.credentials.write"
   | "org.integration.manage"
-  | "org.runner.manage"
   | "org.automation.manage"
   | "org.compliance.evidence.manage"
   | "org.audit.read";
@@ -36,5 +35,5 @@ export type OrgPermissions = {
     expiresAt?: string | null;
   }>;
   /** Flat list of capability keys the user can exercise right now. */
-  capabilities: string[];
+  capabilities: OrgCapability[];
 };

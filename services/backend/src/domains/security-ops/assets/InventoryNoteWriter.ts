@@ -13,6 +13,7 @@ import {
   type InventoryProjection,
 } from '@/domains/security-ops/assets/InventoryProjection';
 import { ntypeSchemas } from '@/domains/security-ops/tools/ntypeSchemas';
+import { describeIssues } from '@/shared/errors/describeIssues';
 
 const EvidenceWithExcerptSchema = z.object({
   path: z.string().min(1),
@@ -106,11 +107,6 @@ const BROAD_SURFACE_SCAN_PROFILE_VERSION = 'broad-surface-scan/v1';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const formatZodIssues = (error: z.ZodError): string =>
-  error.issues
-    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-    .join('; ');
-
 export class InventoryNoteWriter {
   constructor(
     private readonly db: DatabaseClient,
@@ -192,7 +188,7 @@ export class InventoryNoteWriter {
         isRecord(params.input) && typeof params.input['ntype'] === 'string'
           ? (params.input['ntype'] as string)
           : undefined;
-      throw this.options.buildReportNoteValidationError(formatZodIssues(parsedResult.error), rawNtype);
+      throw this.options.buildReportNoteValidationError(describeIssues(parsedResult.error), rawNtype);
     }
     const parsed: ReportNoteInput = parsedResult.data;
     const now = this.now();
@@ -336,7 +332,7 @@ export class InventoryNoteWriter {
     if (ntypeSchema) {
       const validation = ntypeSchema.safeParse(normalizedData);
       if (!validation.success) {
-        throw this.options.buildReportNoteValidationError(formatZodIssues(validation.error), ntype);
+        throw this.options.buildReportNoteValidationError(describeIssues(validation.error), ntype);
       }
       normalizedData = validation.data as Record<string, unknown>;
     }

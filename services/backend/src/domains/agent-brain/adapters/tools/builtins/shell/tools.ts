@@ -3,7 +3,10 @@ import type { ManagedShellJobResult, SandboxExecutionResult } from '@/domains/ag
 import { type ToolImpl } from '@/domains/agent-brain/application/tools/runtime/Tool';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import { runWithGuards } from '@/domains/agent-brain/application/tools/runtime/ToolRunner';
-import { findCloudBlockedNetworkTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutOfReach, findOutOfReachTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutsideScope, findScannerTargets } from '@/domains/security-ops/scopes/scannerTargets';
+import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
+import { db } from '@/db/client';
 import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 
@@ -20,7 +23,6 @@ import {
   hasManagedShellJobs,
   isManagedShellJobResponseOk,
   isManagedShellUnsupported,
-  isSecurityOpsCloudSession,
   isTerminalManagedShellStatus,
   MAX_MANAGED_CHECK_WAIT_MS,
   normalizeWaitForShellJobMs,
@@ -38,6 +40,8 @@ import {
   validateScannerOutputContract,
   WAIT_FOR_SHELL_JOB_CONTRACT
 } from './shared';
+
+const scopeBoundaryService = new ScopeBoundaryService(db);
 
 export const ShellRun: ToolImpl = {
   meta: {
@@ -96,19 +100,15 @@ export const ShellRun: ToolImpl = {
           };
         }
 
-        if (isSecurityOpsCloudSession(session)) {
-          const blockedTargets = findCloudBlockedNetworkTargetsInCommand(rawCommand);
-          if (blockedTargets.length > 0) {
-            return {
-              ok: false,
-              data: {
-                success: false,
-                error:
-                  `Cloud execution cannot target private or reserved network addresses (${blockedTargets.join(', ')}). ` +
-                  'Select an attached private runner for internal CIDR assessment.',
-              },
-            };
-          }
+        const outOfReach = findOutOfReachTargetsInCommand(rawCommand);
+        if (outOfReach.length > 0) {
+          return { ok: false, data: { success: false, error: describeOutOfReach(outOfReach) } };
+        }
+        const outsideScope = ctx.scopeId
+          ? await scopeBoundaryService.findOutsideScope(ctx.scopeId, findScannerTargets(rawCommand))
+          : [];
+        if (outsideScope.length > 0) {
+          return { ok: false, data: { success: false, error: describeOutsideScope(outsideScope) } };
         }
 
         const scannerOutputContractFailure = validateScannerOutputContract(rawCommand);

@@ -626,13 +626,17 @@ const formatRunCompletion = (sessionState: SessionState): string => {
 
     const stored = isRecord(securityops.runCompletion) ? securityops.runCompletion : undefined;
     const finalized = stored?.state === 'completed' || typeof securityops.finalizedAt === 'string';
-    const incompletePlanSteps = (sessionState.plan ?? []).filter((step) => step.status !== 'completed');
-    const candidateCount =
-        typeof securityops.candidateFindingCount === 'number' ? securityops.candidateFindingCount : 0;
-    const reportableCount =
-        typeof securityops.reportableFindingCount === 'number' ? securityops.reportableFindingCount : 0;
-    const validatingCount =
-        typeof securityops.validatingFindingCount === 'number' ? securityops.validatingFindingCount : 0;
+    // The report is the step that is under way while this is read, so it cannot be completed yet.
+    const incompletePlanSteps = (sessionState.plan ?? []).filter(
+        (step) => step.status !== 'completed' && step.mission?.phase !== 'reporting',
+    );
+    const knownCount = (value: unknown): number | undefined => typeof value === 'number' ? value : undefined;
+    const knownReportableCount = knownCount(securityops.reportableFindingCount);
+    const knownCandidateCount = knownCount(securityops.candidateFindingCount);
+    const candidateCount = knownCandidateCount ?? 0;
+    const validatingCount = knownCount(securityops.validatingFindingCount) ?? 0;
+    // The phases before this one worked in sessions of their own: until the preflight has looked, nothing is known.
+    const looked = typeof stored?.state === 'string' || knownReportableCount !== undefined || knownCandidateCount !== undefined;
     const storedReasons = Array.isArray(stored?.reasons)
         ? stored.reasons.filter((reason): reason is string => typeof reason === 'string' && reason.trim().length > 0)
         : [];
@@ -642,20 +646,23 @@ const formatRunCompletion = (sessionState: SessionState): string => {
             incompletePlanSteps.length > 0 ? `${incompletePlanSteps.length} plan step(s) are not completed` : '',
             candidateCount > 0 ? `${candidateCount} candidate finding(s) still need promote_finding or interim closeout` : '',
             validatingCount > 0 ? `${validatingCount} finding(s) under validator review — wait for submit_validation_outcome or use interim closeout` : '',
+            looked || finalized ? '' : 'report_finalizer_preflight has not looked yet; it tells which findings are reportable and whether the report can be final',
         ].filter(Boolean);
     const ready = !finalized && incompletePlanSteps.length === 0 && candidateCount === 0 && validatingCount === 0;
     const state = finalized
         ? 'completed'
         : typeof stored?.state === 'string'
             ? stored.state
-            : ready
-                ? 'ready_for_finalization'
-                : 'not_ready';
+            : incompletePlanSteps.length === 0 && !looked
+                ? 'not_checked'
+                : ready
+                    ? 'ready_for_finalization'
+                    : 'not_ready';
 
     return [
         `RunCompletion.state = ${state}`,
-        `reportable_findings = ${reportableCount}`,
-        `candidate_findings = ${candidateCount}`,
+        knownReportableCount === undefined ? '' : `reportable_findings = ${knownReportableCount}`,
+        knownCandidateCount === undefined ? '' : `candidate_findings = ${knownCandidateCount}`,
         reasons.length > 0 ? 'reasons:' : '',
         ...reasons.map((reason) => `- ${reason}`),
         '- You may stop only after authored summary.md/report.md exist and finalize_run_artifacts returns success.',

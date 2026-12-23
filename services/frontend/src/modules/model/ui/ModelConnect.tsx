@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Input, Label, NativeSelect, cn } from '@null-ai/design-tokens/ui';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import {
   isKeyProvider,
   useChatGptModelsQuery,
@@ -39,11 +39,6 @@ const chatGptReturnText = (result: ChatGptReturn): string | null => {
     default:
       return (result.reason ? CHATGPT_ERRORS[result.reason] : undefined) ?? 'Sign-in with ChatGPT did not finish. Start it again.';
   }
-};
-
-const errorText = (error: unknown, fallback: string): string => {
-  const apiError = toApiError(error);
-  return apiError.userMessage || apiError.message || fallback;
 };
 
 function StatusLine({ tone, children }: { tone: 'busy' | 'ok' | 'bad'; children: ReactNode }) {
@@ -115,7 +110,7 @@ function KeyConnect({ provider, providerLabel, keyUrl }: { provider: KeyProvider
     try {
       await connect.mutateAsync({ method: 'api_key', provider, model: nextModel, apiKey: key });
     } catch (connectError) {
-      setError(errorText(connectError, 'This model could not be connected.'));
+      setError(describeError(connectError));
     }
   };
 
@@ -133,7 +128,7 @@ function KeyConnect({ provider, providerLabel, keyUrl }: { provider: KeyProvider
       setModels(listed);
       await connectModel(listed[0].id, key);
     } catch (keyError) {
-      setError(errorText(keyError, 'This key was refused.'));
+      setError(describeError(keyError));
     }
   };
 
@@ -209,7 +204,7 @@ function ChatGptModels() {
     if (!firstModel || connectedModel || autoConnected.current) return;
     autoConnected.current = true;
     connectAsync({ method: 'chatgpt', model: firstModel }).catch((connectError: unknown) =>
-      setError(errorText(connectError, 'This model could not be connected.')),
+      setError(describeError(connectError)),
     );
   }, [connectAsync, connectedModel, firstModel]);
 
@@ -217,12 +212,12 @@ function ChatGptModels() {
     setPicked(next);
     setError(null);
     connectAsync({ method: 'chatgpt', model: next }).catch((connectError: unknown) =>
-      setError(errorText(connectError, 'This model could not be connected.')),
+      setError(describeError(connectError)),
     );
   };
 
   if (isLoading) return <StatusLine tone="busy">Listing your plan’s models…</StatusLine>;
-  if (listError) return <StatusLine tone="bad">{errorText(listError, 'Your plan’s models could not be listed.')}</StatusLine>;
+  if (listError) return <StatusLine tone="bad">{describeError(listError)}</StatusLine>;
   if (!models || models.length === 0) {
     return <StatusLine tone="bad">You signed in, but your plan lists no models yet.</StatusLine>;
   }
@@ -343,7 +338,7 @@ export default function ModelConnect({ returnTo }: { returnTo: string }) {
       const url = await startChatGpt.mutateAsync(returnTo);
       window.location.assign(url);
     } catch (error) {
-      setStartError(errorText(error, 'Sign-in with ChatGPT could not start.'));
+      setStartError(describeError(error));
     }
   };
 

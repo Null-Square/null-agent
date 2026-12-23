@@ -40,11 +40,11 @@ import {
 } from '@/shared/metrics/prometheusMetrics';
 import { getEnumerationWorkerAdmissionState } from '@/domains/security-ops/runs/enumerationCapability';
 import { getControlledExploitationAdmissionState } from '@/domains/security-ops/runs/exploitationCapability';
-import { isValidIpv4Cidr } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import {
   decideScopeTargetRef,
   type ScopeNamespaceRule,
 } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
+import type { ScopeContext } from '@/domains/security-ops/scopes/ScopeService';
 import {
   evaluateAttackWorkerAdmission,
   type ControlledExploitationValidatedFinding,
@@ -110,37 +110,13 @@ export type {
   WorkerTaskOperationResult,
 } from './worker/WorkerDelegationShared';
 
-export type WorkerCapacityCoordinator = {
-  acquireWorkerCapacity(params: {
-    runId: string;
-    workerTaskId: string;
-  }): Promise<
-    { admitted: true; leaseId: string | null; includedInBundle: boolean } | { admitted: false; reason: string }
-  >;
-  releaseWorkerCapacity(params: { runId: string; workerTaskId: string; reason: string }): Promise<void>;
-};
-
-/**
- * Resolve a concrete enumeration mission against the verified scope roots.
- *
- * Scope authorization flows downward: an authorized domain covers that name
- * and its descendants, while a subdomain never authorizes a parent or sibling.
- * CIDR roots cover contained IPv4 mission targets.  This deliberately ignores
- * URL paths, schemes, and ports because those are mission-level constraints,
- * not separate customer authorization grants.
- */
-export const isEnumerationTargetAuthorized = (
-  candidateTargetRef: string,
-  authorizedTargetRef: string,
-  exclusions: ScopeNamespaceRule[] = [],
-): boolean => decideScopeTargetRef({
-  targetRef: candidateTargetRef,
-  roots: [{
-    type: isValidIpv4Cidr(authorizedTargetRef.trim()) ? 'cidr' : 'domain',
-    value: authorizedTargetRef,
-  }],
-  exclusions,
-}).allowed;
+const readScopeRules = (value: unknown): ScopeNamespaceRule[] =>
+  Array.isArray(value)
+    ? value.filter((rule): rule is ScopeNamespaceRule =>
+        typeof rule === 'object' && rule !== null &&
+        ['domain', 'cidr'].includes(String((rule as { type?: unknown }).type)) &&
+        typeof (rule as { value?: unknown }).value === 'string')
+    : [];
 
 export class WorkerDelegationService {
   private readonly log = logger.child({ scope: 'WorkerDelegationService' });
@@ -153,7 +129,6 @@ export class WorkerDelegationService {
     private readonly sessionStore: SessionStore,
     private readonly policyChecker: ToolPolicyChecker = new ToolPolicyChecker(),
     private readonly traceRecorder?: SessionTraceRecorder,
-    private readonly capacityCoordinator?: WorkerCapacityCoordinator,
   ) {
     this.policyResolver = new WorkerPolicyResolver(this.sessionStore, this.policyChecker);
   }
@@ -506,24 +481,8 @@ export class WorkerDelegationService {
       createdAt: now(),
       lastUpdatedAt: now(),
     };
-    const runId = this.resolveSecurityOpsRunId(parentSession);
-    let capacityAcquired = false;
-    let capacityLeaseId: string | null = null;
     const enumerationFingerprint = taskRecord.mission?.enumeration?.missionFingerprint;
     try {
-      if (runId && this.capacityCoordinator) {
-        const capacity = await this.capacityCoordinator.acquireWorkerCapacity({
-          runId,
-          workerTaskId: taskId,
-        });
-        if (!capacity.admitted) {
-          throw new Error(
-            `${capacity.reason}: wait for an active worker to finish, then issue a new spawn_worker call`,
-          );
-        }
-        capacityAcquired = true;
-        capacityLeaseId = capacity.leaseId;
-      }
       const workerSkillSlugs = await this.resolveWorkerSkillSlugs(parentSession, taskRecord, workerToolPolicy);
       const childFlags = this.cloneInheritedFlags(parentSession.flags);
       const childSecurityOps =
@@ -534,24 +493,6 @@ export class WorkerDelegationService {
         childFlags.securityops = {
           ...childSecurityOps,
           phaseAssignedSkillSlugs: workerSkillSlugs,
-        };
-      }
-      const scopedChildSecurityOps =
-        childFlags.securityops && typeof childFlags.securityops === 'object'
-          ? (childFlags.securityops as Record<string, unknown>)
-          : undefined;
-      const inheritedAdmission =
-        scopedChildSecurityOps?.cloudAdmission && typeof scopedChildSecurityOps.cloudAdmission === 'object'
-          ? (scopedChildSecurityOps.cloudAdmission as Record<string, unknown>)
-          : undefined;
-      if (scopedChildSecurityOps && inheritedAdmission) {
-        childFlags.securityops = {
-          ...scopedChildSecurityOps,
-          cloudAdmission: {
-            ...inheritedAdmission,
-            ...(capacityLeaseId ? { leaseId: capacityLeaseId } : {}),
-            workerTaskId: taskId,
-          },
         };
       }
       const childPromptProfile =
@@ -722,21 +663,6 @@ export class WorkerDelegationService {
       };
     } finally {
       await this.releaseEnumerationMissionReservation(parentSession.id, enumerationFingerprint, taskId);
-      if (
-        capacityAcquired &&
-        runId &&
-        !(this.sessionStore.get(parentSession.id)?.workerTasks ?? []).some((task) => task.taskId === taskId)
-      ) {
-        await this.capacityCoordinator
-          ?.releaseWorkerCapacity({
-            runId,
-            workerTaskId: taskId,
-            reason: 'worker_spawn_failed',
-          })
-          .catch((error) => {
-            this.log.error({ err: error, runId, taskId }, 'Failed to release worker capacity after spawn failure');
-          });
-      }
     }
   }
 
@@ -1024,22 +950,13 @@ export class WorkerDelegationService {
     if (runImpact === 'non_destructive' && enumeration.impactCeiling !== 'non_destructive') {
       throw new Error('enumeration_worker impact_denied');
     }
-    const allowedTargetRefs = Array.isArray(securityops.enumerationTargetRefs)
-      ? securityops.enumerationTargetRefs.filter((value): value is string => typeof value === 'string')
-      : [];
-    const exclusions = Array.isArray(securityops.enumerationExclusions)
-      ? securityops.enumerationExclusions.filter((value): value is ScopeNamespaceRule =>
-          typeof value === 'object' && value !== null &&
-          ['domain', 'cidr'].includes(String((value as { type?: unknown }).type)) &&
-          typeof (value as { value?: unknown }).value === 'string',
-        )
-      : [];
-    if (
-      allowedTargetRefs.length === 0 ||
-      !allowedTargetRefs.some(
-        (targetRef) => isEnumerationTargetAuthorized(enumeration.targetRef, targetRef, exclusions),
-      )
-    ) {
+    // Paths, schemes and ports are the mission's own limits; the scope only says which hosts.
+    const target = decideScopeTargetRef({
+      targetRef: enumeration.targetRef,
+      roots: readScopeRules(securityops.enumerationRoots),
+      exclusions: readScopeRules(securityops.enumerationExclusions),
+    });
+    if (!target.allowed) {
       throw new Error(`enumeration_worker target_not_allowlisted: ${enumeration.targetRef}`);
     }
     if (
@@ -1126,21 +1043,14 @@ export class WorkerDelegationService {
       : [];
     const verifiedTargets = Array.isArray(securityops.exploitationVerifiedTargets)
       ? securityops.exploitationVerifiedTargets.filter(
-          (value): value is { type: string; value: string; verified: boolean } =>
+          (value): value is ScopeContext['targets'][number] =>
             Boolean(value) &&
             typeof value === 'object' &&
             typeof (value as { value?: unknown }).value === 'string' &&
             (value as { verified?: unknown }).verified === true,
         )
       : [];
-    const exclusions = Array.isArray(securityops.exploitationExclusions)
-      ? securityops.exploitationExclusions.filter((value): value is ScopeNamespaceRule =>
-          Boolean(value) &&
-          typeof value === 'object' &&
-          ['domain', 'cidr'].includes(String((value as ScopeNamespaceRule).type)) &&
-          typeof (value as ScopeNamespaceRule).value === 'string',
-        )
-      : [];
+    const exclusions = readScopeRules(securityops.exploitationExclusions);
     const existingAttackWorkers = (parentSession.workerTasks ?? []).filter(
       (task) => task.workerType === 'attack_worker',
     ).length;
@@ -1559,16 +1469,13 @@ export class WorkerDelegationService {
     });
 
     if (TERMINAL_WORKER_TASK_STATUSES.has(updatedTask.status)) {
-      const parentSession = this.requireSession(parentSessionId);
-      const runId = this.resolveSecurityOpsRunId(parentSession);
-      if (runId && this.capacityCoordinator) {
-        const runtime = this.requireRuntime();
-        // Do not free the slot until the worker sandbox teardown succeeds.
-        await runtime.agentEngine.destroySandbox(workerSession);
-        await this.capacityCoordinator.releaseWorkerCapacity({
-          runId,
-          workerTaskId: updatedTask.taskId,
-          reason: `worker_${updatedTask.status}`,
+      // A helper of an assessment has a container of its own, which nobody needs once the helper is done.
+      if (this.resolveSecurityOpsRunId(this.requireSession(parentSessionId))) {
+        await this.requireRuntime().agentEngine.destroySandbox(workerSession).catch((error) => {
+          this.log.warn(
+            { err: error, parentSessionId, taskId: updatedTask.taskId, workerSessionId: workerSession.id },
+            'Could not remove the container of a finished worker',
+          );
         });
       }
     }

@@ -6,7 +6,25 @@
  * limited per client.
  */
 
-import { QueryClient, type DefaultOptions } from '@tanstack/react-query';
+import { MutationCache, QueryClient, type DefaultOptions } from '@tanstack/react-query';
+
+import { toastService } from '@shared/services/toastService';
+
+import { describeError } from './apiError';
+
+interface MutationMeta extends Record<string, unknown> {
+  /**
+   * What did not happen, when nothing else on the page would say so: "Could not approve the plan".
+   * It is shown with the reason. Leave it out where the page shows the failure itself.
+   */
+  failure?: string;
+}
+
+declare module '@tanstack/react-query' {
+  interface Register {
+    mutationMeta: MutationMeta;
+  }
+}
 
 /**
  * How long fetched data is served from cache before a refetch is considered.
@@ -57,4 +75,12 @@ export const queryClientDefaultOptions: DefaultOptions = {
 };
 
 export const createQueryClient = (): QueryClient =>
-  new QueryClient({ defaultOptions: queryClientDefaultOptions });
+  new QueryClient({
+    defaultOptions: queryClientDefaultOptions,
+    mutationCache: new MutationCache({
+      onError: (error, _variables, _onMutateResult, mutation) => {
+        const failure = mutation.meta?.failure;
+        if (failure) toastService.error(failure, describeError(error));
+      },
+    }),
+  });

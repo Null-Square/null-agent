@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import path from 'path';
 import { promisify } from 'util';
+import * as fs from '@/shared/fs/workspaceFs';
 import type { SessionState, SandboxPolicySummary } from '../../domain/types';
 import type { SessionStore } from '../../application/core/SessionStore';
 import type {
@@ -9,7 +10,6 @@ import type {
   ManagedShellJobCheckOptions,
   ManagedShellJobResult,
   ManagedShellJobStartOptions,
-  RuntimeBundleOwnership,
   SandboxDestroyOptions,
   SandboxConfig,
   NamespaceAttachment,
@@ -312,17 +312,13 @@ export class SandboxManager {
     };
   }
 
-  async stop(session: SessionState | string, reason?: string): Promise<void> {
-    const sessionId = typeof session === 'string' ? session : session.id;
-    const active = this.activeExecutions.get(sessionId);
-    if (!active) {
-      return;
-    }
-
+  /** Ends every command of the session, those it waits for and those it left running. The sandbox stays. */
+  async stop(session: SessionState, reason = 'Aborted by operator'): Promise<void> {
     try {
-      active.stop(reason ?? 'Aborted by operator');
+      this.activeExecutions.get(session.id)?.stop(reason);
+      await this.managedShellJobs.stopAll(session, reason);
     } catch (error) {
-      this.log.warn({ err: error, sessionId }, 'Failed to stop active execution');
+      this.log.warn({ err: error, sessionId: session.id }, 'Failed to stop the commands of a session');
     }
   }
 
@@ -404,13 +400,6 @@ export class SandboxManager {
     }
   }
 
-  async destroyOwnedBundleAndVerify(ownership: RuntimeBundleOwnership): Promise<void> {
-    if (this.sandboxMode !== 'docker') {
-      throw new Error('sandbox_docker_required');
-    }
-    await this.containerManager.destroyOwnedBundleAndVerify(ownership);
-  }
-
   async init(_config: SandboxConfig): Promise<void> {
     // Reserved for future configuration plumbing.
   }
@@ -486,14 +475,6 @@ export class SandboxManager {
     }
   }
 
-  async cpIn(session: SessionState, srcHostPath: string, destPath: string): Promise<void> {
-    await this.fsService.copyIn(session, srcHostPath, destPath);
-  }
-
-  async cpOut(session: SessionState, srcPath: string, destHostPath: string): Promise<void> {
-    await this.fsService.copyOut(session, srcPath, destHostPath);
-  }
-
   async runSidecar(
     options: Partial<SidecarOptions> & {
       session?: SessionState;
@@ -531,20 +512,8 @@ export class SandboxManager {
     return this.lifecycle.list();
   }
 
-  async restartSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.restart(containerId);
-  }
-
-  async pauseSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.pause(containerId);
-  }
-
-  async unpauseSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.unpause(containerId);
-  }
-
-  async stopSandbox(containerId: string): Promise<void> {
-    await this.lifecycle.stop(containerId);
+  async removeRunSandboxes(runId: string): Promise<void> {
+    await this.lifecycle.removeRun(runId);
   }
 
   private normalizeWorkspaceTargetPath(targetPath: string): string | null {
@@ -579,6 +548,7 @@ export class SandboxManager {
     return normalized;
   }
 
+  /** A file that only the container has, brought into the workspace. Null when there is none to bring. */
   private async tryMirrorWorkspaceFileFromContainer(
     session: SessionState,
     targetPath: string,
@@ -592,21 +562,25 @@ export class SandboxManager {
       return null;
     }
 
-    const containerPath = path.posix.join('/workspace', relativePath);
-    const fs = await import('fs/promises');
-    const os = await import('os');
-    const tempFilePath = path.join(os.tmpdir(), `download-${session.id}-${Date.now()}-${path.basename(relativePath)}`);
-
+    const folder = await fs.privateFolder('null-ai-copy');
     try {
+      const copy = path.join(folder, 'file');
       await this.docker.copyFromContainer(session.containerId, {
-        hostPath: tempFilePath,
-        containerPath,
+        hostPath: copy,
+        containerPath: path.posix.join('/workspace', relativePath),
       });
-      const content = await fs.readFile(tempFilePath);
+      // A link arrives as a link. Reading it here would read a file of this computer.
+      if (!(await fs.lstat(copy)).isFile()) {
+        return null;
+      }
+      const content = await fs.readFile(copy);
       await this.fsService.writeFile(session, relativePath, content);
       return { relativePath, content };
+    } catch (error) {
+      this.log.debug({ err: error, sessionId: session.id, relativePath }, 'No file to bring from the container');
+      return null;
     } finally {
-      await fs.unlink(tempFilePath).catch(() => undefined);
+      await fs.rm(folder, { recursive: true, force: true });
     }
   }
 

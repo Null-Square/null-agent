@@ -152,7 +152,6 @@ export const buildWindow = (days: number): DashboardWindow => {
 
 export const normalizeRunDashboardStatus = (status: string): string => {
   switch (status) {
-    case 'queued':
     case 'running':
     case 'completed':
     case 'failed':
@@ -162,6 +161,7 @@ export const normalizeRunDashboardStatus = (status: string): string => {
     case 'user_paused':
     case 'awaiting_user':
     case 'awaiting_approval':
+    case 'system_paused':
       return 'paused';
     default:
       return normalizeString(status) || 'unknown';

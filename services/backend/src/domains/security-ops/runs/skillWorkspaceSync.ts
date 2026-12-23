@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 
 import { logger } from '@/shared/logger';
@@ -78,7 +78,7 @@ const copyRuntimeSkillFiles = async (
     }
     const targetPath = path.resolve(targetDir, normalized);
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
-    await fs.cp(sourcePath, targetPath, { recursive: true });
+    await fs.cp(sourcePath, targetPath);
   }
 };
 

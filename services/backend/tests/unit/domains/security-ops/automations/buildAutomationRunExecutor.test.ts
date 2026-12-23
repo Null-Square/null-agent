@@ -13,7 +13,7 @@ const makeBaseDeps = (overrides: { scopeService?: object; startRunService?: obje
 };
 
 describe('createAutomationRunExecutor', () => {
-  it('uses source scope override and auto-approves unattended triggers regardless of safeMode', async () => {
+  it('auto-approves unattended triggers regardless of safeMode', async () => {
     const scopeService = {
       getById: vi.fn().mockResolvedValue({
         scope: {
@@ -48,14 +48,11 @@ describe('createAutomationRunExecutor', () => {
     await execute({
       orgId: 'org-1',
       userId: 'user-1',
-      scopeId: 'scope-default',
+      scopeId: 'scope-event',
       goal: 'Assess scope',
       modelId: 'model-1',
       trigger: 'event',
-      vars: {
-        __source_scope_id: 'scope-event',
-        customFlag: true,
-      },
+      vars: { customFlag: true },
     });
 
     expect(scopeService.getById).toHaveBeenCalledWith('org-1', 'scope-event');
@@ -66,9 +63,7 @@ describe('createAutomationRunExecutor', () => {
         modelId: 'model-1',
         trigger: 'event',
         autoApproveOnPlanning: true,
-        vars: expect.not.objectContaining({
-          __source_scope_id: expect.anything(),
-        }),
+        vars: { customFlag: true },
       }),
     );
   });

@@ -49,14 +49,12 @@ export async function notifyInApp(input: InAppNotificationInput): Promise<Notifi
 export type AppNotificationKind =
   | 'task_completed'
   | 'action_required'
-  | 'credits_low'
   | 'session_error'
   | 'threat_watch_exposure';
 
 const APP_NOTIFICATION_TYPES: Record<AppNotificationKind, NotificationType> = {
   task_completed: NotificationType.TASK_COMPLETED,
   action_required: NotificationType.ACTION_REQUIRED,
-  credits_low: NotificationType.CREDITS_LOW,
   session_error: NotificationType.SESSION_ERROR,
   threat_watch_exposure: NotificationType.SYSTEM,
 };

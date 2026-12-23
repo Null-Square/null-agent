@@ -15,7 +15,7 @@ import {
   normalizeSandboxPolicy,
   toNumber,
 } from './normalizers';
-import type { ApprovalRequest, TaskSummary } from '@/types/chat';
+import type { TaskSummary } from '@/types/chat';
 
 type PlanStepUpdatedEvent = {
   stepId?: string;
@@ -34,11 +34,6 @@ type ToolStartedEvent = {
   name?: string;
   args?: Record<string, unknown>;
   toolCallId?: string;
-};
-
-type ToolOutputEvent = {
-  name?: string;
-  chunk?: string;
 };
 
 type ToolResultEvent = {
@@ -102,15 +97,6 @@ export const toolStartedFromServer = (data: ToolStartedEvent | undefined): RootA
   ];
 };
 
-export const toolOutputFromServer = (
-  data: ToolOutputEvent | undefined
-): RootAction[] => {
-  if (!data?.name || !data.chunk) {
-    return [];
-  }
-  return [toolActions.appendToolStream(data.name, data.chunk)];
-};
-
 export const toolResultFromServer = (
   data: ToolResultEvent | undefined
 ): RootAction[] => {
@@ -136,44 +122,6 @@ export const timelineEventFromServer = (
     sessionActions.markStreamActivity(entry.ts, 'event'),
   ];
 };
-
-export const approvalNeededFromServer = (
-  data: ApprovalRequest | undefined,
-  _createId: () => string
-): RootAction[] => (
-  data
-    ? [
-        sessionActions.setPendingApproval(data),
-        sessionActions.setSessionStatus('paused'),
-        sessionActions.setPauseMeta('approval', 'none', null),
-        sessionActions.setLoading(false),
-      ]
-    : []
-);
-
-export const approvalGrantedFromServer = (
-  data: { actionId?: string } | undefined,
-  _createId: () => string
-): RootAction[] => (
-  data
-    ? [
-        sessionActions.clearPendingApproval(data.actionId),
-        sessionActions.setLoading(false),
-      ]
-    : []
-);
-
-export const approvalDeniedFromServer = (
-  data: { actionId?: string } | undefined,
-  _createId: () => string
-): RootAction[] => (
-  data
-    ? [
-        sessionActions.clearPendingApproval(data.actionId),
-        sessionActions.setLoading(false),
-      ]
-    : []
-);
 
 export const taskSelectedFromServer = (
   summary: TaskSummary | undefined
@@ -210,7 +158,6 @@ export const sandboxPolicyFromServer = (
   const policy = normalizeSandboxPolicy(data);
   return [sessionActions.setSandboxPolicy(policy)];
 };
-
 
 export const usageRecordedFromServer = (
   data: Record<string, unknown> | undefined

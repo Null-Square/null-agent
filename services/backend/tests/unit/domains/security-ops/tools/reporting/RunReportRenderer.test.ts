@@ -96,6 +96,24 @@ describe('RunReportRenderer', () => {
     ]);
   });
 
+  it('is ready for a final report once every phase before the report is settled', () => {
+    const phase = (phaseKey: string, status: string) => ({ id: phaseKey, phaseKey, status, sessionId: null, lastError: null });
+    const completionOf = (reportUnderWay: boolean, validation: string) => new RunReportRenderer().buildRunCompletion({
+      plan: [],
+      findings: [],
+      durableEvidenceFindingIds: new Set(),
+      finalized: false,
+      reportUnderWay,
+      runPhaseRows: [phase('planning', 'completed'), phase('validation', validation), phase('reporting', 'active')] as never,
+    });
+
+    // The reporting phase asks this itself, and stays active until the report is written.
+    expect(completionOf(true, 'completed')).toMatchObject({ state: 'ready_for_finalization', incompletePlanSteps: [] });
+    expect(completionOf(true, 'active')).toMatchObject({ state: 'not_ready', incompletePlanSteps: [{ id: 'validation' }] });
+    // Afterwards, a report that was never handed over is still open work.
+    expect(completionOf(false, 'completed')).toMatchObject({ state: 'not_ready', incompletePlanSteps: [{ id: 'reporting' }] });
+  });
+
   it('summarizes coverage notes and scanner shell jobs', () => {
     const renderer = new RunReportRenderer();
 

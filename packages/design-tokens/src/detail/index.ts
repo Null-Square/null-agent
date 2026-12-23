@@ -1,8 +1,6 @@
 export { DetailPageShell } from './DetailPageShell';
 export { RailLayout } from './RailLayout';
 export type { RailLayoutProps } from './RailLayout';
-export { InspectorSplit, clampPaneWidth } from './InspectorSplit';
-export type { InspectorSplitProps } from './InspectorSplit';
 export type { DetailPageShellProps } from './DetailPageShell';
 export { DetailHeader } from './DetailHeader';
 export type { DetailHeaderProps } from './DetailHeader';
@@ -14,9 +12,3 @@ export { DetailBackLink } from './DetailBackLink';
 export type { DetailBackLinkProps } from './DetailBackLink';
 export { DetailRailBlock, DetailRailField, DetailRailNote } from './DetailRail';
 export type { DetailRailBlockProps, DetailRailFieldProps, DetailRailNoteProps } from './DetailRail';
-export { FactGrid, Fact } from './FactGrid';
-export { FigureLine } from './FigureLine';
-export type { FigureLineProps, FigureLineItem } from './FigureLine';
-export type { FactGridProps, FactProps } from './FactGrid';
-export { RecordInspector } from './RecordInspector';
-export type { RecordInspectorProps, RecordInspectorTab } from './RecordInspector';

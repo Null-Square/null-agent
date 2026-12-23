@@ -134,6 +134,25 @@ describe('S3WorkspaceManager', () => {
     await expect(fs.readFile(path.join(workspaceDir, 'state.txt'), 'utf8')).resolves.toBe('known-good');
   });
 
+  it('fills an empty folder from storage, and never puts an older copy over newer files', async () => {
+    const s3 = createS3Stub();
+    const beforeRestart = new S3WorkspaceManager(s3, { localRoot: tempRoot });
+    const workspaceDir = beforeRestart.allocateWorkspace('run-3', { kind: 'run' });
+    const notes = path.join(workspaceDir, 'notes.md');
+    await beforeRestart.ensureWorkspace(workspaceDir, 'run-3');
+    await fs.writeFile(notes, 'saved');
+    await beforeRestart.createSnapshot(workspaceDir, 'run-3');
+    await fs.writeFile(notes, 'written after the snapshot');
+
+    const afterRestart = new S3WorkspaceManager(s3, { localRoot: tempRoot });
+    await afterRestart.ensureWorkspace(workspaceDir, 'run-3');
+    await expect(fs.readFile(notes, 'utf8')).resolves.toBe('written after the snapshot');
+
+    await fs.rm(workspaceDir, { recursive: true, force: true });
+    await afterRestart.ensureWorkspace(workspaceDir, 'run-3');
+    await expect(fs.readFile(notes, 'utf8')).resolves.toBe('saved');
+  });
+
   it('fails closed when stored snapshot content does not match its manifest', async () => {
     const s3 = createS3Stub();
     const manager = new S3WorkspaceManager(s3, { localRoot: tempRoot });

@@ -12,7 +12,7 @@ describe('canonical session presentation', () => {
       condition: 'recovering',
     })).toMatchObject({
       kind: 'stopped',
-      label: 'STOPPED',
+      label: 'Stopped',
       desiredExecution: 'stopped',
       condition: 'recovering',
     });
@@ -23,14 +23,13 @@ describe('canonical session presentation', () => {
   });
 
   it.each([
-    ['executing', 'running', 'RUNNING'],
-    ['recovering', 'recovering', 'RECOVERING'],
-    ['waiting_approval', 'waiting_approval', 'WAITING FOR APPROVAL'],
-    ['waiting_credits', 'waiting_credits', 'WAITING FOR CREDITS'],
-    ['waiting_runner', 'waiting_runner', 'WAITING FOR RUNNER'],
-    ['waiting_prerequisite', 'waiting_prerequisite', 'WAITING'],
-    ['completed', 'completed', 'COMPLETED'],
-    ['idle', 'idle', 'IDLE'],
+    ['executing', 'running', 'Running'],
+    ['recovering', 'recovering', 'Recovering'],
+    ['waiting_approval', 'waiting_approval', 'Waiting for approval'],
+    ['waiting_credits', 'waiting_credits', 'Waiting for model credit'],
+    ['waiting_prerequisite', 'waiting_prerequisite', 'Waiting'],
+    ['completed', 'completed', 'Completed'],
+    ['idle', 'idle', 'Idle'],
   ] as const)('maps %s to %s', (condition, kind, label) => {
     expect(resolveSessionPresentation({
       desiredExecution: 'running',
@@ -60,9 +59,24 @@ describe('canonical session presentation', () => {
       conditionReason: 'provider_quota_exhausted',
     })).toMatchObject({
       kind: 'waiting_prerequisite',
-      label: 'WAITING FOR SUBSCRIPTION LIMIT',
-      shortLabel: 'SUBSCRIPTION LIMIT',
+      label: 'Waiting for the usage limit of the model',
     });
+  });
+
+  it.each(['blockedReason', 'conditionReason'] as const)('offers to go on, and takes a message, when only a person can help (%s)', (field) => {
+    const state = { desiredExecution: 'running', condition: 'waiting_prerequisite', [field]: 'awaiting_user' } as const;
+    expect(resolveSessionPresentation(state)).toMatchObject({
+      kind: 'waiting_prerequisite',
+      label: 'Waiting for you',
+      needsUser: true,
+    });
+    expect(resolveSessionActions(state)).toEqual({ showStop: false, showStart: true });
+    expect(canAcceptSessionInput(state)).toBe(true);
+
+    const waitsForSomethingElse = { ...state, [field]: null };
+    expect(resolveSessionPresentation(waitsForSomethingElse)).toMatchObject({ label: 'Waiting', needsUser: false });
+    expect(resolveSessionActions(waitsForSomethingElse)).toEqual({ showStop: true, showStart: false });
+    expect(canAcceptSessionInput(waitsForSomethingElse)).toBe(false);
   });
 
   it('allows input only when stopped, idle, or completed', () => {
@@ -91,7 +105,7 @@ describe('canonical session presentation', () => {
     })).toMatchObject({
       kind: 'recovering',
       systemPauseCauseCode: 'closeout_pending',
-      systemPauseCauseLabel: 'report finalization is still in progress',
+      systemPauseCauseLabel: 'The report is still being finished.',
     });
   });
 });

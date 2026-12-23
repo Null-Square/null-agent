@@ -1,47 +1,29 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@modules/auth";
-import { authClient } from "@modules/auth/api/authClient";
+import { authClient, type SetupStatus } from "@modules/auth/api/authClient";
 import { useBootScreen } from '@null-ai/design-tokens/ui';
 
-type SetupState = 'checking' | 'setup_pending' | 'ready' | 'error';
-
 /**
- * The local owner is always signed in, so the only question here is whether setup is done:
- * no usable scope yet sends the person to /setup, and a finished setup leaves /setup for home.
+ * The local owner is always signed in, so the only question here is setup: until it is done or
+ * put off it comes before every page, and once it is done /setup leads home.
  */
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
   const setupPath = location.pathname.startsWith('/onboarding') || location.pathname.startsWith('/setup');
-  const [setupState, setSetupState] = useState<SetupState>('checking');
+  /* An answer counts on the side of setup it was asked on. Finishing setup leads home, and the
+     answer from before that would send the person straight back. */
+  const [answer, setAnswer] = useState<{ setupPath: boolean; setup: SetupStatus | null } | null>(null);
+  const isChecking = answer?.setupPath !== setupPath;
 
   useEffect(() => {
+    if (!user || loading) return undefined;
     let cancelled = false;
 
-    if (!user || loading) {
-      setSetupState('checking');
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    setSetupState('checking');
-
-    void (async () => {
-      try {
-        const { data, error } = await authClient.getSetupStatus();
-        if (cancelled) return;
-        if (error) {
-          setSetupState('error');
-          return;
-        }
-
-        setSetupState(data?.setup_required ? 'setup_pending' : 'ready');
-      } catch {
-        if (!cancelled) setSetupState('error');
-      }
-    })();
+    void authClient.getSetupStatus().then(({ data }) => {
+      if (!cancelled) setAnswer({ setupPath, setup: data });
+    });
 
     return () => {
       cancelled = true;
@@ -52,24 +34,20 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
      blink in the gap where the owner has resolved and the setup check has not
      started. */
   useBootScreen(loading, 'auth');
-  useBootScreen(!loading && Boolean(user) && setupState === 'checking', 'setup-check');
+  useBootScreen(!loading && Boolean(user) && isChecking, 'setup-check');
 
   if (loading) return null;
 
-  /* The backend answers as the local owner; no owner means it could not be
-     reached, and the page shows what it can rather than a sign-in that does
-     not exist. */
+  /* `AuthProvider` opens the app only once it knows the owner, so this is a
+     page outside it (a test, a preview): show it rather than a sign-in that
+     does not exist. */
   if (!user) return <>{children}</>;
 
-  if (setupState === 'checking') return null;
+  if (isChecking) return null;
 
-  if (setupState === 'setup_pending' && !setupPath) {
-    return <Navigate to="/setup" replace />;
-  }
-
-  if (setupState === 'ready' && setupPath) {
-    return <Navigate to="/" replace />;
-  }
+  // Without an answer the page opens, and says itself what it could not read.
+  if (answer.setup === 'pending' && !setupPath) return <Navigate to="/setup" replace />;
+  if (answer.setup === 'done' && setupPath) return <Navigate to="/" replace />;
 
   return <>{children}</>;
 };

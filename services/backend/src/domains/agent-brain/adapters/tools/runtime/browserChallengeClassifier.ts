@@ -47,11 +47,11 @@ const recommendedPath = (kind: BrowserChallengeKind): string => {
     case 'login_wall':
       return 'Provide authorized test credentials, session cookies, or a browser storage-state handoff for this scoped target.';
     case 'auth_post_blocked':
-      return 'Use customer-approved credentials/session state or a private runner from an allowlisted network before retrying authenticated POST flows.';
+      return 'Use credentials or a session the target owner approved, or have the owner allow this address, before retrying authenticated POST flows.';
     case 'network_block':
-      return 'Confirm target availability and route this assessment through an authorized private runner if the surface is private or allowlisted.';
+      return 'Confirm that the target is up. If it only answers to allowlisted addresses, the owner has to allow this one.';
     default:
-      return 'Use an authorized path such as test-account cookies, browser storage state, IP allowlisting, or a private runner; do not attempt generic challenge evasion.';
+      return 'Use an authorized path such as test-account cookies, browser storage state or IP allowlisting; do not attempt generic challenge evasion.';
   }
 };
 

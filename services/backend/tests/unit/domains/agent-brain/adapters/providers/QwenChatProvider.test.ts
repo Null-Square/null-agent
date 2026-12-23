@@ -42,7 +42,6 @@ const makeConfig = (): ResolvedConfig => ({
     s3FlushMaxEvents: 25,
     // keepLocalCopy removed
   },
-  network: { corsAllowedOrigins: [] },
   workspace: {
     maxBytesPerWorkspace: 0,
     rootDir: '/tmp',

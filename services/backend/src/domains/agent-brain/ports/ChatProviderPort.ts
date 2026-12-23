@@ -1,7 +1,5 @@
 /**
  * ChatProviderPort - Interface for LLM chat providers
- *
- * REFACTORED (Jan 2026): Moved from core/providers/ChatProvider.ts to ports/
  * This interface defines the contract for LLM providers.
  * Implementations are in adapters/llm/.
  *

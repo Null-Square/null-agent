@@ -6,10 +6,6 @@ export const setPlan = (items: PlanItem[]): PlanAction => ({
   payload: items,
 });
 
-export const clearPlan = (): PlanAction => ({
-  type: 'plan/clear',
-});
-
 export const planStepStarted = (id: string, startedAt?: number): PlanAction => ({
   type: 'plan/stepStarted',
   payload: { id, startedAt },

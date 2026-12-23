@@ -13,14 +13,13 @@ import {
 } from '../schemas';
 import { timelineEntrySchema } from '@null-ai/contracts';
 
-const SessionPauseReasonSchema = z.enum(['manual', 'approval', 'credits', 'runner', 'system']).nullable();
+const SessionPauseReasonSchema = z.enum(['manual', 'approval', 'credits', 'system']).nullable();
 const SessionInteractionTypeSchema = z.enum(['none']);
 const DesiredSessionExecutionSchema = z.enum(['running', 'stopped']);
 const SessionExecutionConditionSchema = z.enum([
     'executing',
     'waiting_approval',
     'waiting_credits',
-    'waiting_runner',
     'waiting_prerequisite',
     'recovering',
     'completed',
@@ -103,6 +102,10 @@ const SessionSummarySchema = z.object({
 const SessionDetailsSchema = z.object({
     id: z.string().uuid(),
     ...SessionExecutionReadModelSchema,
+    scopeId: z.string().uuid().nullable().openapi({ description: 'The scope the session works in.' }),
+    runId: z.string().uuid().nullable().openapi({
+        description: 'The assessment the session works for. Null for a conversation with the assistant.',
+    }),
     version: z.number().optional(),
     userId: z.string().optional(),
     status: SessionStatusSchema,

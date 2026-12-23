@@ -1,15 +1,9 @@
 import { vi, describe, it, expect, Mock } from 'vitest';
 import { SessionPersistenceService } from '@/domains/agent-brain/infrastructure/persistence/SessionPersistenceService';
 
-const fsMocks = vi.hoisted(() => ({
-  existsSync: vi.fn(),
-  mkdirSync: vi.fn(),
-}));
+const fsMocks = vi.hoisted(() => ({ mkdir: vi.fn() }));
 
-vi.mock('fs', () => ({
-  existsSync: fsMocks.existsSync,
-  mkdirSync: fsMocks.mkdirSync,
-}));
+vi.mock('@/shared/fs/workspaceFs', () => fsMocks);
 
 describe('SessionPersistenceService', () => {
   const baseSession = {
@@ -213,7 +207,6 @@ describe('SessionPersistenceService', () => {
       },
     ];
 
-    fsMocks.existsSync.mockReturnValue(false);
     const { service, deps } = createService({
       sessions: {
         ...buildDeps().sessions,
@@ -232,15 +225,16 @@ describe('SessionPersistenceService', () => {
     expect(hydrated[0].messages.map((m) => m.id)).toEqual(['m2', 'm3']);
     expect(hydrated[0].messages[1].tool_calls?.[0]?.id).toBe('call-1');
     expect(hydrated[0].messages[1].metadata?.toolExecution?.outcome).toBe('succeeded');
-    expect(fsMocks.mkdirSync).toHaveBeenCalledWith('/tmp/s-new', { recursive: true });
+    expect(fsMocks.mkdir).toHaveBeenCalledWith('/tmp/s-new', { recursive: true });
   });
 
-  it('does not restore completed historical sessions during initial hydration', async () => {
+  it('does not restore completed or cancelled sessions during initial hydration', async () => {
     const now = Date.now();
     const makeRow = (
       id: string,
       completed: boolean,
       metadata: Record<string, unknown> = {},
+      blockedReason: string | null = null,
     ) => ({
       id,
       userId: 'u1',
@@ -250,19 +244,20 @@ describe('SessionPersistenceService', () => {
       plan: [],
       summary: null,
       completed,
+      blockedReason,
       createdAt: new Date(now - 1000),
       updatedAt: new Date(now - 1000),
       lastActiveAt: new Date(now - 1000),
     });
     const rows = [
       makeRow('s-active', false),
+      makeRow('s-cancelled', false, {}, 'aborted_by_user'),
       makeRow('s-column-complete', true),
       makeRow('s-metadata-complete', false, {
         flags: { session: { completed: true } },
       }),
     ];
 
-    fsMocks.existsSync.mockReturnValue(true);
     const { service, deps } = createService({
       sessions: {
         ...buildDeps().sessions,
@@ -304,7 +299,6 @@ describe('SessionPersistenceService', () => {
       lastActiveAt: new Date(now - 1000),
     };
 
-    fsMocks.existsSync.mockReturnValue(true);
     const { service } = createService({
       sessions: {
         ...buildDeps().sessions,
@@ -351,7 +345,6 @@ describe('SessionPersistenceService', () => {
       lastActiveAt: new Date(now - 1000),
     };
 
-    fsMocks.existsSync.mockReturnValue(true);
     const { service } = createService({
       sessions: {
         ...buildDeps().sessions,
@@ -382,13 +375,12 @@ describe('SessionPersistenceService', () => {
       metadata: {},
       plan: [],
       summary: null,
-      blockedReason: 'runner_unavailable',
+      blockedReason: 'system_paused',
       createdAt: new Date(now - 1000),
       updatedAt: new Date(now - 1000),
       lastActiveAt: new Date(now - 1000),
     };
 
-    fsMocks.existsSync.mockReturnValue(true);
     const { service } = createService({
       sessions: {
         ...buildDeps().sessions,
@@ -398,7 +390,7 @@ describe('SessionPersistenceService', () => {
 
     const session = await service.hydrateSession('s-blocked');
 
-    expect(session?.blockedReason).toBe('runner_unavailable');
+    expect(session?.blockedReason).toBe('system_paused');
   });
 });
 

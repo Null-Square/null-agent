@@ -5,6 +5,7 @@ export type {
   AppRailGroup,
   AppRailIdentity,
   AppRailAccount,
+  AppRailLinkProps,
 } from './AppRail';
 export { AppShell } from './AppShell';
 export type { AppShellProps } from './AppShell';

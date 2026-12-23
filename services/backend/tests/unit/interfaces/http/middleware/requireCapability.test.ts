@@ -41,7 +41,7 @@ describe('requireCapability', () => {
   it('rejects a role that lacks the requested capability', async () => {
     const next = vi.fn();
 
-    await requireCapability('credits.adjust')(
+    await requireCapability('organization.manage')(
       createReq({
         organizationId: 'org-1',
         orgRole: 'lead',
@@ -54,6 +54,6 @@ describe('requireCapability', () => {
     expect(next).toHaveBeenCalledWith(expect.any(AppError));
     const error = next.mock.calls[0]?.[0] as AppError;
     expect(error.code).toBe(ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS);
-    expect(error.message).toContain('credits.adjust');
+    expect(error.message).toContain('organization.manage');
   });
 });

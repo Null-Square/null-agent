@@ -1,12 +1,9 @@
 /**
  * The API resolver — S1's Gate B, at the unit level.
  *
- * The claim S1 has to defend is "production did not move". The strongest form of that claim is
- * that the API path reaches the *same objects* through narrower types, and caches them in the same
- * places, so there is nothing left for a behaviour difference to hide in. These tests pin exactly
- * that, because the caching moved from `OrchestratorAdapter` into this class and a resolver that
- * quietly re-created providers would change request identity and cache lineage with no error
- * anywhere.
+ * A turn reaches the *same objects* as the turn before it, for as long as the model's connection stays the
+ * same. A resolver that quietly built new ones would change request identity and cache lineage with no error
+ * anywhere; one that never did would ignore a new key until the server starts again.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -64,21 +61,29 @@ describe('resolution', () => {
     expect(prepared.envelope['model']).toBe('gpt-x');
   });
 
-  it('caches per deployment, not per model name', async () => {
-    const { port, create } = factory();
+  it('gives a turn the execution of the turn before it, per deployment', async () => {
+    const byDeployment: Record<string, ChatProvider> = { 'deploy-a': provider(), 'deploy-b': provider() };
+    const { port } = factory(async (_name, id) => byDeployment[id!]!);
     const resolver = new ApiModelExecutionResolver(port);
-    await resolver.resolve('gpt-x', 'deploy-a');
-    await resolver.resolve('gpt-x', 'deploy-a');
-    await resolver.resolve('gpt-x', 'deploy-b');
-    expect(create).toHaveBeenCalledTimes(2);
+
+    const first = await resolver.resolve('gpt-x', 'deploy-a');
+
+    expect(await resolver.resolve('gpt-x', 'deploy-a')).toBe(first);
+    expect(await resolver.resolve('gpt-x', 'deploy-b')).not.toBe(first);
   });
 
-  it('caches by model name when no deployment is pinned', async () => {
-    const { port, create } = factory();
+  it('moves to the new provider once the connection changed', async () => {
+    const built = [provider(), provider()];
+    const { port, create } = factory(async () => built[0]!);
     const resolver = new ApiModelExecutionResolver(port);
-    await resolver.resolve('gpt-x');
-    await resolver.resolve('gpt-x');
-    expect(create).toHaveBeenCalledTimes(1);
+    const before = await resolver.resolve('gpt-x');
+
+    create.mockResolvedValue(built[1]!);
+    const after = await resolver.resolve('gpt-x');
+
+    expect(before.promptProfile).toBe(built[0]);
+    expect(after.promptProfile).toBe(built[1]);
+    expect(after.execution).not.toBe(before.execution);
   });
 
   it('does not cache a failure', async () => {

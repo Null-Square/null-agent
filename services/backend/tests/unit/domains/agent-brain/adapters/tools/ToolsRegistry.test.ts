@@ -1787,7 +1787,7 @@ describe('ToolsRegistry', () => {
     expect(mocks.recordFailure).toHaveBeenCalled();
   });
 
-  it('throws for unknown tools', async () => {
+  it('tells the model that a tool it named does not exist', async () => {
     mocks.modulesRef.list = [];
     const registry = new ToolsRegistry(
       { emit: vi.fn() } as any,
@@ -1798,7 +1798,12 @@ describe('ToolsRegistry', () => {
       { toolsDir },
     );
 
-    await expect(registry.execute('missing', {}, 's1')).rejects.toThrow('Tool missing not found');
+    const { result, receipt } = await registry.executeWithReceipt('missing', {}, 's1');
+    expect(result).toEqual({
+      success: false,
+      error: 'There is no tool named "missing". Nothing was run. Use only the tools you were given.',
+    });
+    expect(receipt).toMatchObject({ toolName: 'missing', outcome: 'failed' });
   });
 
   it('returns tool schemas once ready', async () => {

@@ -41,7 +41,7 @@ submission.
    - Identify whether the tested surface is confirmed CDE, connected-to,
      security-impacting, payment-page, or unconfirmed scope if context allows.
    - State that SAQ applicability is customer-declared/profile context, not
-     independently determined by NullSquare.
+     independently determined by Null AI.
    - Never include real PAN, sensitive authentication data, or test card data.
 
 3. PCI DSS safeguard matrix
@@ -79,7 +79,7 @@ submission.
      configuration, transmission cryptography, authorization, authentication,
      MFA, vulnerability scanning, penetration testing, segmentation, and
      payment-page script/tamper checks when present.
-   - Explicitly state limitations, especially where private-runner placement,
+   - Explicitly state limitations, especially where access to internal networks,
      credentials, CDE diagrams, or payment-page URLs were not available.
    - ASV-style or external scan readiness evidence must not be described as an
      ASV scan unless the evidence is an actual third-party ASV artifact supplied

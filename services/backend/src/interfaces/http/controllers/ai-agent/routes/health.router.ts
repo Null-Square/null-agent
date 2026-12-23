@@ -63,7 +63,6 @@ export const healthRouter = (services: AgentApiServices): Router => {
       const total = sessions.length;
       const now = Date.now();
       const byStatus = sessions.reduce<Record<string, number>>((acc, session) => {
-        // Use deriveStatus for consistent API responses (Dec 2025)
         const status = deriveStatus(session);
         acc[status] = (acc[status] ?? 0) + 1;
         return acc;

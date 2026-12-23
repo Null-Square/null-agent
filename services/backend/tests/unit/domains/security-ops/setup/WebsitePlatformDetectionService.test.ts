@@ -103,4 +103,41 @@ describe('WebsitePlatformDetectionService', () => {
     expect(result.recommendation.method).toBe('manual');
     expect(result.recommendation.evidence[0]).toContain('private or reserved');
   });
+
+  const redirecting = (location: string) =>
+    vi.fn(async (url: string) =>
+      url.startsWith('https://example.com')
+        ? new Response(null, { status: 302, headers: { location } })
+        : new Response('<html><meta name="generator" content="WordPress"><link href="/wp-content/a.css"></html>'),
+    );
+
+  it('follows a website to its own other address', async () => {
+    const fetchImpl = redirecting('https://www.example.com/start');
+    const service = new WebsitePlatformDetectionService({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      lookupHost: publicLookup,
+      resolveCname: noCname,
+    });
+
+    expect((await service.detect('example.com')).detectedProvider).toBe('wordpress');
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(['https://example.com', 'https://www.example.com/start']);
+  });
+
+  it.each([
+    'http://127.0.0.1:3001/health',
+    'http://[::1]:3001/',
+    'http://storage:9000/',
+    'http://inside.example.com/',
+    'file:///etc/passwd',
+  ])('does not let a website send this server to %s', async (location) => {
+    const fetchImpl = redirecting(location);
+    const service = new WebsitePlatformDetectionService({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      lookupHost: async (host) => [{ address: host === 'example.com' ? '93.184.216.34' : '172.18.0.3', family: 4 }],
+      resolveCname: noCname,
+    });
+
+    expect((await service.detect('example.com')).detectedProvider).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });

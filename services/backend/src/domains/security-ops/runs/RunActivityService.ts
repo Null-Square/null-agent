@@ -1,5 +1,7 @@
 import type { TimelineEvent, TimelineResponse } from '@/domains/agent-brain/infrastructure/telemetry/TimelineService';
 import type { ActionOutcome, ActionSummaryPayload } from '@/domains/agent-brain/infrastructure/telemetry/types';
+import { logger } from '@/shared/logger';
+import { projectRunPhaseRows, type ProjectedRunPhase, type RunPhaseProjectionRow } from './runPhaseProjection';
 
 type RunActivityStatusBand = '2xx' | '3xx' | '4xx' | '5xx' | 'mixed' | 'none';
 type RunActivityDistributionKey = '2xx' | '3xx' | '4xx' | '5xx' | 'unknown';
@@ -87,40 +89,9 @@ export interface RunActivitySummary {
   generatedAt: string;
 }
 
-export type RunPhaseSymbol =
-  | 'recon'
-  | 'enumeration'
-  | 'validation'
-  | 'exploitation'
-  | 'evidence'
-  | 'control_assessment'
-  | 'reporting'
-  | 'review_mapping'
-  | 'review_analysis'
-  | 'review_validation'
-  | 'review_reporting';
-export type RunPhaseDisplayStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'skipped';
-
-export interface RunPhaseTimelineEntry {
-  phase: RunPhaseSymbol;
-  label: string;
-  ordinal: number;
-  status: RunPhaseDisplayStatus;
-  startedAt: string | null;
-  completedAt: string | null;
-  durationMs: number | null;
-  reason?: string | null;
+export interface RunPhaseTimelineEntry extends Omit<ProjectedRunPhase, 'id' | 'rawStatus' | 'sessionId'> {
   validationProgress?: { total: number; completed: number; pending: number };
 }
-
-// Backwards-compatible aliases (deprecated; will be removed once UI migrates).
-export type AttackPhaseSymbol = RunPhaseSymbol;
-export type AttackPhase = RunPhaseTimelineEntry;
 
 export interface RunActivityRunRef {
   id?: string | null;
@@ -134,18 +105,8 @@ interface RunActivitySessionResolverPort {
   listIdsByRunId?(runId: string): Promise<string[]>;
 }
 
-export interface RunPhaseSourceRow {
-  id: string;
-  phaseKey: string;
-  ordinal: number;
-  status: string;
-  startedAt: Date | null;
-  completedAt: Date | null;
-  lastError?: string | null;
-}
-
 export interface RunPhaseSourcePort {
-  listByRunId(runId: string): Promise<RunPhaseSourceRow[]>;
+  listByRunId(runId: string): Promise<RunPhaseProjectionRow[]>;
 }
 
 export interface ValidationQueueRow {
@@ -648,117 +609,6 @@ function extractOperatorActivity(events: TimelineEvent[]): RunActivitySummary['o
   return rows.slice(-OPERATOR_ACTIVITY_LIMIT);
 }
 
-const PHASE_LABELS: Record<RunPhaseSymbol, string> = {
-  recon: 'Recon',
-  enumeration: 'Enumeration',
-  validation: 'Validation',
-  exploitation: 'Exploitation',
-  evidence: 'Evidence',
-  control_assessment: 'Control assessment',
-  reporting: 'Reporting',
-  review_mapping: 'Review mapping',
-  review_analysis: 'Review analysis',
-  review_validation: 'Review validation',
-  review_reporting: 'Review reporting',
-};
-
-const CANONICAL_PHASE_KEYS = new Set<RunPhaseSymbol>([
-  'recon',
-  'enumeration',
-  'validation',
-  'exploitation',
-  'evidence',
-  'control_assessment',
-  'reporting',
-  'review_mapping',
-  'review_analysis',
-  'review_validation',
-  'review_reporting',
-]);
-
-const TERMINAL_PHASE_RAW_STATUSES = new Set([
-  'completed',
-  'blocked',
-  'failed',
-  'timed_out',
-  'aborted',
-]);
-
-function deriveDisplayStatus(rawStatus: string, lastError?: string | null): RunPhaseDisplayStatus {
-  if (
-    rawStatus === 'completed' &&
-    typeof lastError === 'string' &&
-    lastError.startsWith('controlled_exploitation_skipped:')
-  ) {
-    return 'skipped';
-  }
-  switch (rawStatus) {
-    case 'pending':
-      return 'pending';
-    case 'active':
-    case 'handoff_submitted':
-      return 'running';
-    case 'completed':
-      return 'completed';
-    case 'failed':
-    case 'timed_out':
-    case 'aborted':
-      return 'failed';
-    case 'blocked':
-      return 'failed';
-    default:
-      return 'pending';
-  }
-}
-
-function projectPhaseRows(
-  rows: ReadonlyArray<RunPhaseSourceRow>,
-  validationProgressByPhaseId: ReadonlyMap<string, { total: number; completed: number; pending: number }>,
-  runStatus?: string | null,
-): RunPhaseTimelineEntry[] {
-  const completedRun = runStatus === 'completed';
-  const terminalRunStatus = runStatus === 'cancelled' || runStatus === 'failed' ? runStatus : null;
-  return rows
-    .filter((row) => CANONICAL_PHASE_KEYS.has(row.phaseKey as RunPhaseSymbol))
-    .sort((left, right) => left.ordinal - right.ordinal)
-    .map((row) => {
-      const phase = row.phaseKey as RunPhaseSymbol;
-      let rawStatus = row.status;
-      if (completedRun && !TERMINAL_PHASE_RAW_STATUSES.has(row.status)) {
-        rawStatus = 'completed';
-      } else if (terminalRunStatus && !TERMINAL_PHASE_RAW_STATUSES.has(row.status)) {
-        rawStatus = terminalRunStatus === 'cancelled' ? 'aborted' : 'failed';
-      }
-      const status = deriveDisplayStatus(rawStatus, row.lastError);
-      const startedAt = row.startedAt ? row.startedAt.toISOString() : null;
-      const completedAt = row.completedAt ? row.completedAt.toISOString() : null;
-      const durationMs =
-        row.startedAt && row.completedAt
-          ? Math.max(0, row.completedAt.getTime() - row.startedAt.getTime())
-          : null;
-      const entry: RunPhaseTimelineEntry = {
-        phase,
-        label: PHASE_LABELS[phase],
-        ordinal: row.ordinal,
-        status,
-        startedAt,
-        completedAt,
-        durationMs,
-        reason:
-          status === 'skipped' && typeof row.lastError === 'string'
-            ? row.lastError.replace(/^controlled_exploitation_skipped:/u, '')
-            : row.lastError ?? null,
-      };
-      if (phase === 'validation') {
-        const progress = validationProgressByPhaseId.get(row.id);
-        if (progress) {
-          entry.validationProgress = progress;
-        }
-      }
-      return entry;
-    });
-}
-
 export function buildRunActivitySummaryFromEvents(
   events: TimelineEvent[],
   proxyEvents: readonly HttpActionTelemetry[] = [],
@@ -776,11 +626,10 @@ export function buildRunActivitySummaryFromEvents(
   const minTs = allTs.length > 0 ? Math.min(...allTs) : null;
   const maxTs = allTs.length > 0 ? Math.max(...allTs) : null;
 
+  const discoveries = extractDiscoveries(events);
+
   if (httpEvents.length === 0) {
-    return {
-      ...createEmptySummary(generatedAt),
-      operatorActivity,
-    };
+    return { ...createEmptySummary(generatedAt), discoveries, operatorActivity };
   }
 
   const hostCounts = new Map<string, HostAccumulator>();
@@ -796,8 +645,8 @@ export function buildRunActivitySummaryFromEvents(
   // Security headers: track missing security headers per endpoint
   const SECURITY_HEADERS = ['strict-transport-security', 'content-security-policy', 'x-frame-options', 'x-content-type-options'];
   const SECURITY_HEADER_LABELS: Record<string, string> = {
-    'strict-transport-security': 'HSTS',
-    'content-security-policy': 'CSP',
+    'strict-transport-security': 'Strict-Transport-Security',
+    'content-security-policy': 'Content-Security-Policy',
     'x-frame-options': 'X-Frame-Options',
     'x-content-type-options': 'X-Content-Type-Options',
   };
@@ -901,9 +750,6 @@ export function buildRunActivitySummaryFromEvents(
     }
     hostCounts.set(event.host, host);
   }
-
-  // Extract discoveries from timeline events
-  const discoveries = extractDiscoveries(events);
 
   const sortedHosts = [...hostCounts.values()].sort(compareHostsByTraffic);
   const timelineHosts = sortedHosts.slice(0, TIMELINE_HOST_LIMIT).map((host) => host.host);
@@ -1110,7 +956,8 @@ export class RunActivityService {
       return events
         .map(proxyEventToTelemetry)
         .filter((entry): entry is HttpActionTelemetry => entry !== null);
-    } catch {
+    } catch (error) {
+      logger.warn({ err: error, sessionIds }, 'Could not read the captured requests of a run');
       return [];
     }
   }
@@ -1124,9 +971,13 @@ export class RunActivityService {
         this.deps.phaseSource.listByRunId(runId),
         this.deps.validationQueueSource?.listByRunId(runId) ?? Promise.resolve([]),
       ]);
-      const validationProgress = summarizeValidationQueue(queueRows);
-      return projectPhaseRows(phaseRows, validationProgress, runStatus);
-    } catch {
+      const progressOf = summarizeValidationQueue(queueRows);
+      return projectRunPhaseRows(phaseRows, runStatus ?? '').map(({ id, rawStatus: _rawStatus, sessionId: _sessionId, ...phase }) => {
+        const validationProgress = phase.phase === 'validation' ? progressOf.get(id) : undefined;
+        return validationProgress ? { ...phase, validationProgress } : phase;
+      });
+    } catch (error) {
+      logger.warn({ err: error, runId }, 'Could not read the phases of a run');
       return [];
     }
   }

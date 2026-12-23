@@ -150,72 +150,6 @@ export const normalizePlanItems = (input: unknown): PlanItem[] => {
     .filter((value): value is PlanItem => value !== null);
 };
 
-export const normalizePlanStepUpdatePayload = (
-  payload: unknown
-): ({ id: string } & Partial<PlanItem>) | null => {
-  if (!payload || typeof payload !== 'object') {
-    return null;
-  }
-
-  const raw = payload as Record<string, unknown>;
-  const id =
-    (typeof raw.stepId === 'string' && raw.stepId.trim()) ||
-    (typeof raw.id === 'string' && raw.id.trim()) ||
-    '';
-
-  if (!id) {
-    return null;
-  }
-
-  const update: Partial<PlanItem> = {};
-
-  if (raw.status !== undefined) {
-    update.status = normalizePlanStatus(raw.status);
-  }
-
-  if (typeof raw.notes === 'string') {
-    const notes = raw.notes.trim();
-    update.notes = notes || undefined;
-  }
-
-  if (typeof raw.blockedReason === 'string') {
-    const reason = raw.blockedReason.trim();
-    update.blockedReason = reason || undefined;
-  }
-
-  const startedAt = toNumber(raw.startedAt);
-  if (startedAt !== undefined) {
-    update.startedAt = startedAt;
-  }
-
-  const completedAt = toNumber(raw.completedAt);
-  if (completedAt !== undefined) {
-    update.completedAt = completedAt;
-  }
-
-  if (typeof raw.lastTool === 'string') {
-    const tool = raw.lastTool.trim();
-    update.lastTool = tool || undefined;
-  }
-
-  if (typeof raw.outputSnippet === 'string') {
-    const snippet = raw.outputSnippet.trim();
-    update.outputSnippet = snippet || undefined;
-  }
-
-  const artifactLinks = normalizeStringArray(raw.artifactLinks);
-  if (artifactLinks) {
-    update.artifactLinks = artifactLinks;
-  }
-
-  if (typeof raw.checkpointId === 'string') {
-    const checkpointId = raw.checkpointId.trim();
-    update.checkpointId = checkpointId || undefined;
-  }
-
-  return { id, ...update };
-};
-
 export const normalizeTaskSummary = (
   raw: Record<string, unknown> | undefined
 ): TaskSummary | undefined => {
@@ -252,10 +186,6 @@ export const normalizeTaskSummary = (
     if (version) {
       task.versionHash = version;
     }
-  }
-
-  if (typeof raw.creditsEstimate === 'number' && Number.isFinite(raw.creditsEstimate)) {
-    task.creditsEstimate = raw.creditsEstimate;
   }
 
   return task;

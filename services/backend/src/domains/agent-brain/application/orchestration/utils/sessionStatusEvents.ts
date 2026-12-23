@@ -33,10 +33,9 @@ const toBlockedReason = (session: SessionStatusLike): string | null =>
 const inferStatusSource = (
   reason: string | undefined,
   status: SessionStatus,
-): 'user' | 'system' | 'runner' | 'credit' | 'approval' | 'error' => {
+): 'user' | 'system' | 'credit' | 'approval' | 'error' => {
   const normalized = reason?.toLowerCase() ?? '';
   if (normalized.includes('user') || normalized.includes('manual')) return 'user';
-  if (normalized.includes('runner')) return 'runner';
   if (normalized.includes('credit')) return 'credit';
   if (normalized.includes('approval') || String(status) === 'awaiting_approval') return 'approval';
   if (normalized.includes('error') || normalized.includes('blocked') || String(status) === 'recoverable_pause') return 'error';

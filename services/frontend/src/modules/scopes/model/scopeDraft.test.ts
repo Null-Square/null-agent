@@ -10,7 +10,6 @@ const scope = (overrides: Partial<Scope> = {}): Scope =>
     name: 'Acme',
     status: 'active',
     impactTolerance: 'poc',
-    executionNetwork: 'cloud',
     mission: null,
     complianceFrameworks: [],
     ...overrides,

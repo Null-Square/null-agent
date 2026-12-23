@@ -60,6 +60,10 @@ export class TurnManagementService {
     return this.currentTurns.get(sessionId);
   }
 
+  sessionIdsInTurn(): string[] {
+    return [...this.currentTurns.keys()];
+  }
+
   clearCurrentTurnState(sessionId: string): void {
     this.currentTurns.delete(sessionId);
     const settlement = this.turnSettlements.get(sessionId);

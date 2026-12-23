@@ -1,8 +1,8 @@
 {
   "name": "null-ai",
   "version": "3.2.2",
-  "description": "Start Null AI, the open-source AI pentester, on your computer with one command.",
-  "license": "Apache-2.0",
+  "description": "Start Null AI, the AI pentester that runs on your own computer, with one command.",
+  "license": "FSL-1.1-ALv2",
   "homepage": "https://github.com/Null-Square/null-agent#readme",
   "repository": {
     "type": "git",
@@ -25,7 +25,8 @@
   "files": [
     "bin",
     "lib",
-    "compose"
+    "compose",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=18"

@@ -1,5 +1,9 @@
+import type { ReactNode } from 'react';
+
+import { targetName, targetStateOf } from '@/modules/scopes/model/targetState';
 import type { ScopeTarget } from '@/modules/security-ops/types';
-import { CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
+import { NextStepButton } from '@/modules/security-ops/ui/NextStepButton';
+import { Button, CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
 
 import { DashboardGate } from './DashboardGate';
 
@@ -11,14 +15,15 @@ import { DashboardGate } from './DashboardGate';
  * A greeting over a board of empty widgets is eight pieces of furniture in
  * front of the one door.
  *
- * They are ordered by what has to happen first: a domain, then verification,
- * then the first assessment itself.
+ * They are ordered by what has to happen first: a target, then verification,
+ * then the first assessment, which a person starts. Nothing here may say that
+ * something is running unless it is.
  */
 
 const WHAT_ARRIVES: Array<{ icon: CellIconName; title: string; line: string }> = [
   { icon: 'assets', title: 'Assets', line: 'Every host, endpoint and service you expose' },
   { icon: 'findings', title: 'Risks', line: 'What an attacker can actually reach' },
-  { icon: 'compliance', title: 'Posture', line: 'One grade, from evidence rather than a survey' },
+  { icon: 'compliance', title: 'Grade', line: 'One letter for the whole scope, from evidence' },
 ];
 
 function WhatArrives({ label }: { label: string }) {
@@ -47,87 +52,112 @@ function WhatArrives({ label }: { label: string }) {
   );
 }
 
-const primaryButton =
-  'bg-primary px-8 py-4 text-xs font-extrabold uppercase tracking-wider text-primary-foreground transition-opacity hover:opacity-90';
-
 /**
- * No domain, or an unverified one.
+ * No target, or an unverified one.
  *
- * The domain sets at display scale in mono — it is the one piece of real data
+ * The target sets at display scale in mono — it is the one piece of real data
  * on the screen, and the thing the reader has to recognise as theirs before
  * anything else makes sense.
- *
- * The explanation earns its place: nobody edits a DNS record for its own sake.
- * They do it because something happens next, and "the first assessment starts
- * on its own" is the fact that makes the errand worth running.
  */
 export function DashboardVerificationGate({
   target,
   onVerify,
-  onAddTarget,
+  onChangeTargets,
 }: {
   target: ScopeTarget | null;
   onVerify: () => void;
-  onAddTarget: () => void;
+  onChangeTargets: () => void;
 }) {
   if (!target) {
     return (
       <DashboardGate
         icon="scope"
-        kicker="No domain yet"
-        headline="Name what we may test"
-        description="A scope is the authorisation boundary an assessment runs inside. Add a domain you own and we will take it from there."
-        action={
-          <button type="button" onClick={onAddTarget} className={primaryButton}>
-            Add a domain
-          </button>
-        }
+        kicker="No target yet"
+        headline="Say what may be tested"
+        description="Assessments only touch what you list as a target. Start with a website or network you own, or have written permission to test."
+        action={<NextStepButton />}
         footer={<WhatArrives label="What this page becomes" />}
       />
     );
   }
+
+  const name = targetName(target);
+  const { next, detail } = targetStateOf(target);
 
   return (
     <DashboardGate
       icon="website-watch"
       kicker="Verification required"
       headline={
-        <span className="break-all font-mono tracking-[-0.02em]" title={target.value}>
-          {target.value}
+        <span className="break-all font-mono tracking-[-0.02em]" title={name}>
+          {name}
         </span>
       }
-      description="Verification proves you control this domain, which is what makes testing it lawful. The moment it passes, the first assessment starts on its own — there is nothing else to launch."
-      action={
-        <button
-          type="button"
-          aria-label={`Verify target ${target.value}`}
-          onClick={onVerify}
-          className={primaryButton}
-        >
-          Verify this domain
-        </button>
+      description={
+        next
+          ? 'Nothing is tested until you show that you control this target. It takes one DNS record or one small file, and then you can start the first assessment.'
+          : `Nobody can show control of a whole range of public addresses. ${detail}.`
       }
-      footer={<WhatArrives label="What arrives after verification" />}
+      action={
+        next ? (
+          <Button aria-label={`Verify target ${name}`} onClick={onVerify}>
+            Verify this target
+          </Button>
+        ) : (
+          <Button onClick={onChangeTargets}>Change the targets</Button>
+        )
+      }
+      footer={<WhatArrives label="What assessments put here" />}
     />
   );
 }
 
-/** Verified, and the first assessment is already running. */
-export function DashboardFirstRun({ target }: { target: ScopeTarget }) {
+/** Verified, with nothing to report yet: ready to start, or on its way. */
+export function DashboardFirstRun({
+  target,
+  running,
+  onStart,
+  onWatch,
+}: {
+  target: ScopeTarget;
+  running: boolean;
+  onStart: () => void;
+  onWatch: () => void;
+}) {
+  const name: ReactNode = <span className="font-mono font-bold text-foreground">{targetName(target)}</span>;
+
+  if (running) {
+    return (
+      <DashboardGate
+        icon="pentest"
+        kicker="Assessment running"
+        tone="live"
+        headline="Mapping your surface"
+        description={
+          <>
+            The first assessment of {name} is on its way. It maps what is exposed before it tests any of it, and results
+            land here as they are found.
+          </>
+        }
+        action={<Button onClick={onWatch}>Watch it work</Button>}
+        footer={<WhatArrives label="What lands here first" />}
+      />
+    );
+  }
+
   return (
     <DashboardGate
       icon="pentest"
-      kicker="Discovery running"
-      tone="live"
-      headline="Mapping your surface"
+      kicker="Ready to test"
+      headline="Nothing tested yet"
       description={
         <>
-          <span className="font-mono font-bold text-foreground">{target.value}</span> is verified,
-          so the first assessment is already running. It maps everything you expose before it tests
-          any of it — check back in a few minutes.
+          {name} is verified. The first assessment maps what it exposes and then tests it, and this page fills in with
+          the results.
         </>
       }
-      footer={<WhatArrives label="What lands here first" />}
+      action={<Button onClick={onStart}>Start the first assessment</Button>}
+      footer={<WhatArrives label="What assessments put here" />}
     />
   );
 }

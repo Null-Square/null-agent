@@ -1,4 +1,4 @@
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import { z } from 'zod';
 
 import { AssetRefSchema } from '@/domains/security-ops/assets/AssetReportingService';

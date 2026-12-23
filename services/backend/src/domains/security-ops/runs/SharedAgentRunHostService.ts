@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'node:path';
 
 import type { SandboxAdapter } from '@/domains/agent-brain/adapters/sandbox';
@@ -1313,7 +1313,7 @@ export class SharedAgentRunHostService implements AgentRunHost {
       fs.writeFile(path.resolve(session.workspaceDir, 'AGENTS.md'), [
         '# Research Lab shared run',
         '',
-        'This is a file-backed Research Lab project executing through the shared NullSquare agent engine.',
+        'This is a file-backed Research Lab project executing through the shared Null AI agent engine.',
         'Repository source is read-only by policy. Do not contact maintainers or write to external systems.',
         '',
       ].join('\n'), 'utf8'),

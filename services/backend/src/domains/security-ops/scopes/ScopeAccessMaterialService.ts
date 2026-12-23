@@ -8,7 +8,7 @@ import {
   scopes,
   type ScopeAccessMaterialRow,
 } from '@/db/schema';
-import { AppError, ERROR_CODES } from '@/shared/errors';
+import { AppError, ERROR_CODES, parseInput } from '@/shared/errors';
 
 export const ACCESS_MATERIAL_KINDS = [
   'login_credential',
@@ -101,8 +101,8 @@ const normalizeOptionalNullableText = z
 const HostPatternSchema = z
   .string()
   .transform((value) => value.trim().toLowerCase())
-  .refine((value) => value.length > 0, 'Host pattern cannot be empty')
-  .refine((value) => isValidHostPattern(value), 'Host pattern must be an exact host or *.suffix wildcard');
+  .refine((value) => value.length > 0, 'A host cannot be empty.')
+  .refine((value) => isValidHostPattern(value), 'Use a host such as app.example.com, or *.example.com for all its subdomains.');
 
 const HostPatternsSchema = z
   .array(HostPatternSchema)
@@ -258,7 +258,7 @@ export class ScopeAccessMaterialService {
     input: unknown;
   }): Promise<ScopeAccessMaterialRecord> {
     await this.ensureScopeOwned(params.orgId, params.scopeId);
-    const parsed = CreateAccessMaterialSchema.parse(params.input);
+    const parsed = parseInput(CreateAccessMaterialSchema, params.input);
     const now = new Date();
     const encrypted = this.encrypt(this.extractSecret(parsed));
 
@@ -294,7 +294,7 @@ export class ScopeAccessMaterialService {
     input: unknown;
   }): Promise<ScopeAccessMaterialRecord> {
     await this.ensureScopeOwned(params.orgId, params.scopeId);
-    const parsed = UpdateAccessMaterialSchema.parse(params.input);
+    const parsed = parseInput(UpdateAccessMaterialSchema, params.input);
     const current = await this.getById(params.orgId, params.scopeId, params.materialId);
     if (current.kind !== parsed.kind) {
       throw new AppError(
@@ -320,7 +320,8 @@ export class ScopeAccessMaterialService {
           parsed.kind === 'custom_header'
             ? canonicalHeaderName(parsed.headerName ?? current.headerName ?? '')
             : null,
-        notes: parsed.notes ?? current.notes,
+        // An empty note clears it; a missing one leaves it.
+        notes: parsed.notes === undefined ? current.notes : parsed.notes,
         appliesToHosts: parsed.appliesToHosts ?? current.appliesToHosts,
         ...(encrypted
           ? {

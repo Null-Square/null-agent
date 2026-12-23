@@ -7,12 +7,14 @@ import {
   COMPLIANCE_FRAMEWORK_KEYS,
   type ComplianceFrameworkKey,
 } from '@/domains/security-ops/compliance/frameworks';
-import { normalizeModelCategory, type ModelCategory } from '@null-ai/contracts';
+import { TARGET_PROOF_METHODS, normalizeModelCategory, type ModelCategory } from '@null-ai/contracts';
 import type {
   ImpactTolerance,
-  ScopeTargetVerificationMethod,
   ScopeWithSummary,
 } from '@/domains/security-ops/scopes/ScopeService';
+import type { AuditLogInput } from '@/domains/security-ops/audit/AuditService';
+import { recordAudit } from '@/domains/security-ops/audit/recordAudit';
+import { securityOpsAuditService } from '@/domains/security-ops/audit/securityOpsServices';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 import { resolveSecurityOpsToolContext } from '../securityopsContext';
 import {
@@ -70,12 +72,7 @@ const organizationContextSchema = z
 const addTargetSchema = z.object({
   type: z.enum(['domain', 'cidr']),
   value: z.string().trim().min(1).max(253),
-  verificationMethod: z.enum([
-    'dns_txt',
-    'http_well_known',
-    'manual_review',
-    'none',
-  ]).optional(),
+  verificationMethod: z.enum(TARGET_PROOF_METHODS).optional(),
 }).strict();
 
 const triggerConfigSchema = z.record(z.string(), z.unknown());
@@ -86,7 +83,6 @@ const automationSchema = z.object({
   goal: z.string().trim().min(1).max(4_000),
   triggerType: z.enum(['scheduled', 'continuous', 'event']),
   triggerConfig: triggerConfigSchema,
-  executionTarget: z.enum(['cloud', 'scope_runner']).optional(),
   modelId: z.string().trim().min(1).max(255).nullable().optional(),
   modelCategory: z.string().trim().min(1).max(80).nullable().optional(),
   isActive: z.boolean().optional(),
@@ -129,6 +125,20 @@ const resolveSetupContext = (ctx: ToolContext): {
     scopeId: securityOpsContext.scopeId,
   };
 };
+
+/** What the assistant changed, in the audit log under the name of the person who approved it. */
+const auditApprovedChange = (
+  ctx: ToolContext,
+  setup: { userId?: string; organizationId: string },
+  entry: Pick<AuditLogInput, 'action' | 'resourceType' | 'resourceId' | 'changes'>,
+): Promise<void> =>
+  recordAudit(securityOpsAuditService, {
+    organizationId: setup.organizationId,
+    actorId: setup.userId ?? ctx.sessionId,
+    actorType: setup.userId ? 'user' : 'system',
+    ...entry,
+    metadata: { via: 'assistant', sessionId: ctx.sessionId },
+  });
 
 const parseModelIdInput = (value: string | null | undefined): string | null | undefined => {
   if (value === undefined || value === null) return value;
@@ -379,6 +389,12 @@ export const UpdateOrganizationContext: ToolImpl = {
             ...(parsed.name !== undefined ? { name: parsed.name } : {}),
             ...(parsed.operationalContext !== undefined ? { operationalContext: parsed.operationalContext } : {}),
           });
+          await auditApprovedChange(ctx, { userId: setupContext.userId, organizationId: setupContext.organizationId }, {
+            action: 'organization.profile_updated',
+            resourceType: 'organization',
+            resourceId: setupContext.organizationId,
+            changes: { after: parsed },
+          });
 
           return {
             ok: true,
@@ -433,11 +449,31 @@ export const UpdateScopeBrief: ToolImpl = {
 
         try {
           const parsed = scopeBriefSchema.parse(args);
+          const before = await getScopeService().getById(setupContext.organizationId, setupContext.scopeId);
           const updated = await getScopeService().update(setupContext.organizationId, setupContext.scopeId, {
             ...(parsed.name !== undefined ? { name: parsed.name } : {}),
             ...(parsed.mission !== undefined ? { mission: parsed.mission } : {}),
             ...(parsed.impactTolerance !== undefined ? { impactTolerance: parsed.impactTolerance as ImpactTolerance } : {}),
             ...(parsed.complianceFrameworks !== undefined ? { complianceFrameworks: parsed.complianceFrameworks } : {}),
+          });
+          await auditApprovedChange(ctx, { userId: setupContext.userId, organizationId: setupContext.organizationId }, {
+            action: 'scope.updated',
+            resourceType: 'scope',
+            resourceId: setupContext.scopeId,
+            changes: {
+              before: {
+                name: before.scope.name,
+                mission: before.scope.mission,
+                impactTolerance: before.scope.impactTolerance,
+                complianceFrameworks: before.scope.complianceFrameworks,
+              },
+              after: {
+                name: updated.name,
+                mission: updated.mission,
+                impactTolerance: updated.impactTolerance,
+                complianceFrameworks: updated.complianceFrameworks,
+              },
+            },
           });
 
           return {
@@ -474,7 +510,9 @@ export const AddScopeTarget: ToolImpl = {
         value: { type: 'string', minLength: 1, maxLength: 253 },
         verificationMethod: {
           type: 'string',
-          enum: ['dns_txt', 'http_well_known', 'manual_review', 'none'],
+          enum: [...TARGET_PROOF_METHODS],
+          description:
+            'Leave out unless the operator chose one. A DNS record covers every subdomain; a file covers that one host.',
         },
       },
       required: ['type', 'value'],
@@ -500,7 +538,20 @@ export const AddScopeTarget: ToolImpl = {
           const target = await getScopeService().addTarget(setupContext.scopeId, {
             type: parsed.type,
             value: parsed.value,
-            verificationMethod: parsed.verificationMethod as ScopeTargetVerificationMethod | undefined,
+            verificationMethod: parsed.verificationMethod,
+          });
+          await auditApprovedChange(ctx, { userId: setupContext.userId, organizationId: setupContext.organizationId }, {
+            action: 'scope.target_added',
+            resourceType: 'scope_target',
+            resourceId: target.id,
+            changes: {
+              after: {
+                scopeId: setupContext.scopeId,
+                type: target.type,
+                value: target.value,
+                verified: target.verified,
+              },
+            },
           });
 
           return {
@@ -546,7 +597,6 @@ export const CreateScopeAutomation: ToolImpl = {
           description:
             'scheduled: {cron, timezone}; continuous: {intervalMinutes}; event: {eventType, filter?}.',
         },
-        executionTarget: { type: 'string', enum: ['cloud', 'scope_runner'] },
         modelId: { type: ['string', 'null'], maxLength: 255 },
         modelCategory: { type: ['string', 'null'], maxLength: 80 },
         isActive: { type: 'boolean', default: false },
@@ -586,12 +636,26 @@ export const CreateScopeAutomation: ToolImpl = {
               goal: parsed.goal,
               triggerType: parsed.triggerType,
               triggerConfig: parsed.triggerConfig,
-              executionTarget: parsed.executionTarget,
               modelId: resolvedModel.modelId,
               modelCategory: resolvedModel.modelCategory,
               isActive: parsed.isActive ?? false,
             },
           );
+          await auditApprovedChange(ctx, resolvedSetupContext, {
+            action: 'automation.created',
+            resourceType: 'automation',
+            resourceId: automation.id,
+            changes: {
+              after: {
+                name: automation.name,
+                scopeId: automation.scopeId,
+                goal: automation.goal,
+                triggerType: automation.triggerType,
+                triggerConfig: automation.triggerConfig,
+                isActive: automation.isActive,
+              },
+            },
+          });
 
           return {
             ok: true,
@@ -615,7 +679,6 @@ export const CreateScopeAutomation: ToolImpl = {
               'goal',
               'triggerType',
               'triggerConfig',
-              'executionTarget',
               'modelCategory',
               'isActive',
             ]),

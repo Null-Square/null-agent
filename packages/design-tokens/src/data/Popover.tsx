@@ -16,6 +16,7 @@ export const Popover: React.FC<PopoverProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
 
   const close = () => setIsOpen(false);
 
@@ -30,6 +31,18 @@ export const Popover: React.FC<PopoverProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Escape closes it and puts the keyboard back on the control that opened it.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      triggerRef.current?.querySelector<HTMLElement>('button, a, [tabindex]')?.focus();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [isOpen]);
+
   const posClasses = {
     'bottom-left': 'top-full left-0 mt-2',
     'bottom-right': 'top-full right-0 mt-2',
@@ -39,7 +52,7 @@ export const Popover: React.FC<PopoverProps> = ({
 
   return (
     <div className={`relative inline-block ${className}`} ref={containerRef}>
-      <div onClick={() => setIsOpen(!isOpen)} className="cursor-pointer">
+      <div ref={triggerRef} onClick={() => setIsOpen(!isOpen)} className="cursor-pointer">
         {trigger}
       </div>
 

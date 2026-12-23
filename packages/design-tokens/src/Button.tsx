@@ -44,11 +44,11 @@ const variantStyles: Record<ButtonVariant, string> = {
   inverted:
     'bg-background text-foreground border-border hover:bg-foreground hover:text-background',
   secondary:
-    'bg-secondary text-secondary-foreground border-border hover:bg-foreground hover:text-background hover:border-foreground',
+    'bg-elevated text-foreground border-border hover:bg-foreground hover:text-background hover:border-foreground',
   destructive:
-    'bg-destructive text-destructive-foreground border-destructive hover:bg-background hover:text-destructive',
+    'bg-destructive text-background border-destructive hover:bg-background hover:text-destructive',
   danger:
-    'bg-destructive text-destructive-foreground border-destructive hover:bg-background hover:text-destructive',
+    'bg-destructive text-background border-destructive hover:bg-background hover:text-destructive',
   ghost:
     'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
   link:
@@ -64,7 +64,7 @@ const sizeStyles: Record<ButtonSize, string> = {
 };
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ variant = 'primary', size = 'default', label, loading, className, children, asChild, ...props }, ref) => {
+  ({ variant = 'primary', size = 'default', label, loading, disabled, className, children, asChild, ...props }, ref) => {
     const content = children ?? label;
     const showBrackets = !children && label;
 
@@ -92,7 +92,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         className={cn(baseStyles, variantStyles[variant], sizeStyles[size], className)}
-        disabled={props.disabled || loading}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
         {...props}
       >
         {loading && <span aria-hidden className="ns-live-mark h-2 w-2 flex-none bg-current" />}

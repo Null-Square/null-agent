@@ -490,26 +490,14 @@ export const mapStreamEventToTimelineEntries = (params: {
           importance: 'high',
         }),
       ];
-    case 'credits_low':
-      return [
-        createTimelineEntry({
-          sessionId,
-          kind: 'credits',
-          status: 'pending',
-          title: 'Credits running low',
-          detail: `${Math.round(event.data.percentRemaining)}% remaining`,
-          replaceKey: 'credits-low',
-          importance: 'high',
-        }),
-      ];
     case 'credits_exhausted':
       return [
         createTimelineEntry({
           sessionId,
           kind: 'credits',
           status: 'error',
-          title: 'Credits exhausted',
-          detail: 'Session paused until credits reset or subscription changes',
+          title: 'The model provider reports no credit left',
+          detail: 'Paused. Add credit to your account there, then resume.',
           replaceKey: 'credits-exhausted',
           importance: 'high',
         }),

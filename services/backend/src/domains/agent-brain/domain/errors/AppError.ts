@@ -2,6 +2,7 @@ import {
     ERROR_CODES,
     type ErrorCodeValue,
     getErrorMetadata,
+    speaksForItself,
 } from '@null-ai/contracts';
 
 /**
@@ -58,7 +59,11 @@ export class AppError extends Error {
     public readonly code: ErrorCodeValue;
     /** HTTP status code */
     public readonly httpStatus: number;
-    /** User-safe message (no technical details) */
+    /**
+     * What a person reads, without technical details. For a refusal ("This scope is archived.") it
+     * is the message itself, see `speaksForItself`; for everything else the stock sentence of its
+     * code, unless `options.userMessage` says something better.
+     */
     public readonly userMessage: string;
     /** Whether client should retry */
     public readonly retryable: boolean;
@@ -88,7 +93,8 @@ export class AppError extends Error {
 
         const metadata = getErrorMetadata(code);
         this.httpStatus = options.httpStatus ?? metadata.httpStatus;
-        this.userMessage = options.userMessage ?? metadata.userMessage;
+        this.userMessage =
+            options.userMessage || (speaksForItself(code) ? message.trim() : '') || metadata.userMessage;
         this.retryable = metadata.retryable;
         this.retryAfterMs = options.retryAfterMs;
         this.context = options.context;
@@ -177,6 +183,14 @@ export class AppError extends Error {
         });
     }
 }
+
+/** Something that cannot be done as asked, and the sentence that says why. */
+export const refusal = (message: string): AppError =>
+    new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, message);
+
+/** Something that does not exist, or not for whoever is asking: "Scope not found". */
+export const notFound = (thing: string): AppError =>
+    new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, `${thing} not found`);
 
 /**
  * Type guard to check if an error is an AppError.

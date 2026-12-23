@@ -63,6 +63,7 @@ const buildKernel = (): AgentApiServices & SessionsRouterDeps => {
         create: vi.fn().mockResolvedValue(undefined),
         stop: vi.fn().mockResolvedValue(undefined),
         destroy: vi.fn().mockResolvedValue(undefined),
+        removeRunSandboxes: vi.fn().mockResolvedValue(undefined),
         getPolicy: vi.fn().mockResolvedValue(undefined),
       },
       runtime: {

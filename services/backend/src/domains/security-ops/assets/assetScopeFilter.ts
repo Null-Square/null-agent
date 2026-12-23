@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { assetScopeMemberships, assets } from '@/db/schema';
 
@@ -31,7 +31,7 @@ import { assetScopeMemberships, assets } from '@/db/schema';
  * can never hide an asset a caller used to see. It can be tightened once every
  * writer is guaranteed to record membership.
  */
-export const assetInScopeClause = (scopeId: string): SQL =>
+export const assetInScopeClause = (scopeId: string | AnyColumn): SQL =>
   sql`(
     ${assets.scopeId} = ${scopeId}
     OR EXISTS (

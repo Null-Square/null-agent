@@ -1,296 +1,120 @@
-/* @vitest-environment jsdom */
-
-import { renderHook, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Mock } from 'vitest';
-
-import { useSessionLifecycle } from './useSessionLifecycle';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithClient } from '@/test/utils';
 import type { ChatSessionMeta } from '@/types/chat';
-import type { Run } from '@modules/security-ops/types';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
+import { useSessionLifecycle } from './useSessionLifecycle';
 
-const pushToast = vi.fn();
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@shared/api', () => ({ authenticatedFetch: request }));
 
-const baseParams = {
-  currentSessionId: '',
-  setCurrentSessionId: vi.fn(),
-  setSessionMode: vi.fn(),
+const params = () => ({
+  currentSessionId: 'session-1',
   dispatch: vi.fn(),
   connectStream: vi.fn(),
-  disconnectStream: vi.fn(),
-  isLoading: false,
-  desiredExecution: 'running' as const,
-  condition: 'idle' as const,
-  sessionStatus: 'idle' as const,
   isAborting: false,
-  addMessage: vi.fn().mockReturnValue('msg-1'),
+  addMessage: vi.fn(() => 'message-1'),
   pendingUserMessagesRef: { current: [] as Array<{ tempId: string; content: string }> },
-  assistantMessageRef: { current: null as string | null },
-  flushCoalescedUpdates: vi.fn(),
-  resetCoalescers: vi.fn(),
-  pushToast,
-  clearToast: vi.fn(),
-  generateId: vi.fn(() => 'gen-1'),
+  pushToast: vi.fn(),
+  generateId: () => 'message-1',
+});
+
+const start = (overrides: Partial<ReturnType<typeof params>> = {}) => {
+  const given = { ...params(), ...overrides };
+  const { Wrapper, queryClient } = renderWithClient();
+  const session = { id: 'session-1', desiredExecution: 'stopped', condition: 'idle', status: 'paused', blocked_reason: 'user_paused' };
+  queryClient.setQueryData(['ai-agent-session', 'session-1'], session);
+  queryClient.setQueryData(['ai-agent-sessions'], [session, { id: 'another', status: 'idle' }]);
+  const { result } = renderHook(() => useSessionLifecycle(given), { wrapper: Wrapper });
+  return {
+    ...given,
+    result,
+    session: () => queryClient.getQueryData<ChatSessionMeta>(['ai-agent-session', 'session-1']),
+    list: () => queryClient.getQueryData<ChatSessionMeta[]>(['ai-agent-sessions']),
+    dispatched: () => given.dispatch.mock.calls.map(([action]) => action as { type: string; payload?: unknown }),
+  };
 };
 
 describe('useSessionLifecycle', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubGlobal('fetch', vi.fn());
+    request.mockReset();
   });
 
-  const seedSessionAndRun = (
-    queryClient: ReturnType<typeof renderWithClient>['queryClient'],
-    sessionId: string,
-    status: ChatSessionMeta['status'],
-    pauseReason: ChatSessionMeta['pause_reason'] = null,
-    interactionType: ChatSessionMeta['interaction_type'] = 'none',
-    blockedReason: string | null = null,
-  ) => {
-    const session: ChatSessionMeta = {
-      id: sessionId,
-      desiredExecution: status === 'paused' ? 'stopped' : 'running',
-      condition: status === 'completed' ? 'completed' : status === 'running' ? 'executing' : 'idle',
-      status,
-      blocked_reason: blockedReason,
-      pause_reason: pauseReason,
-      interaction_type: interactionType,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    const run: Run = {
-      id: 'run-1',
-      organizationId: 'org-1',
-      scopeId: 'scope-1',
-      sessionId,
-      activeSessionId: sessionId,
-      plannerSessionId: null,
-      executorSessionId: sessionId,
-      goal: 'test run',
-      status: status === 'paused' ? 'paused' : 'running',
-      pauseReason: status === 'paused' ? pauseReason : null,
-      interactionType: status === 'paused' ? interactionType : 'none',
-      trigger: 'manual',
-      startedAt: null,
-      completedAt: null,
-    };
+  describe('sendPrompt', () => {
+    it('shows the message at once, sends it, and takes over how the session stands', async () => {
+      request.mockResolvedValue({ desiredExecution: 'running', condition: 'recovering', blocked_reason: null });
+      const chat = start();
 
-    queryClient.setQueryData(['ai-agent-session', sessionId], session);
-    queryClient.setQueryData(['ai-agent-sessions'], [session]);
-    queryClient.setQueryData(['run', run.id], run);
-    queryClient.setQueryData(['runs', {}], [run]);
-  };
+      await act(() => chat.result.current.sendPrompt('  Look at /login  '));
 
-  it('sendPrompt without a session asks for a scope chat and calls nothing', async () => {
-    const { Wrapper } = renderWithClient();
-    const { result } = renderHook(() => useSessionLifecycle(baseParams), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.sendPrompt('hello');
+      expect(chat.connectStream).toHaveBeenCalledWith('session-1');
+      expect(chat.addMessage).toHaveBeenCalledWith(expect.objectContaining({ role: 'user', content: 'Look at /login', status: 'sending' }));
+      expect(request).toHaveBeenCalledWith('/api/ai-agent/sessions/session-1/message', {
+        method: 'POST',
+        body: JSON.stringify({ text: 'Look at /login' }),
+      });
+      expect(chat.pendingUserMessagesRef.current).toEqual([]);
+      expect(chat.session()).toMatchObject({ desiredExecution: 'running', condition: 'recovering', status: 'running', blocked_reason: null });
+      expect(chat.list()).toEqual([
+        expect.objectContaining({ id: 'session-1', status: 'running' }),
+        { id: 'another', status: 'idle' },
+      ]);
     });
 
-    expect(pushToast).toHaveBeenCalledWith('Start a chat from a scope first.');
-    expect(baseParams.addMessage).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-  });
+    it('takes the message back and passes the refusal on when the server does not accept it', async () => {
+      const refusal = new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'The agent is working. Stop it first, then write to it.');
+      request.mockRejectedValue(refusal);
+      const chat = start();
 
-  it('Stop no-ops with a toast when there is no active session', async () => {
-    const { Wrapper } = renderWithClient();
-    const { result } = renderHook(() => useSessionLifecycle(baseParams), { wrapper: Wrapper });
+      const failure = await act(() => chat.result.current.sendPrompt('Look again').then(() => null, (error: unknown) => error));
 
-    await act(async () => {
-      await result.current.abortTurn();
+      expect(failure).toBe(refusal);
+      expect(chat.pendingUserMessagesRef.current).toEqual([]);
+      expect(chat.dispatched()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'messages/remove' }),
+        expect.objectContaining({ payload: false }),
+      ]));
+      expect(chat.session()).toMatchObject({ desiredExecution: 'stopped' });
+      // The one who writes shows it beside the text. A second message somewhere else would only repeat it.
+      expect(chat.pushToast).not.toHaveBeenCalled();
     });
 
-    expect(pushToast).toHaveBeenCalledWith('No active session to stop.');
-  });
+    it('sends nothing without a text or without a session', async () => {
+      const chat = start();
+      const without = start({ currentSessionId: '' });
+      await act(() => chat.result.current.sendPrompt('   '));
+      await act(() => without.result.current.sendPrompt('Hello'));
 
-  it('abortTurn shows idle toast when session is not running', async () => {
-    const params = { ...baseParams, currentSessionId: 's1', sessionStatus: 'idle' as const };
-    const { Wrapper } = renderWithClient();
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.abortTurn();
-    });
-
-    expect(pushToast).toHaveBeenCalledWith('Agent is idle.');
-  });
-
-  it('sendPrompt applies the committed session pair without patching run caches', async () => {
-    (fetch as unknown as Mock).mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({
-        accepted: true,
-        desiredExecution: 'running',
-        condition: 'recovering',
-        status: 'running',
-        pause_reason: 'system',
-        interaction_type: 'none',
-        blocked_reason: null,
-      }),
-    });
-
-    const { Wrapper, queryClient } = renderWithClient();
-    seedSessionAndRun(queryClient, 's-send', 'paused', 'manual', 'none', 'user_paused');
-    const params = {
-      ...baseParams,
-      currentSessionId: 's-send',
-      desiredExecution: 'stopped' as const,
-      condition: 'idle' as const,
-      sessionStatus: 'paused' as const,
-    };
-
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.sendPrompt('continue');
-    });
-
-    expect(queryClient.getQueryData<Run>(['run', 'run-1'])).toMatchObject({
-      status: 'paused',
-    });
-    expect(queryClient.getQueryData<Run[]>(['runs', {}])).toEqual([
-      expect.objectContaining({ id: 'run-1', status: 'paused' }),
-    ]);
-    expect(queryClient.getQueryData<ChatSessionMeta>(['ai-agent-session', 's-send'])).toMatchObject({
-      desiredExecution: 'running',
-      condition: 'recovering',
+      expect(request).not.toHaveBeenCalled();
+      expect(chat.addMessage).not.toHaveBeenCalled();
     });
   });
 
-  it('sendPrompt accepts a cancelled session as a new durable Start request', async () => {
-    (fetch as unknown as Mock).mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ accepted: true, scheduled: true }),
-    });
-    const { Wrapper } = renderWithClient();
-    const params = {
-      ...baseParams,
-      currentSessionId: 's-cancelled',
-      sessionMode: 'automated' as const,
-      runStatus: 'cancelled',
-      sessionStatus: 'paused' as const,
-      blockedReason: 'aborted_by_user',
-    };
+  describe('abortTurn', () => {
+    it('stops the agent and takes over how the session stands', async () => {
+      request.mockResolvedValue({ desiredExecution: 'stopped', condition: 'idle', blocked_reason: 'user_paused' });
+      const chat = start();
 
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
+      await act(() => chat.result.current.abortTurn());
 
-    await act(async () => {
-      await result.current.sendPrompt('continue');
+      expect(request).toHaveBeenCalledWith('/api/ai-agent/sessions/session-1/stop', { method: 'POST' });
+      expect(chat.session()).toMatchObject({ desiredExecution: 'stopped', status: 'paused', pause_reason: 'manual' });
+      expect(chat.pushToast).not.toHaveBeenCalled();
     });
 
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/sessions/s-cancelled/message'),
-      expect.objectContaining({ method: 'POST' }),
-    );
-    expect(pushToast).not.toHaveBeenCalled();
-  });
+    it('says when the agent could not be stopped', async () => {
+      request.mockRejectedValue(new ApiError(ERROR_CODES.NETWORK_DNS_ERROR, 'offline'));
+      const chat = start();
 
-  it('sendPrompt blocks automated workbench messaging until the run is manually paused', async () => {
-    const { Wrapper } = renderWithClient();
-    const params = {
-      ...baseParams,
-      currentSessionId: 's-running-run',
-      sessionMode: 'automated' as const,
-      runStatus: 'running',
-      desiredExecution: 'running' as const,
-      condition: 'executing' as const,
-      sessionStatus: 'running' as const,
-    };
+      await act(() => chat.result.current.abortTurn());
 
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.sendPrompt('interrupt the run');
+      expect(chat.pushToast).toHaveBeenCalledWith(expect.stringMatching(/^Could not stop the agent\. ./));
     });
 
-    expect(pushToast).toHaveBeenCalledWith('Stop the run before sending a workbench message.');
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('abortTurn applies the committed Stop pair without patching run caches', async () => {
-    (fetch as unknown as Mock).mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          desiredExecution: 'stopped',
-          condition: 'idle',
-          status: 'paused',
-          pause_reason: 'manual',
-          interaction_type: 'none',
-          blocked_reason: 'user_paused',
-        }),
+    it('asks only once', async () => {
+      const chat = start({ isAborting: true });
+      await act(() => chat.result.current.abortTurn());
+      expect(request).not.toHaveBeenCalled();
     });
-
-    const { Wrapper, queryClient } = renderWithClient();
-    seedSessionAndRun(queryClient, 's-abort', 'running');
-    const params = {
-      ...baseParams,
-      currentSessionId: 's-abort',
-      desiredExecution: 'running' as const,
-      condition: 'executing' as const,
-      sessionStatus: 'running' as const,
-      isLoading: true,
-    };
-
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.abortTurn();
-    });
-
-    expect(queryClient.getQueryData<Run>(['run', 'run-1'])).toMatchObject({
-      status: 'running',
-    });
-    expect(queryClient.getQueryData<Run[]>(['runs', {}])).toEqual([
-      expect.objectContaining({
-        id: 'run-1',
-        status: 'running',
-      }),
-    ]);
-    expect(queryClient.getQueryData<ChatSessionMeta>(['ai-agent-session', 's-abort'])).toMatchObject({
-      desiredExecution: 'stopped',
-      condition: 'idle',
-      status: 'paused',
-    });
-  });
-
-  it('abortTurn reconciles to idle when the turn already ended before the stop request landed', async () => {
-    (fetch as unknown as Mock).mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          desiredExecution: 'stopped',
-          condition: 'idle',
-          status: 'idle',
-          pause_reason: null,
-          interaction_type: 'none',
-          blocked_reason: null,
-          message: 'Session is not currently running.',
-        }),
-    });
-
-    const { Wrapper, queryClient } = renderWithClient();
-    seedSessionAndRun(queryClient, 's-race', 'running');
-    const params = {
-      ...baseParams,
-      currentSessionId: 's-race',
-      desiredExecution: 'running' as const,
-      condition: 'executing' as const,
-      sessionStatus: 'running' as const,
-      isLoading: true,
-    };
-
-    const { result } = renderHook(() => useSessionLifecycle(params), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.abortTurn();
-    });
-
-    expect(queryClient.getQueryData<Run>(['run', 'run-1'])).toMatchObject({
-      status: 'running',
-    });
-    expect(pushToast).toHaveBeenCalledWith('Session is not currently running.');
   });
 });

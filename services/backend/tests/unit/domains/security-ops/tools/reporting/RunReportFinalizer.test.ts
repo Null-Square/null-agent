@@ -684,4 +684,35 @@ describe('RunReportFinalizer', () => {
       }),
     ).rejects.toThrow(/contradicts canonical severity.*expected medium.*saw low/);
   });
+
+  describe('severities of several findings in one report', () => {
+    const findings = [
+      { id: '11111111-1111-4111-8111-111111111111', title: 'SQL injection in the sign-in', severity: 'critical', state: 'confirmed' as const },
+      { id: '22222222-2222-4222-8222-222222222222', title: 'Session cookie without HttpOnly', severity: 'medium', state: 'confirmed' as const },
+    ];
+    const filler = 'The report describes each risk with its proof, its effect and its fix. '.repeat(9);
+    const validate = async (passage: string) => {
+      await writeFile(join(workspaceDir, 'summary.md'), `# Summary\n\nBoth risks are described in the report, and nothing is open. ${filler}`);
+      await writeFile(join(workspaceDir, 'report.md'), `# Report\n\n${passage}\n\n${filler}`);
+      return finalizer.validateAuthoredRunArtifacts({
+        workspaceDir, mode: 'final', findings, coverage: { runDigest: {}, openDebts: [] },
+      });
+    };
+
+    it.each([
+      ['a sentence', 'One critical-severity risk (SQL injection in the sign-in) and one medium-severity risk (Session cookie without HttpOnly).'],
+      ['short sections', '## SQL injection in the sign-in\nSeverity: Critical\n\n## Session cookie without HttpOnly\nSeverity: Medium'],
+      ['bold labels', '## SQL injection in the sign-in\n**Severity:** Critical\n\n## Session cookie without HttpOnly\n**Severity:** Medium'],
+      ['what was not found', 'SQL injection in the sign-in, Session cookie without HttpOnly. No high- or low-severity risks were found.'],
+    ])('accepts a correct report: %s', async (_name, passage) => {
+      await expect(validate(passage)).resolves.toMatchObject({ warnings: [] });
+    });
+
+    it.each([
+      ['plain', `## SQL injection in the sign-in\nSeverity: Low\n\n${filler}\n\n## Session cookie without HttpOnly\nSeverity: Medium`],
+      ['bold', `## SQL injection in the sign-in\n**Severity:** Low\n\n${filler}\n\n## Session cookie without HttpOnly\n**Severity:** Medium`],
+    ])('refuses a wrong severity: %s', async (_name, passage) => {
+      await expect(validate(passage)).rejects.toThrow(/expected critical, saw low/);
+    });
+  });
 });

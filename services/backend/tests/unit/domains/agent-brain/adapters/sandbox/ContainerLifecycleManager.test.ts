@@ -45,9 +45,6 @@ const buildDeps = (overrides: Partial<any> = {}) => {
     destroy: vi.fn().mockResolvedValue(undefined),
     list: vi.fn(),
     listByLabel: vi.fn(),
-    restart: vi.fn(),
-    pause: vi.fn(),
-    unpause: vi.fn(),
   };
   const policy = {
     applySecurityDefaults: vi.fn((opts) => opts),
@@ -180,22 +177,13 @@ describe('ContainerLifecycleManager', () => {
     });
   });
 
-  it('labels admitted runtime with its complete durable ownership tuple', async () => {
+  it('labels the container of a helper with its assessment, session and task', async () => {
     const deps = buildDeps();
     const session = makeSession({
-      id: 'phase-admitted',
+      id: 'helper-1',
       sandboxImage: 'img',
-      flags: {
-        securityops: {
-          runId: 'run-admitted',
-          cloudAdmission: {
-            admissionEpoch: 3,
-            leaseId: 'lease-base',
-            bundleKey: 'run:run-admitted:epoch:3',
-            workerTaskId: 'worker-task-1',
-          },
-        },
-      } as any,
+      coordination: { role: 'worker', parentTaskId: 'worker-task-1' } as any,
+      flags: { securityops: { runId: 'run-1' } } as any,
     });
     deps.sessionStore.get.mockReturnValue(session);
     const manager = new ContainerLifecycleManager(
@@ -216,85 +204,12 @@ describe('ContainerLifecycleManager', () => {
     expect(deps.docker.create).toHaveBeenCalledWith(
       expect.objectContaining({
         labels: expect.objectContaining({
-          'nullai.run-id': 'run-admitted',
-          'nullai.session-id': 'phase-admitted',
-          'nullai.admission-epoch': '3',
-          'nullai.capacity-lease-id': 'lease-base',
-          'nullai.capacity-bundle-key': 'run:run-admitted:epoch:3',
+          'nullai.run-id': 'run-1',
+          'nullai.session-id': 'helper-1',
           'nullai.worker-task-id': 'worker-task-1',
         }),
       }),
     );
-  });
-
-  it('releases no bundle until label-based absence is proven', async () => {
-    const deps = buildDeps();
-    const owned = { ID: 'owned-1', Names: 'ns-run-run-1' };
-    deps.docker.listByLabel.mockResolvedValueOnce([owned]).mockResolvedValueOnce([]);
-    deps.docker.inspect.mockResolvedValue({
-      Config: {
-        Labels: {
-          'nullai.sandbox': 'true',
-          'nullai.run-id': 'run-1',
-          'nullai.admission-epoch': '2',
-        },
-      },
-    });
-    const manager = new ContainerLifecycleManager(
-      deps.docker as any,
-      deps.policy as any,
-      deps.imageResolver as any,
-      60_000,
-      deps.sessionStore as any,
-      deps.traceRecorder as any,
-      { sandbox: { user: 'agent' } } as any,
-      undefined,
-      undefined,
-      deps.policyFacade as any,
-    );
-
-    await expect(
-      manager.destroyOwnedBundleAndVerify({
-        runId: 'run-1',
-        admissionEpoch: 2,
-      }),
-    ).resolves.toBeUndefined();
-    expect(deps.docker.destroy).toHaveBeenCalledWith('owned-1');
-    expect(deps.docker.listByLabel).toHaveBeenCalledTimes(2);
-  });
-
-  it('fails closed when an owned runtime remains after teardown', async () => {
-    const deps = buildDeps();
-    const owned = { ID: 'owned-1', Names: 'ns-run-run-1' };
-    deps.docker.listByLabel.mockResolvedValue([owned]);
-    deps.docker.inspect.mockResolvedValue({
-      Config: {
-        Labels: {
-          'nullai.sandbox': 'true',
-          'nullai.run-id': 'run-1',
-          'nullai.admission-epoch': '2',
-        },
-      },
-    });
-    const manager = new ContainerLifecycleManager(
-      deps.docker as any,
-      deps.policy as any,
-      deps.imageResolver as any,
-      60_000,
-      deps.sessionStore as any,
-      deps.traceRecorder as any,
-      { sandbox: { user: 'agent' } } as any,
-      undefined,
-      undefined,
-      deps.policyFacade as any,
-    );
-
-    await expect(
-      manager.destroyOwnedBundleAndVerify({
-        runId: 'run-1',
-        admissionEpoch: 2,
-      }),
-    ).rejects.toThrow('sandbox_bundle_teardown_unverified');
   });
 
   it('reports container removal failures instead of recording a false cleanup', async () => {
@@ -472,26 +387,10 @@ describe('ContainerLifecycleManager', () => {
           }),
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'scans', 'task-1'),
-              target: '/workspace/.artifacts/scans/task-1',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.artifacts/scans/task-1', target: '/workspace/.artifacts/scans/task-1' },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -544,21 +443,9 @@ describe('ContainerLifecycleManager', () => {
           }),
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -695,26 +582,10 @@ describe('ContainerLifecycleManager', () => {
         expect.objectContaining({
           mounts: [
             { source: workspaceDir, target: '/workspace', readOnly: true },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'scans', 'task-1'),
-              target: '/workspace/.artifacts/scans/task-1',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.http_sessions'),
-              target: '/workspace/.http_sessions',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'shell-jobs'),
-              target: '/workspace/.artifacts/shell-jobs',
-              readOnly: false,
-            },
-            {
-              source: path.resolve(workspaceDir, '.artifacts', 'python-session'),
-              target: '/workspace/.artifacts/python-session',
-              readOnly: false,
-            },
+            { source: workspaceDir, folder: '.artifacts/scans/task-1', target: '/workspace/.artifacts/scans/task-1' },
+            { source: workspaceDir, folder: '.http_sessions', target: '/workspace/.http_sessions' },
+            { source: workspaceDir, folder: '.artifacts/shell-jobs', target: '/workspace/.artifacts/shell-jobs' },
+            { source: workspaceDir, folder: '.artifacts/python-session', target: '/workspace/.artifacts/python-session' },
           ],
         }),
       );
@@ -725,6 +596,60 @@ describe('ContainerLifecycleManager', () => {
     } finally {
       await fs.rm(workspaceDir, { recursive: true, force: true });
     }
+  });
+
+  describe('the folders of a worker in a workspace that its lead can change', () => {
+    let root: string;
+    let session: SessionState;
+    let deps: ReturnType<typeof buildDeps>;
+    let manager: ContainerLifecycleManager;
+
+    beforeEach(async () => {
+      root = await fs.mkdtemp(path.join(os.tmpdir(), 'nullai-worker-link-'));
+      await fs.mkdir(path.join(root, 'host-folder'));
+      await fs.mkdir(path.join(root, 'ns-run-1'));
+      session = makeSession({
+        id: 'worker-1',
+        workspaceDir: path.join(root, 'ns-run-1'),
+        sandboxImage: 'img',
+        coordination: { role: 'worker', writeScope: ['/workspace/evidence'] } as any,
+      });
+      deps = buildDeps();
+      deps.sessionStore.get.mockReturnValue(session);
+      manager = new ContainerLifecycleManager(
+        deps.docker as any,
+        deps.policy as any,
+        deps.imageResolver as any,
+        60_000,
+        deps.sessionStore as any,
+        deps.traceRecorder as any,
+        { sandbox: { user: 'agent' } } as any,
+        undefined,
+        undefined,
+        deps.policyFacade as any,
+      );
+    });
+
+    afterEach(() => fs.rm(root, { recursive: true, force: true }));
+
+    it('are refused when one is a link to a folder of this computer', async () => {
+      await fs.symlink(path.join(root, 'host-folder'), path.join(session.workspaceDir, 'evidence'));
+
+      await expect(manager.createContainer(session)).rejects.toThrow('policy.path_outside_workspace');
+      expect(deps.docker.create).not.toHaveBeenCalled();
+    });
+
+    it('are replaced by the whole workspace, never by a path, when Docker cannot mount them safely', async () => {
+      deps.docker.create.mockRejectedValueOnce(new Error('failed to mount local volume'));
+
+      await expect(manager.createContainer(session)).resolves.toBe('cid-1');
+      expect(deps.docker.destroy).toHaveBeenLastCalledWith('ns-agent-worker-1');
+      expect(deps.docker.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mounts: [{ source: session.workspaceDir, target: '/workspace', readOnly: false }],
+        }),
+      );
+    });
   });
 
   it('rejects worker writeScope that grants the entire workspace', async () => {
@@ -1034,8 +959,9 @@ describe('ContainerLifecycleManager', () => {
     store.shutdown();
   });
 
-  it('stops containers by id and clears session mapping', async () => {
+  it('removes every container of a run and clears their sessions', async () => {
     const deps = buildDeps();
+    deps.docker.listByLabel.mockResolvedValue([{ ID: 'cid-6' }, { ID: 'cid-of-a-helper' }]);
     const session = makeSession({ id: 's6', containerId: 'cid-6' });
     deps.sessionStore.get.mockReturnValue(session);
 
@@ -1058,9 +984,10 @@ describe('ContainerLifecycleManager', () => {
       lastUsed: Date.now(),
     });
 
-    await manager.stopContainer('cid-6');
+    await manager.removeRunContainers('run-6');
 
-    expect(deps.docker.destroy).toHaveBeenCalledWith('cid-6');
+    expect(deps.docker.listByLabel).toHaveBeenCalledWith('nullai.run-id', 'run-6');
+    expect(deps.docker.destroy.mock.calls).toEqual([['cid-6'], ['cid-of-a-helper']]);
     expect(deps.sessionStore.setAsync).toHaveBeenCalledWith(
       's6',
       expect.objectContaining({ containerId: undefined }),

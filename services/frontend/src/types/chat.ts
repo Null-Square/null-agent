@@ -1,13 +1,8 @@
 // features/ai-chat/types.ts
 
-import type { ReactNode } from "react";
 import type {
   TaskSummary,
   TimelineEntry as ContractTimelineEntry,
-  TimelineEntryImportance,
-  TimelineEntryKind,
-  TimelineEntrySource,
-  TimelineEntryStatus,
   DesiredSessionExecution,
   SessionExecutionCondition,
 } from "@null-ai/contracts";
@@ -87,18 +82,9 @@ export interface ApprovalRequest {
 }
 
 export type TimelineEntry = ContractTimelineEntry;
-export type TimelineEntryStatusType = TimelineEntryStatus;
-export type TimelineEntryKindType = TimelineEntryKind;
-export type TimelineEntrySourceType = TimelineEntrySource;
-export type TimelineEntryImportanceType = TimelineEntryImportance;
 export type ActivityEntry = TimelineEntry;
 
 export interface AIChatConfig {
-  title?: string;
-  subtitle?: string;
-  placeholder?: string;
-  buttonText?: string;
-  conversationPlaceholder?: string;
   usage?: {
     contextWindow?: number;
     contextRemaining?: number;
@@ -121,41 +107,6 @@ export type {
   TaskInputDefinition,
   TaskSummary,
 } from "@null-ai/contracts";
-
-export interface CapabilityResolverAction {
-  label: string;
-  flow: string;
-}
-
-export interface CapabilityPreviewCopy {
-  short?: string;
-  actions?: CapabilityResolverAction[];
-}
-
-export interface CapabilityResolver {
-  tool: string;
-  uiFlow: string;
-  argsSchema?: Record<string, unknown>;
-  setsFlags?: Record<string, unknown>;
-  auditRedact?: string[];
-}
-
-export interface CapabilityProbe {
-  tool: string;
-  args?: Record<string, unknown>;
-}
-
-export interface CapabilityManifest {
-  id: string;
-  title: string;
-  scope: "session" | "org";
-  ttl?: string;
-  allowSkip?: boolean;
-  dependencies?: string[];
-  resolver: CapabilityResolver;
-  probe?: CapabilityProbe;
-  previewCopy?: CapabilityPreviewCopy;
-}
 
 export type SandboxPolicyNetwork =
   | "none"
@@ -181,7 +132,6 @@ export interface AIChatContextType {
   readOnlySession?: boolean;
   sessionMode: "interactive" | "automated" | null;
   runStatus?: string | null;
-  workbenchHeaderSlot?: ReactNode;
   sessionStatus:
     | "idle"
     | "running"
@@ -196,7 +146,6 @@ export interface AIChatContextType {
     | "manual"
     | "approval"
     | "credits"
-    | "runner"
     | "system"
     | null;
   interactionType?: "none";
@@ -212,18 +161,13 @@ export interface AIChatContextType {
   streamConnected?: boolean;
   lastStreamActivityAt?: number;
   lastStreamPingAt?: number;
-  executionTarget?: "cloud" | "scope_runner";
-  runnerId?: string | null;
-  runnerName?: string | null;
   coordination?: SessionCoordination;
   workerTasks?: WorkerTaskRecord[];
   workerResult?: WorkerResultArtifact;
   pendingApproval?: ApprovalRequest | null;
-  starterPrompt?: string;
   addMessage: (message: AIChatMessageInput) => string;
   sendPrompt: (prompt: string) => Promise<void>;
   abortTurn: () => Promise<void>;
-  clearMessages: () => Promise<string>;
   approvePendingAction: (actionId: string) => Promise<void>;
   denyPendingAction: (actionId: string, reason?: string) => Promise<void>;
   toastMessage?: string;
@@ -251,12 +195,8 @@ export interface SessionUsage {
   estimatedTokens?: number;
   maxHistoryTokens?: number;
   cost?: number;
-  currency?: string;
   model?: string;
   cachedPromptTokens?: number;
-  platformCost?: number;
-  platformPrice?: number;
-  credits?: number;
   contextWindow?: number | null;
   contextRemaining?: number | null;
 }
@@ -605,7 +545,6 @@ export interface ChatSessionMeta {
     | "manual"
     | "approval"
     | "credits"
-    | "runner"
     | "system"
     | null;
   interaction_type?: "none";
@@ -626,17 +565,16 @@ export interface ChatSessionMeta {
   artifacts?: SessionArtifact[];
   usage?: SessionUsage | null;
   usageHistory?: SessionUsageHistoryEntry[];
-  executionTarget?: "cloud" | "scope_runner";
-  runnerId?: string | null;
-  runnerName?: string | null;
   coordination?: SessionCoordination;
   workerTasks?: WorkerTaskRecord[];
   workerResult?: WorkerResultArtifact;
   pendingApproval?: ApprovalRequest | null;
+  scopeId?: string | null;
+  /** The assessment this session works for. A conversation with the assistant has none. */
+  runId?: string | null;
 }
 
 export interface AssistantChatSessionMeta extends ChatSessionMeta {
-  scopeId?: string | null;
   assistantMode?: "read_only_chat";
   sessionKind?: "assistant_chat";
 }
@@ -652,4 +590,3 @@ export interface ChatSessionSnapshot extends ChatSessionMeta {
   workerTasks?: WorkerTaskRecord[];
   workerResult?: WorkerResultArtifact;
 }
-

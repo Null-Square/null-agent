@@ -8,10 +8,12 @@
  * from what the server actually checks — the exact bug this module prevents.
  */
 
+import { singleAddressOf } from './ipv4.js';
+
 /** DNS TXT label, prepended to the domain → `_nullsquare-verify.example.com`. */
 export const DNS_VERIFICATION_HOST_LABEL = '_nullsquare-verify';
 
-/** HTTPS file path served at the domain root. */
+/** File path served at the root of the site. */
 export const HTTP_VERIFICATION_WELL_KNOWN_PATH = '/.well-known/null-ai-verification.txt';
 
 /** Required prefix on the TXT value / file body. */
@@ -22,21 +24,62 @@ export interface TargetVerificationInstructions {
   dnsHost: string;
   /** Exact TXT value / file body the user must publish. */
   expectedValue: string;
-  /** Primary HTTPS URL (apex) the file is fetched from. */
+  /** Primary URL the file is fetched from: HTTPS for a name, plain HTTP for an address. */
   httpUrl: string;
-  /** All candidate HTTPS URLs the verifier tries (apex + www). */
+  /** All candidate URLs the verifier tries (for a name: apex + www). */
   httpUrls: string[];
 }
 
-/** Strip protocol / path / port / `www.` so we always work with the apex host. */
+/** The ways a target can be shown to be under someone's control: something only they can publish. */
+export const TARGET_PROOF_METHODS = ['dns_txt', 'http_well_known'] as const;
+export type TargetProofMethod = (typeof TARGET_PROOF_METHODS)[number];
+
+export const isTargetProofMethod = (method: string | null | undefined): method is TargetProofMethod =>
+  TARGET_PROOF_METHODS.some((known) => known === method);
+
+/**
+ * How far a proof reaches. Only whoever runs a DNS zone decides what the names under it are, so a
+ * record there covers every subdomain. A file shows control of the one site that serves it, and
+ * says nothing about `mail.` or `vpn.` beside it. (Certificate authorities draw the same line: no
+ * wildcard certificate for a file.)
+ */
+export const proofCoversSubdomains = (method: string | null | undefined): boolean =>
+  method === 'dns_txt';
+
+/** How often a published proof is looked at again. */
+export const PROOF_RECHECK_HOURS = 24;
+
+/** How long a target stays verified after its proof was first found missing. */
+export const PROOF_GRACE_DAYS = 14;
+
+/**
+ * What a person states by verifying a target. Publishing the token shows control, not the right to
+ * have the target tested; only the person knows that. The dialog shows these words and the audit
+ * log keeps them with the verification, so nobody has to read old code to learn what was agreed.
+ */
+export const TARGET_VERIFICATION_STATEMENT =
+  'By verifying this target you confirm that you own it, or that its owner has authorized you to test its security.';
+
+/**
+ * The host in whatever a person pastes: without protocol, path, port, `www.`, the `*.` that asks for
+ * the subdomains too, or the dot that ends a name in a DNS file.
+ */
 export function normalizeVerificationDomain(domain: string): string {
-  let d = (domain ?? '').trim().toLowerCase();
-  d = d.replace(/^https?:\/\//, '');
-  d = d.split('/')[0].split('?')[0].split('#')[0].split(':')[0];
-  if (d.startsWith('www.')) {
-    d = d.slice(4);
-  }
-  return d;
+  return (domain ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split(/[/?#:]/, 1)[0]
+    .replace(/^(?:\*?\.+)|\.+$/g, '')
+    .replace(/^www\./, '');
+}
+
+const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** A full name with at least one dot, in the form it is stored: lower case, no protocol, no path. */
+export function isDomainName(value: string): boolean {
+  const labels = value.split('.');
+  return value.length <= 253 && labels.length > 1 && labels.every((label) => DOMAIN_LABEL.test(label));
 }
 
 export function dnsVerificationHost(domain: string): string {
@@ -47,9 +90,16 @@ export function expectedVerificationValue(token: string): string {
   return `${VERIFICATION_VALUE_PREFIX}${token}`;
 }
 
-/** Apex first, then `www.` — many sites only serve HTTPS on one of the two. */
-export function httpVerificationUrls(domain: string): string[] {
-  const d = normalizeVerificationDomain(domain);
+/**
+ * Apex first, then `www.` — many sites only serve HTTPS on one of the two. An address is asked over
+ * plain HTTP: hardly any address has a certificate of its own.
+ */
+export function httpVerificationUrls(target: string): string[] {
+  const address = singleAddressOf(target);
+  if (address) {
+    return [`http://${address}${HTTP_VERIFICATION_WELL_KNOWN_PATH}`];
+  }
+  const d = normalizeVerificationDomain(target);
   if (!d) {
     return [];
   }
@@ -57,12 +107,12 @@ export function httpVerificationUrls(domain: string): string[] {
 }
 
 export function buildTargetVerificationInstructions(
-  domain: string,
+  target: string,
   token: string,
 ): TargetVerificationInstructions {
-  const httpUrls = httpVerificationUrls(domain);
+  const httpUrls = httpVerificationUrls(target);
   return {
-    dnsHost: dnsVerificationHost(domain),
+    dnsHost: dnsVerificationHost(target),
     expectedValue: expectedVerificationValue(token),
     httpUrl: httpUrls[0] ?? '',
     httpUrls,

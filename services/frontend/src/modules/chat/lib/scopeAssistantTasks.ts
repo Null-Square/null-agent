@@ -1,89 +1,67 @@
 import type { CellIconName } from '@null-ai/design-tokens/ui';
 
-export type ScopeAssistantTaskId =
-  | 'scope_overview'
-  | 'explain_findings'
-  | 'prioritize_fixes'
-  | 'latest_run'
-  | 'exposure_triage'
-  | 'compliance_gaps'
-  | 'asset_coverage'
-  | 'next_assessment'
-  | 'report_summary';
-
 export type ScopeAssistantTask = {
-  id: ScopeAssistantTaskId;
+  id: string;
+  /** Names the place the question is about. */
+  icon: CellIconName;
   title: string;
-  description: string;
   prompt: string;
 };
 
-/** The brand glyph for each ask — it names the place the question is about. */
-export const SCOPE_TASK_GLYPHS: Record<ScopeAssistantTaskId, CellIconName> = {
-  scope_overview: 'scope',
-  explain_findings: 'findings',
-  prioritize_fixes: 'threat',
-  latest_run: 'runs',
-  exposure_triage: 'threat',
-  compliance_gaps: 'compliance',
-  asset_coverage: 'assets',
-  next_assessment: 'pentest',
-  report_summary: 'reports',
-};
-
+/** Questions worth asking about a scope, one click away. */
 export const SCOPE_ASSISTANT_TASKS: ScopeAssistantTask[] = [
   {
     id: 'scope_overview',
-    title: 'Scope overview',
-    description: 'Targets, rules, recent activity, and gaps.',
-    prompt: 'Give me a concise overview of this scope: targets, verification status, rules of engagement, recent activity, and the biggest gaps.',
+    icon: 'scope',
+    title: 'Overview of this scope',
+    prompt: 'Give me a short overview of this scope: its targets and whether they are verified, its rules, what happened recently, and the biggest gaps.',
   },
   {
-    id: 'explain_findings',
-    title: 'Explain risks',
-    description: 'Plain-language risk and priority.',
-    prompt: 'Explain the current open risks for this scope in plain language and tell me which ones matter most.',
+    id: 'explain_risks',
+    icon: 'findings',
+    title: 'Explain the open risks',
+    prompt: 'Explain the open risks of this scope in plain language, and tell me which ones matter most.',
   },
   {
     id: 'prioritize_fixes',
-    title: 'Prioritize fixes',
-    description: 'Urgency, impact, and next remediation.',
-    prompt: 'Prioritize the remediation work for this scope and group it by urgency, expected impact, and owner-friendly next steps.',
+    icon: 'threat',
+    title: 'What to fix first',
+    prompt: 'Put the fixes for this scope in order: how urgent each one is, what it prevents, and what the next step is.',
   },
   {
-    id: 'latest_run',
-    title: 'Latest run',
-    description: 'What changed and what needs follow-up.',
-    prompt: 'Summarize the latest assessment run for this scope, including what changed and what needs follow-up.',
+    id: 'latest_assessment',
+    icon: 'runs',
+    title: 'The latest assessment',
+    prompt: 'Summarize the latest assessment of this scope: what is new since the one before, and what still needs attention.',
   },
   {
-    id: 'exposure_triage',
-    title: 'Worth verifying',
-    description: 'Which advisory matches are worth a run.',
-    prompt: 'Which of the current advisory matches on this scope are worth spending a verification run on, and why?',
+    id: 'exposures',
+    icon: 'exposures',
+    title: 'Known vulnerabilities to check',
+    prompt: 'Which of the known vulnerabilities that may affect this scope are worth checking with an assessment, and why?',
   },
   {
     id: 'compliance_gaps',
-    title: 'Compliance gaps',
-    description: 'Controls still missing evidence.',
-    prompt: 'Which compliance controls for this scope still need evidence, and what would satisfy each one?',
+    icon: 'compliance',
+    title: 'Missing compliance evidence',
+    prompt: 'Which compliance controls of this scope still need evidence, and what would satisfy each of them?',
   },
   {
-    id: 'asset_coverage',
-    title: 'Coverage gaps',
-    description: 'What has not been tested yet.',
-    prompt: 'Which assets in this scope have not been tested recently, and where are the biggest coverage gaps?',
+    id: 'coverage',
+    icon: 'assets',
+    title: 'What was not tested yet',
+    prompt: 'Which assets of this scope have not been tested recently, and where are the biggest gaps?',
   },
   {
     id: 'next_assessment',
+    icon: 'pentest',
     title: 'What to test next',
-    description: 'A goal for the next assessment.',
-    prompt: 'Based on what is known about this scope, propose a focused goal for the next assessment and say why it is the highest-value thing to test.',
+    prompt: 'From what is known about this scope, suggest a goal for the next assessment and say why it is the most useful one.',
   },
   {
-    id: 'report_summary',
-    title: 'Write a summary',
-    description: 'An exec-ready read of where things stand.',
-    prompt: 'Write a concise executive summary of this scope: posture, the most serious open risks, and what we are doing about them.',
+    id: 'summary',
+    icon: 'reports',
+    title: 'Summary for management',
+    prompt: 'Write a short summary of this scope for management: where it stands, the most serious open risks, and what is being done about them.',
   },
 ];

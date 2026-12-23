@@ -25,10 +25,13 @@ import {
 } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { AssetKindBadge } from './components/AssetKindBadge';
 import { AssetExposuresTab } from '@/modules/exposures/ui/components/AssetExposuresTab';
 
@@ -44,7 +47,7 @@ function compactFindingTag(values: Array<string | null | undefined>, prefix: str
 const sectionLabel = (label: string, count: number) => (
   <span className="flex items-baseline gap-2.5">
     {label}
-    <span className="font-mono text-[12px] font-normal tabular-nums text-muted-foreground/50">{count}</span>
+    <span className="font-mono text-[12px] font-normal tabular-nums text-muted-foreground">{count}</span>
   </span>
 );
 
@@ -80,22 +83,13 @@ function ScanCoverage({ coverage }: { coverage: AssetScanCoverage | null }) {
   );
 }
 
-type AssetDetailPageProps = {
-  backPath?: string;
-  backLabel?: string;
-  notFoundActionLabel?: string;
-};
-
-export default function AssetDetailPage({
-  backPath = '/assets',
-  backLabel = 'Back to Assets',
-  notFoundActionLabel = 'Return to Inventory',
-}: AssetDetailPageProps) {
+export default function AssetDetailPage() {
   const { scopes } = useScope();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const paths = useAppPaths();
-  const { data: asset, isLoading } = useAssetDetailQuery(id ?? '');
+  const assetQuery = useAssetDetailQuery(id ?? '');
+  const asset = assetQuery.data;
   const { data: services } = useAssetServicesQuery(id ?? '');
   const { data: endpoints } = useAssetEndpointsQuery(id ?? '');
   const { data: findings } = useAssetFindingsQuery(id ?? '');
@@ -105,25 +99,11 @@ export default function AssetDetailPage({
   const { data: allRuns } = useRunsQuery({ scopeId: asset?.scopeId }, { enabled: Boolean(asset?.scopeId) });
   const [activeTab, setActiveTab] = useState('overview');
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        <span className="ns-live-mark mr-3" aria-hidden />
-        Loading asset
-      </div>
-    );
-  }
+  usePageTitle(asset?.value);
 
-  if (!asset) {
-    return (
-      <div className="flex min-h-[80vh] flex-col items-center justify-center gap-4 bg-background">
-        <p className="text-lg font-semibold text-foreground">Asset not found</p>
-        <Link to={backPath} className="text-sm font-medium text-primary hover:underline">
-          {notFoundActionLabel}
-        </Link>
-      </div>
-    );
-  }
+  const backLink = <DetailBackLink label="Assets" onClick={() => navigate(listAsLeft(paths.assetsList))} />;
+
+  if (!asset) return <RecordPlaceholder kind="asset" icon="assets" backLink={backLink} query={assetQuery} />;
 
   const scopeName = scopes.find((scope) => scope.id === asset.scopeId)?.name ?? asset.scopeId ?? 'Unknown Scope';
   const severityCounts = (findings ?? []).reduce<Record<string, number>>((acc, finding) => {
@@ -140,7 +120,7 @@ export default function AssetDetailPage({
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label={backLabel} onClick={() => navigate(backPath)} />}
+      backLink={backLink}
       displayId={`ID ${String(asset.id).split('-')[0]}`}
       // No rail. An asset has no verb of its own — tracking moved to the agent —
       // so a rail here could only restate the overview. Its four facts live in

@@ -105,7 +105,6 @@ describe('HTTP contracts - profile', () => {
       formData: { domain: 'example.com' },
       scopeId: null,
       targetId: null,
-      targetSnapshot: 'example.com',
       updatedAt: '2026-03-28T00:00:00.000Z',
     };
     mocks.upsertProfile.mockResolvedValue(profileRecord({ preferences: { onboardingProgress } }));

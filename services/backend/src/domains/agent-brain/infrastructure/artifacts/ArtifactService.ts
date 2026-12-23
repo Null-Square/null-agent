@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
-import * as fs from 'fs';
 import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import { type SessionState, type SessionArtifact } from '../../domain/types';
 import type { ArtifactServicePort } from '../../ports';
 import { type SessionStore } from '../../application/core/SessionStore';
@@ -12,25 +12,13 @@ import { logger } from '@/shared/logger';
 import { CompletionBlockedError } from '../../domain/errors';
 import type { SessionTraceRecorder } from '../telemetry';
 import { createTimelineEntry } from '../../application/orchestration/utils/timelineEntries';
-import { isStagingNoiseArtifactPath } from '@/shared/utils/artifact-path-filters';
-import {
-    remoteExecAdapter,
-    type RemoteExecAdapter,
-} from '@/domains/security-ops/runners/RemoteExecAdapter';
-import {
-    isScopeRunnerBinding,
-    resolveRunnerSessionBinding,
-    resolveRunnerWorkspaceKey,
-} from '@/domains/security-ops/runners/runnerSession';
+import { isStagingNoiseArtifactPath, normalizeArtifactRelativePath } from '@/shared/utils/artifact-path-filters';
 import { shouldRequireReportForSession } from '../../domain/workers/workerContracts';
-
-const REMOTE_ARTIFACT_BASE_PATHS = ['summary.md', 'report.md', '.artifacts'] as const;
 
 export class ArtifactService implements ArtifactServicePort {
     private readonly storageRoot: string;
     private readonly summaryFileName = 'summary.md';
     private readonly reportFileName = 'report.md';
-    // REMOVED Dec 2025: keepLocalCopy - debug mirror feature removed
     private readonly log = logger.child({ scope: 'ArtifactService' });
 
     constructor(
@@ -39,41 +27,26 @@ export class ArtifactService implements ArtifactServicePort {
         storageRoot?: string,
         private readonly s3?: { bucket: string; client: S3StorageService },
         private readonly config?: ResolvedConfig,
-        private readonly remoteExec: RemoteExecAdapter = remoteExecAdapter,
     ) {
         const resolvedRoot = storageRoot ?? config?.workspace.artifactStorageRoot;
         this.storageRoot = resolvedRoot
             ? path.resolve(process.cwd(), resolvedRoot)
             : path.resolve(process.cwd(), 'storage', 'artifacts');
-        // REMOVED Dec 2025: keepLocalCopy - debug mirror feature removed
-        this.ensureStorageRoot();
-    }
-
-    private ensureStorageRoot(): void {
-        if (!fs.existsSync(this.storageRoot)) {
-            fs.mkdirSync(this.storageRoot, { recursive: true });
-        }
     }
 
     /**
-     * Save artifacts using explicit output contract (Dec 2025).
-     * 
-     * PROVIDER-ALIGNED: Like Codex/Claude, only persist explicit outputs:
+     * Saves the outputs a session names, and nothing else:
      * 1. Mandatory: summary.md, report.md (root-level)
      * 2. Allowlist: .artifacts/** directory
      * 3. Optional: files listed in .artifacts/publish.json manifest
-     * 
-     * This replaces recursive workspace scanning which was noisy and unpredictable.
      */
     async saveArtifacts(session: SessionState): Promise<void> {
         this.log.debug({ sessionId: session.id }, 'Saving artifacts for session (explicit contract)');
-        await this.syncRemoteArtifactsIntoWorkspace(session);
 
-        // CHANGED Dec 2025: Use explicit output contract instead of recursive scanning
         const sessionArtifacts = await this.collectExplicitArtifacts(session);
-        this.ensureSyntheticSummary(session, sessionArtifacts);
+        await this.ensureSyntheticSummary(session, sessionArtifacts);
         // derive summary/report before mutating paths for S3
-        this.applyArtifactDerivedState(session, sessionArtifacts);
+        await this.applyArtifactDerivedState(session, sessionArtifacts);
         if (this.s3) {
             await this.uploadToS3(session.id, sessionArtifacts);
         }
@@ -176,60 +149,23 @@ export class ArtifactService implements ArtifactServicePort {
      * 3. Optional: files listed in .artifacts/publish.json manifest
      */
     private async collectExplicitArtifacts(session: SessionState): Promise<SessionArtifact[]> {
-        if (!session.workspaceDir || !fs.existsSync(session.workspaceDir)) {
+        const { workspaceDir } = session;
+        if (!workspaceDir || !(await fs.exists(workspaceDir))) {
             return [];
         }
 
+        const names = [
+            this.summaryFileName,
+            this.reportFileName,
+            ...(await this.listArtifactsFolder(workspaceDir)),
+            ...(await this.readPublishManifest(workspaceDir)),
+        ];
+        const stagingDir = path.join(this.storageRoot, session.id);
+        await fs.mkdir(stagingDir, { recursive: true });
         const artifacts: SessionArtifact[] = [];
-        const sessionStorageDir = path.join(this.storageRoot, session.id);
-
-        if (!fs.existsSync(sessionStorageDir)) {
-            fs.mkdirSync(sessionStorageDir, { recursive: true });
-        }
-
-        // 1. Always collect: summary.md, report.md (mandatory files)
-        const mandatoryFiles = [this.summaryFileName, this.reportFileName];
-        for (const fileName of mandatoryFiles) {
-            const srcPath = path.join(session.workspaceDir, fileName);
-            if (fs.existsSync(srcPath)) {
-                const artifact = this.stageArtifact(srcPath, fileName, sessionStorageDir);
-                if (artifact) artifacts.push(artifact);
-            }
-        }
-
-        // 2. Allowlist: .artifacts/** directory
-        const artifactsDir = path.join(session.workspaceDir, '.artifacts');
-        if (fs.existsSync(artifactsDir) && fs.statSync(artifactsDir).isDirectory()) {
-            const allowlistArtifacts = this.scanArtifactsDirectory(artifactsDir, session.workspaceDir, sessionStorageDir);
-            artifacts.push(...allowlistArtifacts);
-        }
-
-        // 3. Optional: files listed in .artifacts/publish.json manifest
-        const manifestPath = path.join(artifactsDir, 'publish.json');
-        if (fs.existsSync(manifestPath)) {
-            try {
-                const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-                const includeList: string[] = manifest.include ?? [];
-                for (const relativePath of includeList) {
-                    // Skip mandatory files (already collected)
-                    if (mandatoryFiles.includes(relativePath)) continue;
-                    // Skip .artifacts paths (already collected via allowlist)
-                    if (relativePath.startsWith('.artifacts/') || relativePath.startsWith('.artifacts\\')) continue;
-                    
-                    const srcPath = path.join(session.workspaceDir, relativePath);
-                    if (fs.existsSync(srcPath)) {
-                        const stat = fs.statSync(srcPath);
-                        if (!stat.isFile()) continue;
-                        if (isStagingNoiseArtifactPath(relativePath, { sizeBytes: stat.size })) {
-                            continue;
-                        }
-                        const artifact = this.stageArtifact(srcPath, relativePath, sessionStorageDir);
-                        if (artifact) artifacts.push(artifact);
-                    }
-                }
-            } catch (err) {
-                this.log.warn({ err, sessionId: session.id }, 'Failed to parse .artifacts/publish.json manifest');
-            }
+        for (const name of names) {
+            const artifact = await this.stageArtifact(workspaceDir, name, stagingDir);
+            if (artifact) artifacts.push(artifact);
         }
 
         this.log.info(
@@ -240,168 +176,85 @@ export class ArtifactService implements ArtifactServicePort {
         return artifacts;
     }
 
-    private async syncRemoteArtifactsIntoWorkspace(session: SessionState): Promise<void> {
-        const remoteRunner = this.resolveRemoteRunnerId(session);
-        if (!remoteRunner || !session.workspaceDir || !fs.existsSync(session.workspaceDir)) {
-            return;
+    /**
+     * What .artifacts/publish.json lists beyond the files that are published anyway. The agent writes that
+     * file, so names that lead out of the workspace are dropped here.
+     */
+    private async readPublishManifest(workspaceDir: string): Promise<string[]> {
+        const manifestPath = path.join(workspaceDir, '.artifacts', 'publish.json');
+        if (!(await fs.exists(manifestPath))) {
+            return [];
         }
-
         try {
-            const workspaceKey = resolveRunnerWorkspaceKey(session);
-            const baseArtifacts = await this.remoteExec.fetchArtifacts({
-                runnerId: remoteRunner,
-                sessionId: session.id,
-                workspaceKey,
-                paths: [...REMOTE_ARTIFACT_BASE_PATHS],
-            });
-            this.persistRemoteArtifacts(session.workspaceDir, baseArtifacts);
-
-            const manifestPath = path.join(session.workspaceDir, '.artifacts', 'publish.json');
-            if (!fs.existsSync(manifestPath)) {
-                return;
-            }
-
-            const includePaths = this.readPublishManifest(manifestPath);
-            if (includePaths.length === 0) {
-                return;
-            }
-
-            const publishedArtifacts = await this.remoteExec.fetchArtifacts({
-                runnerId: remoteRunner,
-                sessionId: session.id,
-                workspaceKey,
-                paths: includePaths,
-            });
-            this.persistRemoteArtifacts(session.workspaceDir, publishedArtifacts);
-        } catch (error) {
-            this.log.warn({ err: error, sessionId: session.id }, 'Remote artifact sync skipped');
-        }
-    }
-
-    private persistRemoteArtifacts(workspaceDir: string, artifacts: Map<string, Buffer>): void {
-        if (artifacts.size === 0) {
-            return;
-        }
-
-        const workspaceRoot = path.resolve(workspaceDir);
-        for (const [relativePath, content] of artifacts.entries()) {
-            const normalized = relativePath.trim().replace(/\\/g, '/').replace(/^\/+/, '');
-            if (!normalized) {
-                continue;
-            }
-
-            const destination = path.resolve(workspaceRoot, normalized);
-            if (
-                destination !== workspaceRoot &&
-                !destination.startsWith(`${workspaceRoot}${path.sep}`)
-            ) {
-                this.log.warn({ path: relativePath }, 'Ignoring remote artifact outside workspace');
-                continue;
-            }
-
-            try {
-                fs.mkdirSync(path.dirname(destination), { recursive: true });
-                fs.writeFileSync(destination, content);
-            } catch (error) {
-                this.log.warn({ err: error, path: normalized }, 'Failed to persist remote artifact file');
-            }
-        }
-    }
-
-    private readPublishManifest(manifestPath: string): string[] {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-            const include = Array.isArray(parsed?.include) ? parsed.include : [];
-            const seen = new Set<string>();
-            const filtered: string[] = [];
+            const manifest: unknown = JSON.parse(await fs.readFile(manifestPath, 'utf-8'));
+            const include = this.isRecord(manifest) && Array.isArray(manifest.include) ? manifest.include : [];
+            const names = new Set<string>();
             for (const entry of include) {
                 if (typeof entry !== 'string') continue;
-                const candidate = entry.trim().replace(/\\/g, '/').replace(/^\/+/, '');
-                if (!candidate || candidate.startsWith('.artifacts/')) continue;
-                if (candidate === this.summaryFileName || candidate === this.reportFileName) continue;
-                if (seen.has(candidate)) continue;
-                seen.add(candidate);
-                filtered.push(candidate);
+                const name = path.posix.normalize(normalizeArtifactRelativePath(entry));
+                if (name === '..' || name.startsWith('../')) {
+                    this.log.warn({ path: entry }, 'Ignoring published file outside the workspace');
+                    continue;
+                }
+                if (name === '.' || name.startsWith('.artifacts/')) continue;
+                if (name === this.summaryFileName || name === this.reportFileName) continue;
+                names.add(name);
             }
-            return filtered;
+            return [...names];
         } catch (error) {
-            this.log.warn({ err: error, manifestPath }, 'Failed to parse remote publish manifest');
+            this.log.warn({ err: error, manifestPath }, 'Failed to parse .artifacts/publish.json manifest');
             return [];
         }
     }
 
-    private resolveRemoteRunnerId(session: SessionState): string | null {
-        const binding = resolveRunnerSessionBinding(session);
-        return isScopeRunnerBinding(binding) ? binding.runnerId : null;
-    }
-
-    /**
-     * Recursively scan .artifacts directory (allowlist only).
-     */
-    private scanArtifactsDirectory(dir: string, workspaceDir: string, sessionStorageDir: string): SessionArtifact[] {
-        const artifacts: SessionArtifact[] = [];
-        
-        try {
-            const entries = fs.readdirSync(dir);
-            for (const entry of entries) {
-                // Skip the publish.json manifest itself
-                if (entry === 'publish.json') continue;
-                
-                const fullPath = path.join(dir, entry);
-                const stat = fs.statSync(fullPath);
-                
-                if (stat.isDirectory()) {
-                    // Recurse into subdirectories within .artifacts
-                    artifacts.push(...this.scanArtifactsDirectory(fullPath, workspaceDir, sessionStorageDir));
-                } else if (stat.isFile()) {
-                    const relativePath = path.relative(workspaceDir, fullPath);
-                    if (isStagingNoiseArtifactPath(relativePath, { sizeBytes: stat.size })) {
-                        continue;
-                    }
-                    const artifact = this.stageArtifact(fullPath, relativePath, sessionStorageDir);
-                    if (artifact) artifacts.push(artifact);
-                }
-            }
-        } catch (err) {
-            this.log.warn({ err, dir }, 'Failed to scan .artifacts directory');
+    /** The files below .artifacts, except the manifest and leftovers of the tools. */
+    private async listArtifactsFolder(workspaceDir: string): Promise<string[]> {
+        const folder = path.join(workspaceDir, '.artifacts');
+        if (!(await fs.exists(folder))) {
+            return [];
         }
-        
-        return artifacts;
+        const files = await fs.listFiles(folder, {
+            skip: (name) => path.posix.basename(name) === 'publish.json',
+            unreadable: (error, dir) => this.log.warn({ err: error, dir }, 'Failed to scan .artifacts directory'),
+        });
+        return files.map((file) => `.artifacts/${file.relativePath}`);
     }
 
     /**
      * Stage a single file to the session storage directory and create artifact record.
      */
-    private stageArtifact(srcPath: string, relativePath: string, sessionStorageDir: string): SessionArtifact | null {
+    private async stageArtifact(
+        workspaceDir: string,
+        name: string,
+        stagingDir: string,
+    ): Promise<SessionArtifact | null> {
         try {
-            const stat = fs.statSync(srcPath);
-            if (!stat.isFile()) return null;
+            const source = fs.pathInside(workspaceDir, name);
+            const found = await fs.stat(source);
+            if (!found.isFile() || isStagingNoiseArtifactPath(name, { sizeBytes: found.size })) return null;
 
             // Maintain directory structure in storage
-            const destPath = path.join(sessionStorageDir, relativePath);
-            const destDir = path.dirname(destPath);
-
-            if (!fs.existsSync(destDir)) {
-                fs.mkdirSync(destDir, { recursive: true });
-            }
-
-            fs.copyFileSync(srcPath, destPath);
+            const staged = fs.pathInside(stagingDir, name);
+            await fs.mkdir(path.dirname(staged), { recursive: true });
+            await fs.copyFile(source, staged);
 
             return {
                 id: randomUUID(),
-                filePath: path.relative(this.storageRoot, destPath),
-                originalName: relativePath,
-                fileType: path.extname(srcPath).slice(1) || 'txt',
-                sizeBytes: stat.size,
+                filePath: path.relative(this.storageRoot, staged),
+                originalName: name,
+                fileType: path.extname(name).slice(1) || 'txt',
+                sizeBytes: (await fs.stat(staged)).size,
                 createdAt: Date.now(),
             };
         } catch (err) {
-            this.log.warn({ err, srcPath, relativePath }, 'Failed to stage artifact');
+            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+                this.log.warn({ err, workspaceDir, name }, 'Failed to stage artifact');
+            }
             return null;
         }
     }
 
-    private applyArtifactDerivedState(session: SessionState, artifacts: SessionArtifact[]): void {
+    private async applyArtifactDerivedState(session: SessionState, artifacts: SessionArtifact[]): Promise<void> {
         const summaryArtifact = this.findArtifact(artifacts, this.summaryFileName);
         const reportArtifact = this.findArtifact(artifacts, this.reportFileName);
 
@@ -425,7 +278,7 @@ export class ArtifactService implements ArtifactServicePort {
         session.flags.artifacts = artifactFlags;
 
         if (summaryArtifact) {
-            const summaryContent = this.readArtifactContent(summaryArtifact);
+            const summaryContent = await this.readArtifactContent(summaryArtifact);
             if (typeof summaryContent === 'string') {
                 session.summary = summaryContent;
             }
@@ -457,7 +310,7 @@ export class ArtifactService implements ArtifactServicePort {
         const localCandidate = artifact.localPath ?? artifact.filePath;
         const absolutePath = path.join(this.storageRoot, localCandidate);
         try {
-            const raw = fs.readFileSync(absolutePath, 'utf-8');
+            const raw = await fs.readFile(absolutePath, 'utf-8');
             return this.truncate(raw, this.config?.trace.artifactMaxChars ?? 20_000);
         } catch (error) {
             this.log.warn({ err: error, path: absolutePath }, 'Failed to read artifact content');
@@ -515,7 +368,6 @@ export class ArtifactService implements ArtifactServicePort {
         if (!this.s3) return;
         await this.s3.client.ensureBucket();
 
-        // REMOVED Dec 2025: localMirrorPath - debug mirror feature removed
         let failed = false;
 
         for (const artifact of artifacts) {
@@ -529,10 +381,8 @@ export class ArtifactService implements ArtifactServicePort {
                 artifact.bucket = this.s3.bucket;
                 artifact.localPath = originalPath;
 
-                // REMOVED Dec 2025: debug mirror feature (keepLocalCopy/localMirrorPath)
-
                 // Always clean staging files after S3 upload (staging is internal)
-                fs.rmSync(absolutePath, { force: true });
+                await fs.rm(absolutePath, { force: true });
             } else {
                 failed = true;
                 this.log.warn(
@@ -543,17 +393,7 @@ export class ArtifactService implements ArtifactServicePort {
         }
 
         // Clean up empty session directory in staging after uploads
-        const sessionStorageDir = path.join(this.storageRoot, sessionId);
-        try {
-            if (fs.existsSync(sessionStorageDir)) {
-                const remaining = fs.readdirSync(sessionStorageDir);
-                if (remaining.length === 0) {
-                    fs.rmdirSync(sessionStorageDir);
-                }
-            }
-        } catch {
-            // Ignore cleanup errors
-        }
+        await fs.rmdir(path.join(this.storageRoot, sessionId)).catch(() => undefined);
 
         if (failed) {
             throw new Error('artifact_upload_failed');
@@ -746,12 +586,12 @@ export class ArtifactService implements ArtifactServicePort {
         );
     }
 
-    private ensureSyntheticSummary(session: SessionState, artifacts: SessionArtifact[]): void {
+    private async ensureSyntheticSummary(session: SessionState, artifacts: SessionArtifact[]): Promise<void> {
         const hasSummary = artifacts.some((a) => a.originalName.toLowerCase() === this.summaryFileName);
         if (!hasSummary && session.summary) {
             const summaryPath = path.join(this.storageRoot, session.id, this.summaryFileName);
-            fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-            fs.writeFileSync(summaryPath, session.summary, 'utf-8');
+            await fs.mkdir(path.dirname(summaryPath), { recursive: true });
+            await fs.writeFile(summaryPath, session.summary);
             artifacts.push({
                 id: `${session.id}-summary`,
                 filePath: path.relative(this.storageRoot, summaryPath),

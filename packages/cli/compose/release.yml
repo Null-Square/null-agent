@@ -5,7 +5,7 @@
 # third-party tools under their own licences (see NOTICE), so no prebuilt copy is published. It is
 # named for the version, so an upgrade builds the new one instead of reusing the old.
 #
-# The CLI sets NULL_AI_VERSION and NULL_AI_SOURCE; `!reset` needs Docker Compose 2.24 or later.
+# The CLI sets NULL_AI_VERSION and NULL_AI_SOURCE.
 services:
   backend:
     image: ghcr.io/null-square/null-ai-server:${NULL_AI_VERSION:?set by the null-ai CLI}

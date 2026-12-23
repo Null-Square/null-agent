@@ -1,7 +1,7 @@
 import { ConfigService } from '@/config/configService';
 import type { ResolvedConfig } from '@/config/configTypes';
+import { resolveProcessRole } from '@/config/processRole';
 import AgentSessionHistoryService from '@/domains/agent-brain/infrastructure/history/agentSessionHistoryService';
-import { getNetworkSettings } from '@/domains/platform/settings/networkSettings';
 import { getRuntimeSettings } from '@/domains/platform/settings/runtimeSettings';
 import { getSandboxSettings } from '@/domains/platform/settings/sandboxSettings';
 import { getTraceSettings } from '@/domains/platform/settings/traceSettings';
@@ -39,7 +39,6 @@ import { SessionJournalRecoveryService } from '@/domains/agent-brain/application
 import { SessionLifecycleService } from '@/domains/agent-brain/application/services/SessionLifecycleService';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SESSION_RETENTION_INTERVAL_MS } from '@/config/timeouts';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { AdvisoryRepository } from '@/domains/security-ops/advisories/AdvisoryRepository';
 import { AdvisorySyncService } from '@/domains/security-ops/advisories/AdvisorySyncService';
@@ -66,6 +65,8 @@ import { createAgentRepositories } from '@/app/services/agent/agentRepositories'
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import { db } from '@/db/client';
 import { withPostgresAdvisoryLock } from '@/db/postgresAdvisoryLock';
+import { RecheckTargetProofs } from '@/domains/security-ops/scopes/RecheckTargetProofs';
+import { repeat } from './repeat';
 import { runs } from '@/db/schema';
 import { inArray } from 'drizzle-orm';
 import { mapStreamEventToTimelineEntries } from '@/domains/agent-brain/application/orchestration/utils/timelineEntries';
@@ -75,8 +76,6 @@ import {
 } from '@/domains/security-ops/findings/FindingDispositionVerificationWorker';
 import { abortLiveRunSessions } from '@/domains/security-ops/runs/cancelLiveRunSessions';
 import { RunControlSignalListener } from '@/domains/security-ops/runs/RunControlSignal';
-import { loadCloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
-import { CapacityLeaseService } from '@/domains/security-ops/runs/scheduling/CapacityLeaseService';
 import {
   SystemRecoveryWorker,
   createSystemRecoveryRepositories,
@@ -103,7 +102,6 @@ export type AppContext = {
   orchestrator: OrchestratorAdapter;
   sandboxProfileRegistry: SandboxProfileRegistry;
   redis?: { ping: () => Promise<unknown> } | undefined;
-  networkSettings: Awaited<ReturnType<typeof getNetworkSettings>>;
   sandboxSettings: Awaited<ReturnType<typeof getSandboxSettings>>;
   runtimeSettings: Awaited<ReturnType<typeof getRuntimeSettings>>;
   traceSettings: Awaited<ReturnType<typeof getTraceSettings>>;
@@ -283,9 +281,8 @@ export const createAppContext = async (
   const effectiveConfig = configService.get();
   const envConfig = configService.getEnv();
   const isDev = envConfig.NODE_ENV !== 'production';
-  const [networkSettings, sandboxSettings, runtimeSettings, traceSettings] =
+  const [sandboxSettings, runtimeSettings, traceSettings] =
     await Promise.all([
-      getNetworkSettings(),
       getSandboxSettings(),
       getRuntimeSettings(),
       getTraceSettings(),
@@ -317,10 +314,7 @@ export const createAppContext = async (
     persistSessions: options.persistSessions,
   });
 
-  const appRole = envConfig.APP_ROLE ?? 'api';
-  const enableWorkers =
-    typeof envConfig.ENABLE_WORKERS === 'boolean' ? envConfig.ENABLE_WORKERS : appRole === 'worker';
-  const cloudSchedulingConfig = loadCloudRunSchedulingConfig(process.env, effectiveConfig.sandbox);
+  const { appRole, enableWorkers } = resolveProcessRole(envConfig);
   const agentSessionHistoryService = new AgentSessionHistoryService(effectiveConfig);
 
   const [
@@ -375,9 +369,9 @@ export const createAppContext = async (
 
   ensureS3Buckets(s3Bundle);
   if (enableWorkers) {
+    // The app stays usable without a sandbox. Whoever starts an assessment is told, and it is looked for again.
     await sandboxPort.preflight().catch((err) => {
-      logger.error({ err }, '[AppContext] Sandbox preflight failed');
-      throw err;
+      logger.error({ err }, '[AppContext] The sandbox is not ready; assessments cannot start until it is');
     });
 
     // Clean up orphan containers from previous backend crashes/restarts
@@ -539,19 +533,11 @@ export const createAppContext = async (
     // Stale session detection is now handled by orchestrator timeouts
     // and periodic dead session cleanup above
 
-    // No Redis health checks needed - Redis is no longer used
-    logger.info('[AppContext] Redis removed - using PostgreSQL-only storage');
-
-
     // If sandbox fails, tool execution will fail fast and user can retry
-
-    // Over-engineered Active→Archived→Deleted lifecycle removed per GPT 5.2 research
-    // Simple retention: session TTL + ON DELETE CASCADE handles cleanup
 
     if (isWorkerRole) {
       const securityOpsOrgService = new OrganizationService(db);
       const securityOpsScopeService = new ScopeService(db);
-      const securityOpsRunnerService = new RunnerService(db);
       const securityOpsRunSkillContextService = new RunSkillContextService();
       const securityOpsWorkspaceProjectionService = new WorkspaceProjectionService(db);
       const securityOpsRepositories = createAgentRepositories();
@@ -577,11 +563,9 @@ export const createAppContext = async (
         agentServices.policyFacade,
       );
       const failedEventService = new FailedEventService(db);
-      const capacityLeaseService = new CapacityLeaseService(db, cloudSchedulingConfig);
       const startRunService = new StartRunService({
         runService: securityOpsRunService,
         scopeService: securityOpsScopeService,
-        runnerService: securityOpsRunnerService,
         sessionService: securityOpsSessionService,
         agentServices,
         sessionRepository: securityOpsSessionRepository,
@@ -591,10 +575,6 @@ export const createAppContext = async (
         // must close, so an exposure is answered by an assessment the customer
         // already bought rather than decaying into an unread notification.
         exposureLeadInjector: new ExposureLeadInjector(db),
-        cloudScheduling: {
-          config: cloudSchedulingConfig,
-          leases: capacityLeaseService,
-        },
       });
       startRunServiceRef = startRunService;
 
@@ -605,8 +585,6 @@ export const createAppContext = async (
         replans: recoveryRepositories.replans,
         runService: securityOpsRunService,
         startRunService,
-        leases: capacityLeaseService,
-        config: cloudSchedulingConfig,
         agentServices,
         journalRecovery: new SessionJournalRecoveryService(
           sessionEventJournal,
@@ -707,26 +685,17 @@ export const createAppContext = async (
         }),
       });
 
-      // Phase 6: evaluate due automations every 60 seconds.
-      let automationTickInFlight = false;
-      const automationEvaluationInterval = setInterval(() => {
-        if (automationTickInFlight) {
-          return;
+      repeat(lifecycle, { label: 'Automations', everyMs: 60_000 }, async () => {
+        const { errors } = await automationService.evaluateDueAutomations();
+        if (errors.length > 0) {
+          logger.error({ errors }, '[Automations] Evaluation completed with errors');
         }
-        automationTickInFlight = true;
-        void automationService
-          .evaluateDueAutomations()
-          .then((result) => {
-            if (result.errors.length > 0) {
-              logger.error({ errors: result.errors }, '[Automations] Evaluation completed with errors');
-            }
-          })
-          .catch((err) => logger.error({ err }, '[Automations] Evaluation tick failed'))
-          .finally(() => {
-            automationTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(automationEvaluationInterval);
+      });
+
+      // Owning a domain is not for ever: every published proof is looked at again once a day.
+      const targetProofs = new RecheckTargetProofs(db);
+      repeat(lifecycle, { label: 'TargetProofs', everyMs: 60 * 60_000, firstAfterMs: 2 * 60_000 }, () =>
+        withPostgresAdvisoryLock(db.$client, 'scopes:target-proofs', () => targetProofs.run()));
 
       // Threat Watch: sync advisories, match them against customer inventory,
       // and age out stale matches.
@@ -749,6 +718,7 @@ export const createAppContext = async (
         const fingerprintRefresh = new RefreshFingerprintJob(
           db,
           new ComponentInventoryService(db),
+          securityOpsScopeService,
         );
         const threatWatchCycle = new ThreatWatchCycleService(
           db,
@@ -867,101 +837,22 @@ export const createAppContext = async (
         );
       }
 
-      // Phase 5: quarantine stale private runners that stop heartbeating.
-      const runnerQuarantineInterval = setInterval(() => {
-        void securityOpsRunnerService
-          .quarantineStaleRunners()
-          .then(async (quarantined) => {
-            if (quarantined.length > 0) {
-              logger.warn({ count: quarantined.length }, '[Runners] Quarantined stale private runners');
-            }
-
-            for (const runner of quarantined) {
-              const runnerOfflinePayload = {
-                runnerId: runner.id,
-                runnerName: runner.name,
-                status: 'quarantined',
-                lastHeartbeatAt: runner.lastHeartbeatAt?.toISOString() ?? null,
-              };
-              try {
-                await automationService.evaluateEvent(runner.organizationId, {
-                  type: 'runner_offline',
-                  payload: runnerOfflinePayload,
-                });
-              } catch (error) {
-                logger.error(
-                  { err: error, runnerId: runner.id, organizationId: runner.organizationId },
-                  '[Runners] Failed to dispatch runner-offline automation event',
-                );
-                await failedEventService.recordFailure({
-                  organizationId: runner.organizationId,
-                  eventType: 'automation.evaluate_event',
-                  payload: {
-                    channel: 'automation',
-                    source: 'workers.runner_quarantine',
-                    eventType: 'runner_offline',
-                    eventPayload: runnerOfflinePayload,
-                  },
-                  error,
-                });
-              }
-            }
-          })
-          .catch((err) => logger.error({ err }, '[Runners] Failed stale-runner quarantine tick'));
-      }, 60_000);
-      lifecycle.trackInterval(runnerQuarantineInterval);
-
-      // Phase 2.3: retry failed automation/notification events (DLQ) every 60 seconds.
-      let failedEventsTickInFlight = false;
-      const failedEventsRetryInterval = setInterval(() => {
-        if (failedEventsTickInFlight) {
-          return;
+      // Automation and notification events that failed are tried again.
+      repeat(lifecycle, { label: 'FailedEvents', everyMs: 60_000 }, async () => {
+        const summary = await failedEventService.retryDueFailures({ automationService });
+        if (summary.failed > 0 || summary.exhausted > 0) {
+          logger.error({ summary }, '[FailedEvents] Retry cycle completed with failures');
+        } else if (summary.attempted > 0) {
+          logger.info({ summary }, '[FailedEvents] Retry cycle completed');
         }
-        failedEventsTickInFlight = true;
+      });
 
-        void failedEventService
-          .retryDueFailures({
-            automationService,
-          })
-          .then((summary) => {
-            if (summary.failed > 0 || summary.exhausted > 0) {
-              logger.error({ summary }, '[FailedEvents] Retry cycle completed with failures');
-              return;
-            }
-            if (summary.attempted > 0) {
-              logger.info({ summary }, '[FailedEvents] Retry cycle completed');
-            }
-          })
-          .catch((error) => {
-            logger.error({ err: error }, '[FailedEvents] Retry cycle failed');
-          })
-          .finally(() => {
-            failedEventsTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(failedEventsRetryInterval);
-
-      // Phase 2.3.5: reconcile stale active runs every 60 seconds.
       // RunService marks runs failed only after sustained inactivity (60 minutes by default)
       // and only when runtime checks indicate no active processing.
-      let runReconcileTickInFlight = false;
-      const runReconcileInterval = setInterval(() => {
-        if (runReconcileTickInFlight) {
-          return;
-        }
-        runReconcileTickInFlight = true;
-
-        void securityOpsRunService
-          .reconcileAllActiveRuns()
-          .then(() => startRunService.startReadyPhaseRuns())
-          .catch((error) => {
-            logger.error({ err: error }, '[Runs] Active-run reconciliation tick failed');
-          })
-          .finally(() => {
-            runReconcileTickInFlight = false;
-          });
-      }, 60_000);
-      lifecycle.trackInterval(runReconcileInterval);
+      repeat(lifecycle, { label: 'Runs', everyMs: 60_000 }, async () => {
+        await securityOpsRunService.reconcileAllActiveRuns();
+        await startRunService.startReadyPhaseRuns();
+      });
 
       // Retention is lifecycle cleanup. SystemRecoveryWorker owns continuation.
       const { sessionRetentionAdapter } = await import('@/domains/agent-brain/adapters/SessionRetentionAdapter');
@@ -1045,7 +936,6 @@ export const createAppContext = async (
     checkpointManager,
     orchestrator,
     sandboxProfileRegistry,
-    networkSettings,
     sandboxSettings,
     runtimeSettings,
     traceSettings,

@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { ensureSandboxWritableDirectory } from './workspacePermissions';
 
@@ -28,18 +28,6 @@ export const readTextFile = async (filePath: string): Promise<string> =>
 
 export const writeJsonFileEnsuringParent = async (filePath: string, value: unknown): Promise<void> => {
   await writeTextFileEnsuringParent(filePath, JSON.stringify(value, null, 2));
-};
-
-export const copyPathIfPresent = async (sourcePath: string, targetPath: string): Promise<boolean> => {
-  try {
-    await fs.access(sourcePath);
-  } catch {
-    return false;
-  }
-
-  await ensureDirectory(dirnameFsPath(targetPath));
-  await fs.cp(sourcePath, targetPath, { recursive: true });
-  return true;
 };
 
 export const isFilePath = async (filePath: string): Promise<boolean> => {

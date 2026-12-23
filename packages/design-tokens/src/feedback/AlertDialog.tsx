@@ -1,11 +1,15 @@
-
 import React from 'react';
-import { X } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
 
-interface AlertDialogProps {
+import { cn } from '../cn';
+
+export interface AlertDialogProps {
   isOpen: boolean;
+  /** The question, e.g. "Delete this automation?". */
   title: string;
-  description: string;
+  /** What happens if the answer is yes, and what does not. */
+  description: React.ReactNode;
+  /** Repeats the verb of the question: "Delete automation", never "OK". */
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'warning' | 'info';
@@ -13,9 +17,22 @@ interface AlertDialogProps {
   onCancel: () => void;
 }
 
-// Same frame as Modal — header/body/footer, radius 0, the one decided scrim.
-// The confirm button carries the variant's colour; the header doesn't
-// restate it with an icon or a colour-matched border.
+const CONFIRM_CLASS = {
+  danger: 'bg-destructive text-background hover:bg-destructive/90',
+  warning: 'bg-warning text-background hover:bg-warning/90',
+  info: 'bg-primary text-primary-foreground hover:opacity-90',
+};
+
+const actionClass = 'min-h-11 flex-1 px-4 text-sm font-semibold transition-colors';
+
+/**
+ * AlertDialog — asks before something that is hard to undo.
+ *
+ * Same frame as Modal: radius 0, one hairline, the one decided scrim. The
+ * confirm button carries the variant's colour; the header doesn't restate it
+ * with an icon or a colour-matched border. The keyboard lands on Cancel, so a
+ * stray Enter never deletes anything.
+ */
 export const AlertDialog: React.FC<AlertDialogProps> = ({
   isOpen,
   title,
@@ -24,48 +41,44 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({
   cancelLabel = 'Cancel',
   variant = 'danger',
   onConfirm,
-  onCancel
+  onCancel,
 }) => {
-  if (!isOpen) return null;
-
-  const confirmStyle = {
-    danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-    warning: 'bg-warning text-black hover:bg-warning/90',
-    info: 'bg-info text-white hover:bg-info/90',
-  }[variant];
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[5px] animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md border border-border-strong bg-background">
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <span className="font-medium text-foreground">{title}</span>
-          <button onClick={onCancel} className="text-muted-foreground hover:text-foreground">
-            <X size={20} />
-          </button>
-        </div>
+    <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onCancel(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[1100] bg-black/55 backdrop-blur-[5px] animate-in fade-in duration-200" />
+        <Dialog.Content
+          role="alertdialog"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelRef.current?.focus();
+          }}
+          className="fixed left-1/2 top-1/2 z-[1100] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 border border-border-strong bg-background focus:outline-none"
+        >
+          <div className="px-6 pt-6">
+            <Dialog.Title className="text-lg font-semibold tracking-tight text-foreground">{title}</Dialog.Title>
+            <Dialog.Description asChild>
+              <div className="mt-3 text-sm leading-relaxed text-muted-foreground">{description}</div>
+            </Dialog.Description>
+          </div>
 
-        {/* The message is prose, so it's sans, not mono. */}
-        <div className="p-6">
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            {description}
-          </p>
-        </div>
-
-        <div className="flex gap-4 p-4 border-t border-border">
-          <button
-            onClick={onCancel}
-            className="flex-1 py-3 border border-border text-muted-foreground font-medium text-xs hover:bg-ns-elevated hover:text-foreground transition-colors"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            onClick={onConfirm}
-            className={`flex-1 py-3 font-medium text-xs transition-colors ${confirmStyle}`}
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          <div className="mt-6 flex gap-3 border-t border-border p-4">
+            <button
+              ref={cancelRef}
+              type="button"
+              onClick={onCancel}
+              className={cn(actionClass, 'border border-border text-muted-foreground hover:bg-elevated hover:text-foreground')}
+            >
+              {cancelLabel}
+            </button>
+            <button type="button" onClick={onConfirm} className={cn(actionClass, CONFIRM_CLASS[variant])}>
+              {confirmLabel}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 };

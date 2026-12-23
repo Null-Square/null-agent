@@ -222,6 +222,8 @@ export class ExposureVerificationCompletion {
         organizationId: params.organizationId,
         scopeId: context.scopeId,
         creatorUserId: params.userId,
+        actorUserId: params.userId,
+        historyNote: 'A known weakness was tested here, and it works.',
         assetId: context.assetId,
         sourceKind: 'advisory_verification',
         sourceKey: `threat-watch:${context.exposureMatchId}`,

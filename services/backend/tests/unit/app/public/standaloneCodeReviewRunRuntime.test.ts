@@ -59,7 +59,7 @@ describe('StandaloneCodeReviewRunRuntime live controls', () => {
       },
       services: {
         sessionStore: { abortCurrentTurnAsync, recordStopRequestedAsync },
-        agentEngine: { stopSandbox },
+        agentEngine: { stopSandbox, removeRunSandboxes: vi.fn().mockResolvedValue(undefined) },
       },
       sessionRepository: { setBlockedReason },
       runService: {
@@ -156,7 +156,7 @@ describe('StandaloneCodeReviewRunRuntime live controls', () => {
           setAsync: vi.fn().mockResolvedValue(undefined),
           cleanupRunWorkspaceAsync,
         },
-        agentEngine: { stopSandbox },
+        agentEngine: { stopSandbox, removeRunSandboxes: vi.fn().mockResolvedValue(undefined) },
       },
       sessionRepository: {
         listIdsByRunId: vi.fn().mockResolvedValue(['session-1']),

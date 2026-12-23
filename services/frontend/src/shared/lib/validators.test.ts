@@ -7,9 +7,6 @@ describe('validateSession', () => {
       id: 'sess-1',
       createdAt: '123',
       updatedAt: '456',
-      executionTarget: 'scope_runner',
-      runnerId: 'runner-1',
-      runnerName: 'Private Runner',
       usage: {
         promptTokens: '10',
         totalTokens: '20',
@@ -18,8 +15,6 @@ describe('validateSession', () => {
 
     expect(session.createdAt).toBe(123);
     expect(session.updatedAt).toBe(456);
-    expect(session.executionTarget).toBe('scope_runner');
-    expect(session.runnerName).toBe('Private Runner');
     expect(session.usage?.promptTokens).toBe(10);
     expect(session.usage?.totalTokens).toBe(20);
   });

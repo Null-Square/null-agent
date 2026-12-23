@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'child_process';
+import { createHash, randomUUID } from 'crypto';
 import type { Readable, Writable } from 'stream';
 import { promisify } from 'util';
 import path from 'path';
@@ -16,17 +17,53 @@ const positiveInteger = (value: unknown): number | undefined => {
   return candidate === undefined ? undefined : Math.max(1, Math.floor(candidate));
 };
 
+/** On every volume that `createFolderVolumes` makes, so that the unused ones can be found. */
+const FOLDER_VOLUME_LABEL = 'nullai.sandbox=true';
+
+/** Docker reads the value of `--mount` as one line of CSV. */
+const mountValue = (fields: string[]): string =>
+  fields.map((field) => (/[",\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field)).join(',');
+
+/** Every command in a container carries this, and so does each program it starts: `<session>/<command>`. */
+const COMMAND_VARIABLE = 'NULL_AI_COMMAND';
+
+const commandLabel = (options: ExecOptions): string =>
+  `${options.sessionId ?? ''}/${options.commandId ?? randomUUID()}`;
+
+/** Ends what carries a label that starts with `$1`. It looks again, for a program may start another meanwhile. */
+const END_COMMANDS_SCRIPT = `
+for look in 1 2 3 4 5; do
+  ended=
+  for process in /proc/[0-9]*; do
+    tr '\\0' '\\n' < "$process/environ" 2>/dev/null | grep -q "^${COMMAND_VARIABLE}=$1" || continue
+    kill -KILL "\${process#/proc/}" 2>/dev/null && ended=1
+  done
+  [ "$ended" ] || exit 0
+done`;
+
 const DOCKER_CONTROL_TIMEOUT_MS = 15_000;
 const DOCKER_STATS_TIMEOUT_MS = 5_000;
 const DOCKER_TRANSFER_TIMEOUT_MS = 60_000;
 const DOCKER_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+/** A folder of this computer that a container gets. */
+export type DockerMount = {
+  source: string;
+  target: string;
+  readOnly?: boolean;
+  /**
+   * Gives the container only this folder below `source`. Docker looks it up without leaving `source`, so a
+   * sandbox that can write there cannot swap it for a link to this computer's files.
+   */
+  folder?: string;
+};
 
 export type DockerCreateOptions = {
   image: string;
   name: string;
   network: NamespaceAttachment;
   readonlyRootfs: boolean;
-  mounts?: Array<{ source: string; target: string; readOnly?: boolean }>;
+  mounts?: DockerMount[];
   env?: Record<string, string>;
   labels?: Record<string, string>;
   user?: string;
@@ -54,7 +91,7 @@ export class DockerDriver {
   constructor(private readonly log: (message: string) => void) { }
 
   async create(options: DockerCreateOptions): Promise<string> {
-    const args = this.buildRunArgs(options);
+    const args = this.buildRunArgs(options, await this.createFolderVolumes(options));
     this.log(`docker ${args.join(' ')}`);
     const { stdout } = await this.runDocker(args, DOCKER_TRANSFER_TIMEOUT_MS);
     const containerId = stdout.trim();
@@ -118,7 +155,7 @@ export class DockerDriver {
    */
   async listByLabel(labelKey: string, labelValue?: string): Promise<SandboxListEntry[]> {
     const filter = labelValue ? `${labelKey}=${labelValue}` : labelKey;
-    const args = ['ps', '-a', '--filter', `label=${filter}`, '--format', '{{json .}}'];
+    const args = ['ps', '-a', '--no-trunc', '--filter', `label=${filter}`, '--format', '{{json .}}'];
     this.log(`docker ${args.join(' ')}`);
     const { stdout } = await this.runDocker(args);
 
@@ -137,21 +174,6 @@ export class DockerDriver {
         }
       })
       .filter(Boolean);
-  }
-
-  async restart(containerId: string): Promise<void> {
-    this.log(`docker restart ${containerId}`);
-    await this.runDocker(['restart', containerId]);
-  }
-
-  async pause(containerId: string): Promise<void> {
-    this.log(`docker pause ${containerId}`);
-    await this.runDocker(['pause', containerId]);
-  }
-
-  async unpause(containerId: string): Promise<void> {
-    this.log(`docker unpause ${containerId}`);
-    await this.runDocker(['unpause', containerId]);
   }
 
   /**
@@ -201,22 +223,27 @@ export class DockerDriver {
     }
   }
 
+  /**
+   * Ends commands in the container, with everything they started: all of a session (`<session>/`) or one
+   * (`<session>/<command>`). Ending the docker client that waits for a command leaves the command running.
+   */
+  async endCommands(containerId: string, label: string): Promise<void> {
+    try {
+      await this.runDocker(['exec', containerId, 'sh', '-c', END_COMMANDS_SCRIPT, 'sh', label]);
+    } catch (error: unknown) {
+      this.log(`could not end the commands ${label} in ${containerId}: ${toSafeError(error).message}`);
+    }
+  }
+
   async exec(containerId: string, options: ExecOptions): Promise<ExecResult> {
-    const command = this.buildExecCommand(options);
-    const args = ['exec', '-i'];
-
-    if (options.user) {
-      args.push('--user', options.user);
+    if (options.signal?.aborted) {
+      return {
+        exitCode: 1, stdout: '', stderr: '', bytesOut: 0, bytesErr: 0,
+        timedOut: false, aborted: true, abortReason: 'Aborted by operator',
+      };
     }
-
-    if (options.env) {
-      for (const [key, value] of Object.entries(options.env)) {
-        args.push('-e', `${key}=${value}`);
-      }
-    }
-
-    args.push(containerId, 'bash', '-lc', command);
-
+    const label = commandLabel(options);
+    const args = this.buildExecArgs('-i', containerId, label, options);
     this.log(`docker ${args.join(' ')}`);
 
     return new Promise<ExecResult>((resolve) => {
@@ -234,13 +261,14 @@ export class DockerDriver {
         if (timeoutHandle) {
           clearTimeout(timeoutHandle);
         }
-        if (abortHandler && options.signal) {
-          options.signal.removeEventListener('abort', abortHandler);
-        }
+        options.signal?.removeEventListener('abort', abortHandler);
       };
 
-      const finish = (code: number | null) => {
+      const finish = async (code: number | null) => {
         cleanup();
+        if (timedOut || aborted) {
+          await this.endCommands(containerId, label);
+        }
         resolve({
           exitCode: code ?? (timedOut || aborted ? 1 : 0),
           stdout,
@@ -275,17 +303,8 @@ export class DockerDriver {
           }, timeoutMs)
           : undefined;
 
-      const abortHandler =
-        options.signal &&
-        ((() => {
-          if (options.signal?.aborted) {
-            stopProcess('Aborted by operator');
-            return undefined;
-          }
-          const handler = () => stopProcess('Aborted by operator');
-          options.signal?.addEventListener('abort', handler, { once: true });
-          return handler;
-        })() as (() => void) | undefined);
+      const abortHandler = () => stopProcess('Aborted by operator');
+      options.signal?.addEventListener('abort', abortHandler, { once: true });
 
       child.stdout?.on('data', (data: Buffer) => {
         const chunk = data.toString('utf8');
@@ -308,31 +327,17 @@ export class DockerDriver {
 
       child.on('error', (error) => {
         stderr += (stderr ? '\n' : '') + error.message;
-        finish(null);
+        void finish(null);
       });
 
       child.on('close', (code) => {
-        finish(code);
+        void finish(code);
       });
     });
   }
 
   async execDetached(containerId: string, options: ExecOptions): Promise<void> {
-    const command = this.buildExecCommand(options);
-    const args = ['exec', '-d'];
-
-    if (options.user) {
-      args.push('--user', options.user);
-    }
-
-    if (options.env) {
-      for (const [key, value] of Object.entries(options.env)) {
-        args.push('-e', `${key}=${value}`);
-      }
-    }
-
-    args.push(containerId, 'bash', '-lc', command);
-
+    const args = this.buildExecArgs('-d', containerId, commandLabel(options), options);
     this.log(`docker ${args.join(' ')}`);
     await this.runDocker(args);
   }
@@ -347,13 +352,7 @@ export class DockerDriver {
     return spawn('docker', args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   }
 
-  async copyToContainer(containerId: string, options: DockerCopyOptions): Promise<void> {
-    const source = this.normalizeHostPath(options.hostPath);
-    const target = `${containerId}:${options.containerPath}`;
-    this.log(`docker cp ${source} ${target}`);
-    await this.runDocker(['cp', source, target], DOCKER_TRANSFER_TIMEOUT_MS);
-  }
-
+  /** Copies as `docker cp` does: a link in the container arrives as a link, whatever it points to. */
   async copyFromContainer(containerId: string, options: DockerCopyOptions): Promise<void> {
     const source = `${containerId}:${options.containerPath}`;
     const target = this.normalizeHostPath(options.hostPath);
@@ -392,8 +391,44 @@ export class DockerDriver {
     return null;
   }
 
-  private buildRunArgs(options: DockerCreateOptions): string[] {
-    const args: string[] = ['run', '-d', '--rm', '--name', options.name];
+  /**
+   * Docker looks a folder up safely only inside a volume, so the folder above it becomes one: a second name
+   * for the same files, by which the container's `--mount` finds it. Returns the volumes by their source.
+   */
+  private async createFolderVolumes(options: DockerCreateOptions): Promise<Map<string, string>> {
+    const volumes = new Map<string, string>();
+    for (const { source, folder } of options.mounts ?? []) {
+      if (folder === undefined || volumes.has(source)) continue;
+      const name = `${options.name}-${createHash('sha256').update(source).digest('hex').slice(0, 12)}`;
+      await this.runDocker([
+        'volume', 'create', '--driver', 'local',
+        '--opt', 'type=none', '--opt', 'o=bind', '--opt', `device=${this.normalizeVolumePath(source)}`,
+        '--label', FOLDER_VOLUME_LABEL,
+        name,
+      ]);
+      volumes.set(source, name);
+    }
+    return volumes;
+  }
+
+  /** Removes volumes whose container is gone. They are names only: the files in the folders stay. */
+  async removeUnusedFolderVolumes(olderThanMs: number): Promise<number> {
+    const listed = await this.runDocker([
+      'volume', 'ls', '--quiet', '--filter', 'dangling=true', '--filter', `label=${FOLDER_VOLUME_LABEL}`,
+    ]);
+    const names = listed.stdout.split('\n').map((name) => name.trim()).filter(Boolean);
+    if (names.length === 0) return 0;
+    const { stdout } = await this.runDocker(['volume', 'inspect', ...names]);
+    const unused = (JSON.parse(stdout) as Array<{ Name: string; CreatedAt?: string }>)
+      .filter(({ CreatedAt }) => Date.now() - Date.parse(CreatedAt ?? '') > olderThanMs)
+      .map(({ Name }) => Name);
+    if (unused.length > 0) await this.runDocker(['volume', 'rm', ...unused]);
+    return unused.length;
+  }
+
+  private buildRunArgs(options: DockerCreateOptions, folderVolumes: Map<string, string>): string[] {
+    // `--init` clears away what a command leaves behind when it ends; otherwise it counts as a process for good.
+    const args: string[] = ['run', '-d', '--rm', '--init', '--name', options.name];
 
     if (typeof options.network === 'string') {
       args.push('--network', options.network);
@@ -463,6 +498,17 @@ export class DockerDriver {
 
     if (options.mounts) {
       for (const mount of options.mounts) {
+        if (mount.folder !== undefined) {
+          args.push('--mount', mountValue([
+            'type=volume',
+            `src=${folderVolumes.get(mount.source)}`,
+            `volume-subpath=${mount.folder}`,
+            `dst=${mount.target}`,
+            'volume-nocopy',
+            ...(mount.readOnly ? ['readonly'] : []),
+          ]));
+          continue;
+        }
         const suffix = mount.readOnly ? ':ro' : '';
         args.push('-v', `${this.normalizeVolumePath(mount.source)}:${mount.target}${suffix}`);
       }
@@ -490,12 +536,18 @@ export class DockerDriver {
     return args;
   }
 
-  private buildExecCommand(options: ExecOptions): string {
-    if (options.cwd) {
-      const escapedCwd = this.escapeShellArg(options.cwd);
-      return `cd ${escapedCwd} && ${options.cmd}`;
-    }
-    return options.cmd;
+  private buildExecArgs(mode: '-i' | '-d', containerId: string, label: string, options: ExecOptions): string[] {
+    const env = { ...options.env, [COMMAND_VARIABLE]: label };
+    return [
+      'exec',
+      mode,
+      ...(options.user ? ['--user', options.user] : []),
+      ...Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+      containerId,
+      'bash',
+      '-lc',
+      options.cwd ? `cd ${this.escapeShellArg(options.cwd)} && ${options.cmd}` : options.cmd,
+    ];
   }
 
   private normalizeVolumePath(volumePath: string): string {

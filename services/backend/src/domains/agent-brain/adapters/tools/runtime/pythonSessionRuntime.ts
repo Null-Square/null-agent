@@ -2,8 +2,8 @@ import { randomUUID } from 'crypto';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import type { ToolResult } from '@/domains/agent-brain/application/tools/runtime/Tool';
-import { findCloudBlockedNetworkTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
-import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
+import { describeOutOfReach, findOutOfReachTargetsInCommand } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { labTargetHosts, privateNetworks } from '@/domains/security-ops/scopes/ownNetwork';
 import { logger } from '@/shared/logger';
 
 export const PYTHON_SESSION_ROOT = '.artifacts/python-session';
@@ -67,9 +67,6 @@ const normalizeTimeoutMs = (value: unknown): number => {
 
 const sanitizeSessionKey = (value: string): string =>
   value.trim().replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) || 'session';
-
-const isSecurityOpsCloudSession = (flags: Record<string, unknown> | undefined): boolean =>
-  resolveRunnerSessionBindingFromFlags(flags).executionTarget === 'cloud';
 
 const readSecurityOpsRunId = (flags: Readonly<Record<string, unknown>> | undefined): string | null => {
   const securityops = isRecord(flags?.securityops) ? flags.securityops : undefined;
@@ -307,10 +304,21 @@ class OobHelper:
         return rows
 
 
+def out_of_reach(targets):
+    return (
+        f"The sandbox does not reach private or reserved addresses ({targets}) unless the person names them in "
+        "NULL_AI_PRIVATE_NETWORKS. Leave them out, and say in the report what was not tested because of it."
+    )
+
+
 class RawHttpSender:
-    def __init__(self, workspace, cloud_private_block=False):
+    def __init__(self, workspace, own_network=None):
         self.workspace = workspace
-        self.cloud_private_block = bool(cloud_private_block)
+        # Without own_network nothing is refused here; sandbox-gateway decides alone.
+        self.refuses_private = own_network is not None
+        named = own_network or {}
+        self.named_hosts = {str(host).lower() for host in named.get("hosts", [])}
+        self.named_networks = [ipaddress.ip_network(value, strict=False) for value in named.get("networks", [])]
 
     def _rel(self, path):
         return self.workspace.rel(path)
@@ -319,6 +327,8 @@ class RawHttpSender:
         try:
             ip = ipaddress.ip_address(ip_text)
         except Exception:
+            return None
+        if any(ip in network for network in self.named_networks):
             return None
         if (
             ip.is_private
@@ -335,27 +345,18 @@ class RawHttpSender:
         return None
 
     def _enforce_target_policy(self, host, port):
-        if not self.cloud_private_block:
+        if not self.refuses_private or host.lower() in self.named_hosts:
             return
         literal = self._blocked_ip_reason(host)
         if literal:
-            raise PermissionError(
-                f"Cloud execution cannot target private or reserved network addresses ({literal}). "
-                "Select an attached private runner for internal CIDR assessment."
-            )
+            raise PermissionError(out_of_reach(literal))
         if host.lower() == "localhost" or host.lower().endswith(".localhost"):
-            raise PermissionError(
-                "Cloud execution cannot target private or reserved network addresses (localhost). "
-                "Select an attached private runner for internal CIDR assessment."
-            )
+            raise PermissionError(out_of_reach("localhost"))
         for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
             resolved = info[4][0]
             blocked = self._blocked_ip_reason(resolved)
             if blocked:
-                raise PermissionError(
-                    f"Cloud execution cannot target private or reserved network addresses ({blocked}). "
-                    "Select an attached private runner for internal CIDR assessment."
-                )
+                raise PermissionError(out_of_reach(blocked))
 
     def _prepare_requests(self, raw_request=None, raw_request_base64=None, requests=None):
         if requests:
@@ -605,7 +606,7 @@ class PythonSession:
         self.started_at = now_iso()
         self.execution_count = 0
         self.stop_requested = False
-        self.raw_sender = RawHttpSender(self.workspace, config.get("cloud_private_block") is True)
+        self.raw_sender = RawHttpSender(self.workspace, config.get("own_network"))
         self.http_history = HttpHistoryHelper(self.workspace)
         self.oob = OobHelper(self.workspace)
         self.reset_namespace()
@@ -632,7 +633,7 @@ class PythonSession:
         )
 
     def blocked_targets_in_text(self, text):
-        if not self.raw_sender.cloud_private_block:
+        if not self.raw_sender.refuses_private:
             return []
         matches = set()
 
@@ -671,10 +672,7 @@ class PythonSession:
     def enforce_code_target_policy(self, code):
         blocked = self.blocked_targets_in_text(code)
         if blocked:
-            raise PermissionError(
-                "Cloud execution cannot target private or reserved network addresses "
-                f"({', '.join(blocked)}). Select an attached private runner for internal CIDR assessment."
-            )
+            raise PermissionError(out_of_reach(", ".join(blocked)))
 
     def enforce_enumeration_local_only(self, tree):
         if not self.enumeration_local_only:
@@ -1051,7 +1049,7 @@ if __name__ == "__main__":
     main()
 `;
 
-async function ensureSupervisor(ctx: ToolContext, sessionKey: string, cloudPrivateBlock: boolean): Promise<{
+async function ensureSupervisor(ctx: ToolContext, sessionKey: string): Promise<{
   sessionDir: string;
   requestsDir: string;
   resultsDir: string;
@@ -1092,7 +1090,7 @@ async function ensureSupervisor(ctx: ToolContext, sessionKey: string, cloudPriva
         workspace_root: '/workspace',
         session_dir: `/workspace/${sessionDir}`,
         inline_output_limit_chars: INLINE_OUTPUT_LIMIT_CHARS,
-        cloud_private_block: cloudPrivateBlock,
+        own_network: { hosts: [...labTargetHosts()], networks: privateNetworks() },
         enumeration_local_only: enumerationLocalOnly,
         ...(artifactWriteRoot ? { artifact_write_root: artifactWriteRoot } : {}),
         ...(enumerationTaskId
@@ -1183,26 +1181,17 @@ export async function executePythonSession(args: PythonSessionArgs, ctx: ToolCon
     };
   }
 
-  const cloudPrivateBlock = isSecurityOpsCloudSession(session.flags as Record<string, unknown>);
-  if (cloudPrivateBlock && (action === 'exec' || action === 'replay_poc')) {
-    const blockedTargets = findCloudBlockedNetworkTargetsInCommand(action === 'exec' ? code : pocPath);
-    if (blockedTargets.length > 0) {
-      return {
-        ok: false,
-        data: {
-          success: false,
-          error:
-            `Cloud execution cannot target private or reserved network addresses (${blockedTargets.join(', ')}). ` +
-            'Select an attached private runner for internal CIDR assessment.',
-        },
-      };
+  if (action === 'exec' || action === 'replay_poc') {
+    const outOfReach = findOutOfReachTargetsInCommand(action === 'exec' ? code : pocPath);
+    if (outOfReach.length > 0) {
+      return { ok: false, data: { success: false, error: describeOutOfReach(outOfReach) } };
     }
   }
 
   const log = logger.child({ scope: 'python_session', sessionId: ctx.sessionId });
   try {
     const sessionKey = resolveSessionKey(ctx);
-    const dirs = await ensureSupervisor(ctx, sessionKey, cloudPrivateBlock);
+    const dirs = await ensureSupervisor(ctx, sessionKey);
     const requestId = randomUUID();
     const requestPath = `${dirs.requestsDir}/${requestId}.json`;
     const resultPath = `${dirs.resultsDir}/${requestId}.json`;

@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import type { RiskState, RunWorkflowDiscipline } from '@/db/schema';
 import type { TimelineEvent, TimelineService } from '@/domains/agent-brain/infrastructure/telemetry/TimelineService';

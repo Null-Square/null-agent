@@ -56,8 +56,3 @@ export const activityReducer = (
       return state;
   }
 };
-
-export const activitySelectors = {
-  all: (state: ActivityState) => state.entries,
-  latest: (state: ActivityState) => state.entries[state.entries.length - 1],
-};

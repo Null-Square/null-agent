@@ -14,6 +14,7 @@ describe('SessionMessagingController.sendMessage scope ownership gate', () => {
   const enforceRunObservabilityAccess = vi.fn();
   const getExecutionReadModel = vi.fn();
   const getBlockedReason = vi.fn();
+  const startChildWorkers = vi.fn();
 
   const buildController = (session: Record<string, unknown>) =>
     new SessionMessagingController({
@@ -33,6 +34,7 @@ describe('SessionMessagingController.sendMessage scope ownership gate', () => {
       sessionService: {} as never,
       sessionSummaryService: {} as never,
       scopeVerificationGate: { check },
+      workerStartStopPolicy: { startChildWorkers },
       accessControl: { enforceRunObservabilityAccess } as never,
       responseBuilder: { deriveRuntimeState } as never,
       artifactStorageRoot: '/tmp',
@@ -204,6 +206,7 @@ describe('SessionMessagingController.sendMessage scope ownership gate', () => {
       'workbench message accepted',
       'user-1',
     );
+    expect(startChildWorkers).toHaveBeenCalledWith('session-1', 'aborted_by_user');
     expect(processMessage).not.toHaveBeenCalled();
   });
 
@@ -232,9 +235,10 @@ describe('SessionMessagingController.sendMessage scope ownership gate', () => {
       accepted: false,
       desiredExecution: 'running',
       condition: 'executing',
-      message: 'Stop the run before sending a workbench message.',
+      message: 'The agent is working. Stop it first, then write to it.',
     });
     expect(recordInputAndStartRequestedAsync).not.toHaveBeenCalled();
+    expect(startChildWorkers).not.toHaveBeenCalled();
     expect(processMessage).not.toHaveBeenCalled();
   });
 });

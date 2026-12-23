@@ -33,7 +33,10 @@ import type {
   ComplianceFrameworkReadiness,
   ComplianceReadinessControl,
 } from '@/modules/security-ops/types';
+import { describeError } from '@shared/lib/apiError';
+import { formatDay, formatMoment } from '@shared/lib/formatDay';
 import { toastService } from '@shared/services/toastService';
+import { LoadError } from '@shared/ui/LoadState';
 
 import { EvidenceLibrary } from './EvidenceLibrary';
 import { EvidenceUploadModal } from './EvidenceUploadModal';
@@ -279,7 +282,7 @@ function FrameworkDashboard({ framework }: { framework: ComplianceFrameworkReadi
         {inactive > 0
           ? ` ${inactive} control${inactive === 1 ? ' is' : 's are'} not in the active readiness denominator.`
           : ''}
-        {latestCheckAt ? ` Latest check ${new Date(latestCheckAt).toLocaleDateString()}.` : ' No agent check has been recorded yet.'}
+        {latestCheckAt ? ` Latest check ${formatDay(latestCheckAt)}.` : ' No agent check has been recorded yet.'}
       </p>
 
       {/* Only the two outcomes that ask for work carry colour. "Passed" stays
@@ -382,7 +385,6 @@ function ControlList({
               <button
                 type="button"
                 data-group-toggle="true"
-                data-tour={group.controls.some((control) => control.outcome === 'needs_action') ? 'compliance-group-needs-action' : undefined}
                 onClick={() => toggleGroup(group.label)}
                 aria-expanded={!isCollapsed}
                 className="flex flex-1 items-center gap-3 text-left"
@@ -423,9 +425,6 @@ function ControlList({
                 title={(control) => control.title}
                 subtitle={(control) => <ControlMeta control={control} />}
                 rowActionLabel={(control) => `Open control ${control.id}: ${control.title}`}
-                rowAttributes={(control) => ({
-                  'data-tour': control.outcome === 'needs_action' ? 'compliance-control-needs-action' : undefined,
-                })}
                 rowClassName={(control) => (control.monitoring.state === 'excluded' ? 'opacity-75' : undefined)}
                 onRowClick={(control) => onOpenControl(frameworkKey, control.id)}
                 columns={[
@@ -447,7 +446,7 @@ function ControlList({
                       const freshness = control.evidenceFreshness.stale
                         ? 'stale'
                         : latestCheck
-                          ? `checked ${new Date(latestCheck.createdAt).toLocaleDateString()}`
+                          ? `checked ${formatDay(latestCheck.createdAt)}`
                           : 'no check';
                       return (
                         <span className="block font-mono text-[11px] tabular-nums">
@@ -535,7 +534,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
   } | null>(null);
   const [bulkReason, setBulkReason] = useState('');
 
-  const { data: readiness, isLoading } = useComplianceReadinessQuery(activeScopeId);
+  const { data: readiness, isLoading, error, refetch } = useComplianceReadinessQuery(activeScopeId);
   const bulkUpdateControlState = useBulkUpdateComplianceControlStateMutation();
   const frameworks = useMemo(
     () => (readiness?.frameworks ?? []).map(normalizeFramework),
@@ -605,7 +604,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
       exclusionReason: null,
     }, {
       onSuccess: () => toastService.success(`${uniqueControlIds.length} control${uniqueControlIds.length === 1 ? '' : 's'} monitored.`),
-      onError: (error) => toastService.error(error instanceof Error ? error.message : 'Failed to update controls.'),
+      onError: (error) => toastService.error('Could not update the controls', describeError(error)),
     });
   };
 
@@ -627,7 +626,7 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
         setBulkAction(null);
         setBulkReason('');
       },
-      onError: (error) => toastService.error(error instanceof Error ? error.message : 'Failed to update controls.'),
+      onError: (error) => toastService.error('Could not update the controls', describeError(error)),
     });
   };
 
@@ -641,37 +640,48 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
   });
   const statusCount = (outcome: ComplianceControlOutcome) => inView.filter((c) => c.outcome === outcome).length;
 
+  if (error && !readiness) {
+    return (
+      <ListPageShell title="Compliance">
+        <LoadError subject="your controls" error={error} onRetry={() => void refetch()} />
+      </ListPageShell>
+    );
+  }
+
   return (
     <ListPageShell
-      title="Control Readiness"
-      subtitle="Browse framework controls, current outcomes, evidence coverage, and the agent's latest reasoning."
-      metric={{
-        label: 'Snapshot',
-        value: (
-          <span className="text-[13px] font-medium">
-            {readiness?.generatedAt ? new Date(readiness.generatedAt).toLocaleString() : 'Not generated'}
-          </span>
-        ),
-      }}
-      data-tour="compliance-page"
+      title="Compliance"
+      subtitle="Each control of your frameworks, what the agent found, and the evidence behind it."
+      metric={
+        readiness?.generatedAt
+          ? {
+              label: 'Last updated',
+              value: (
+                <span className="text-[13px] font-medium">{formatMoment(readiness.generatedAt)}</span>
+              ),
+            }
+          : undefined
+      }
     >
       {isLoading ? (
         <ListSkeleton label="Reading your controls" />
       ) : frameworks.length === 0 ? (
         <ListEmptyState
           icon="compliance"
-          title="No compliance framework selected"
-          description="Configure a framework in settings to start readiness tracking."
+          title="No framework selected"
+          description="Choose the frameworks this scope has to meet, such as SOC 2 or PCI DSS, and its controls are listed here."
           action={
-            <Button onClick={() => navigate(paths.scopesList)}>Choose frameworks on a scope</Button>
+            <Button onClick={() => navigate(activeScopeId ? paths.scopeDetail(activeScopeId) : paths.scopesList)}>
+              Choose frameworks
+            </Button>
           }
         />
       ) : selectedFramework ? (
         <>
           {/* Framework is context, page mode is depth — both the shared status
               strip, both bone, so the page never grows a second tab language. */}
-          <div className="mb-6 flex flex-col gap-1.5" data-tour="compliance-frameworks">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-muted-foreground/70">
+          <div className="mb-6 flex flex-col gap-1.5">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-muted-foreground">
               Framework
             </span>
             <StatusTabs
@@ -679,7 +689,6 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
               tone="bone"
               value={selectedFramework.key}
               onChange={selectFramework}
-              itemAttributes={(item) => ({ 'data-tour': `compliance-framework-${item.value}` })}
               items={frameworks.map((framework) => ({ value: framework.key, label: framework.label }))}
             />
           </div>
@@ -690,10 +699,9 @@ export default function CompliancePage({ initialPageMode }: { initialPageMode?: 
             tone="bone"
             value={pageMode}
             onChange={(value) => setPageMode(value as PageMode)}
-            itemAttributes={(item) => ({ 'data-tour': `compliance-tab-${item.value}` })}
             items={[
               { value: 'controls', label: 'Controls' },
-              { value: 'evidence', label: 'Evidence Library' },
+              { value: 'evidence', label: 'Evidence' },
             ]}
           />
 

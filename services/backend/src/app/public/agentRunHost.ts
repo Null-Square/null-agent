@@ -1,5 +1,5 @@
 /**
- * Product-neutral host contract for the shared NullSquare agent engine.
+ * Product-neutral host contract for the shared Null AI agent engine.
  *
  * The organizational product and Research Lab own different persistence and
  * scope adapters, but they must launch and observe the same engine. This file

@@ -10,9 +10,6 @@ const makePolicy = (slug: string, sandbox: Record<string, unknown> = {}) =>
   } as any);
 
 describe('PolicyResolver contract', () => {
-  // REMOVED Dec 2025: 'prefers env-specific defaults from config when resolving' test
-  // stageProfile/prodProfile feature removed - single defaultProfile now used for all environments
-
   it('throws when no sandbox policies are configured', async () => {
     const resolver = new PolicyResolver({
       getDefaultPolicy: vi.fn(async () => null),

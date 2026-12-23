@@ -2,7 +2,6 @@ import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } 
 /**
  * Message History Cleanup Regression Tests
  * 
- * P0/P1/P2 FIX (Dec 2025):
  * Verifies control-plane events don't pollute conversation history.
  */
 

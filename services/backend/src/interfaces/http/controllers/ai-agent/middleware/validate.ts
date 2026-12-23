@@ -1,7 +1,6 @@
 import { ZodError, type ZodTypeAny } from 'zod';
 import type { RequestHandler } from 'express';
-import { AppError } from '@/shared/errors';
-import { ERROR_CODES } from '@null-ai/contracts';
+import { AppError, describeInvalidRequest, ERROR_CODES } from '@/shared/errors';
 
 type Schema = ZodTypeAny | undefined;
 
@@ -21,13 +20,11 @@ export const validate = ({
       if (body) req.body = body.parse(req.body);
       next();
     } catch (error) {
-      const zodError = error instanceof ZodError ? error : null;
-      const context = zodError ? { issues: zodError.flatten() } : { error: String(error) };
+      if (!(error instanceof ZodError)) return next(error);
       next(
-        new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'Validation failed', {
-          cause: error instanceof Error ? error : undefined,
-          context,
-          httpStatus: 400,
+        new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, describeInvalidRequest(error), {
+          cause: error,
+          context: { issues: error.flatten() },
         }),
       );
     }

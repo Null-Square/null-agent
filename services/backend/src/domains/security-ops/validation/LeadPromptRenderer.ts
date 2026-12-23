@@ -1,5 +1,7 @@
 import { createHash } from 'crypto';
-import { existsSync, promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
+// eslint-disable-next-line no-restricted-imports -- finds the prompt template that comes with the app
+import { existsSync } from 'fs';
 import path from 'path';
 
 import { SkillLoader, type LoadedSkill, type SkillMetadata } from '@/domains/security-ops/skills/SkillLoader';

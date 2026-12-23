@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import ModelConnect from './ModelConnect';
 
 const api = vi.hoisted(() => ({
@@ -26,12 +27,7 @@ const CLAUDE_MODELS = [
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, statusText: 'OK' });
 
-const refused = (userMessage: string) => ({
-  response: {
-    status: 400,
-    data: { code: 'validation.constraint_violated', message: userMessage, httpStatus: 400, userMessage },
-  },
-});
+const refused = (message: string) => new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, message);
 
 let overview: { connection: Record<string, unknown> | null; providers: typeof PROVIDERS };
 

@@ -1,229 +1,148 @@
-import { useEffect, useState } from 'react';
-import { Button, Input, Label, Modal, ModalFooter, Textarea } from '@null-ai/design-tokens/ui';
-import { Lock } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Button, Input, Modal, ModalContent, ModalFooter, Textarea } from '@null-ai/design-tokens/ui';
 
 import { useCreateScopeAccessMaterialMutation, useUpdateScopeAccessMaterialMutation } from '@/modules/security-ops/api';
-import type { AccessMaterialKind, ScopeAccessMaterial } from '@/modules/security-ops/types';
+import type { AccessMaterialInput, AccessMaterialKind, ScopeAccessMaterial } from '@/modules/security-ops/types';
+import { describeError } from '@shared/lib/apiError';
+import { Field, FormError } from '@shared/ui/FormField';
 
-interface Props {
-  isOpen: boolean;
+interface AccessMaterialEditorModalProps {
   onClose: () => void;
   scopeId: string;
-  material?: ScopeAccessMaterial;
   kind: AccessMaterialKind;
+  /** The entry to change. Without it, the form adds a new one. */
+  material?: ScopeAccessMaterial;
 }
 
-export function AccessMaterialEditorModal({
-  isOpen,
-  onClose,
-  scopeId,
-  material,
-  kind,
-}: Props) {
-  const isEditing = Boolean(material);
-  const createMutation = useCreateScopeAccessMaterialMutation();
-  const updateMutation = useUpdateScopeAccessMaterialMutation();
+interface KindForm {
+  noun: string;
+  /** What the entry is called, where that is not fixed by its kind. */
+  name?: { label: string; placeholder: string };
+  secret: { label: string; placeholder?: string };
+}
 
-  // The kit input is already theme-aware through tokens — this file kept two
-  // hand-written palettes for it, one of them with a white pill and a shadow.
-  const inputClass = 'h-11';
-  
-  const labelClass = 'mb-2 block text-sm font-medium text-foreground';
+const FORMS: Record<AccessMaterialKind, KindForm> = {
+  login_credential: {
+    noun: 'sign-in',
+    name: { label: 'Username or email', placeholder: 'tester@example.com' },
+    secret: { label: 'Password' },
+  },
+  custom_header: {
+    noun: 'header',
+    name: { label: 'Header', placeholder: 'Authorization' },
+    secret: { label: 'Value', placeholder: 'Bearer …' },
+  },
+  bearer_token: { noun: 'bearer token', secret: { label: 'Token' } },
+  cookie_session: {
+    noun: 'session cookie',
+    secret: { label: 'Cookie header', placeholder: 'session=…' },
+  },
+};
 
-  // Credential fields
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+const toInput = (kind: AccessMaterialKind, name: string, secret: string | undefined): AccessMaterialInput => {
+  switch (kind) {
+    case 'login_credential': return { kind, username: name, password: secret };
+    case 'custom_header': return { kind, headerName: name, headerValue: secret };
+    case 'bearer_token': return { kind, token: secret };
+    case 'cookie_session': return { kind, cookieHeader: secret };
+  }
+};
 
-  // Header fields
-  const [headerName, setHeaderName] = useState('');
-  const [headerValue, setHeaderValue] = useState('');
+const parseHosts = (value: string): string[] =>
+  value.split(/[,\s]+/).filter((host) => host.length > 0);
 
-  // Shared
-  const [notes, setNotes] = useState('');
-  const [hosts, setHosts] = useState('');
+/** Adds or changes one login or header. The stored secret never comes back, so an empty one means "keep it". */
+export function AccessMaterialEditorModal({ onClose, scopeId, kind, material }: AccessMaterialEditorModalProps) {
+  const { noun, name: nameForm, secret: secretForm } = FORMS[kind];
+  const create = useCreateScopeAccessMaterialMutation();
+  const update = useUpdateScopeAccessMaterialMutation();
 
-  const parseHosts = (value: string): string[] =>
-    value
-      .split(/[,\n]/)
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
+  const [name, setName] = useState(material?.username ?? material?.headerName ?? '');
+  const [secret, setSecret] = useState('');
+  const [hosts, setHosts] = useState(material?.appliesToHosts.join(', ') ?? '');
+  const [notes, setNotes] = useState(material?.notes ?? '');
 
-  useEffect(() => {
+  const canSubmit = Boolean((!nameForm || name.trim()) && (material || secret.trim()));
+  const { error, isPending } = material ? update : create;
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const input = {
+      ...toInput(kind, name.trim(), secret.trim() || undefined),
+      notes: notes.trim(),
+      appliesToHosts: parseHosts(hosts),
+    };
     if (material) {
-      setUsername(material.username ?? '');
-      setHeaderName(material.headerName ?? '');
-      setNotes(material.notes ?? '');
-      setHosts(material.appliesToHosts.join(', '));
+      update.mutate({ scopeId, materialId: material.id, input }, { onSuccess: onClose });
     } else {
-      setUsername('');
-      setHeaderName('');
-      setNotes('');
-      setHosts('');
+      create.mutate({ scopeId, input }, { onSuccess: onClose });
     }
-    setPassword('');
-    setHeaderValue('');
-  }, [isOpen, material]);
-
-  const isPending = createMutation.isPending || updateMutation.isPending;
-  const isCredential = kind === 'login_credential';
-
-  const title = isEditing
-    ? `Edit ${isCredential ? 'Credential' : 'Header'}`
-    : `New ${isCredential ? 'Credential' : 'Header'}`;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (isEditing && material) {
-      // Update
-      if (isCredential) {
-        await updateMutation.mutateAsync({
-          scopeId,
-          materialId: material.id,
-          kind: 'login_credential',
-          username: username.trim() || undefined,
-          password: password.trim() || undefined,
-          notes: notes.trim() || undefined,
-          appliesToHosts: parseHosts(hosts),
-        });
-      } else {
-        await updateMutation.mutateAsync({
-          scopeId,
-          materialId: material.id,
-          kind: material.kind,
-          headerName: headerName.trim() || undefined,
-          headerValue: headerValue.trim() || undefined,
-          notes: notes.trim() || undefined,
-          appliesToHosts: parseHosts(hosts),
-        });
-      }
-    } else {
-      // Create
-      if (isCredential) {
-        await createMutation.mutateAsync({
-          scopeId,
-          kind: 'login_credential',
-          username: username.trim(),
-          password: password.trim(),
-          notes: notes.trim() || undefined,
-          appliesToHosts: parseHosts(hosts),
-        });
-      } else {
-        await createMutation.mutateAsync({
-          scopeId,
-          kind: 'custom_header',
-          headerName: headerName.trim(),
-          headerValue: headerValue.trim(),
-          notes: notes.trim() || undefined,
-          appliesToHosts: parseHosts(hosts),
-        });
-      }
-    }
-    onClose();
   };
 
   return (
-    <Modal 
-      isOpen={isOpen} 
-      onClose={onClose} 
-      title={title} 
-      size="md"
-    >
+    <Modal isOpen onClose={onClose} title={material ? `Edit ${noun}` : `Add a ${noun}`} size="md">
       <form onSubmit={handleSubmit}>
-        {/* Info Banner */}
-        <div className="mx-6 mb-8 mt-6 flex items-center gap-3 border-l-2 border-border py-2 pl-4">
-          <Lock className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {isEditing 
-              ? 'Sensitive fields are masked. Leave blank to keep existing encrypted values.' 
-              : 'All materials are encrypted at rest and never transmitted in plain text.'}
-          </p>
-        </div>
+        <ModalContent>
+          <div className="grid gap-6 sm:grid-cols-2">
+            {nameForm ? (
+              <Field label={nameForm.label}>
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={nameForm.placeholder}
+                    autoComplete="off"
+                    autoFocus
+                  />
+                )}
+              </Field>
+            ) : null}
 
-        {/* Fields */}
-        <div className="px-6 pb-1 space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8">
-            {isCredential ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label className={labelClass}>Username/Email</Label>
-                  <Input 
-                    required 
-                    value={username} 
-                    onChange={(e) => setUsername(e.target.value)} 
-                    placeholder="tester@example.com" 
-                    className={inputClass} 
-                    autoFocus 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className={labelClass}>Password</Label>
-                  <Input 
-                    type="password" 
-                    required={!isEditing} 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    placeholder={isEditing ? '••••••••' : 'Secret password'} 
-                    className={inputClass} 
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <Label className={labelClass}>Header Name</Label>
-                  <Input 
-                    required 
-                    value={headerName} 
-                    onChange={(e) => setHeaderName(e.target.value)} 
-                    placeholder="Authorization" 
-                    className={inputClass} 
-                    autoFocus 
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className={labelClass}>Header Value</Label>
-                  <Input 
-                    type="password" 
-                    required={!isEditing} 
-                    value={headerValue} 
-                    onChange={(e) => setHeaderValue(e.target.value)} 
-                    placeholder={isEditing ? '••••••••' : 'Bearer eyJhbG...'} 
-                    className={inputClass} 
-                  />
-                </div>
-              </>
-            )}
-            
-            <div className="space-y-1.5 md:col-span-2">
-              <Label className={labelClass}>Bound Host(s) (optional)</Label>
+            <Field label={secretForm.label} hint={material ? 'Leave it empty to keep the one that is stored.' : undefined}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="password"
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                  placeholder={material ? '••••••••' : secretForm.placeholder}
+                  autoComplete="new-password"
+                  autoFocus={!nameForm}
+                />
+              )}
+            </Field>
+          </div>
+
+          <Field label="Only for these hosts (optional)" hint="Separate several with a comma. Without any, it is used for the whole scope.">
+            {(id) => (
               <Input
+                id={id}
                 value={hosts}
                 onChange={(e) => setHosts(e.target.value)}
-                placeholder="e.g. app.target.net, *.target.net"
-                className={inputClass}
+                placeholder="app.example.com, *.example.com"
               />
-            </div>
+            )}
+          </Field>
 
-            <div className="space-y-1.5 md:col-span-2">
-              <Label className={labelClass}>Notes (optional)</Label>
+          <Field label="Notes (optional)">
+            {(id) => (
               <Textarea
+                id={id}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="When/where to use this material"
-                className="min-h-[100px] resize-none p-4"
+                placeholder="An account with the editor role. Sign in at /admin."
               />
-            </div>
-          </div>
-        </div>
+            )}
+          </Field>
 
-        {/* Footer */}
+          <FormError>{error ? describeError(error) : null}</FormError>
+        </ModalContent>
+
         <ModalFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={isPending}>
-            {isPending ? 'Saving' : isEditing ? 'Update' : 'Save material'}
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={!canSubmit} loading={isPending}>
+            {material ? 'Save changes' : `Add ${noun}`}
           </Button>
         </ModalFooter>
       </form>

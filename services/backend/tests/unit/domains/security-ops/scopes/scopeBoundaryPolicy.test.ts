@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   decideScopeNamespace,
   decideScopeTargetRef,
+  describeTargetReach,
+  scopeRootOf,
   scopeRuleContains,
 } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 
@@ -30,6 +32,25 @@ describe('scopeBoundaryPolicy', () => {
     });
     expect(decideScopeTargetRef({ targetRef: 'https://api.payments.example.com', roots, exclusions }).allowed).toBe(false);
     expect(decideScopeTargetRef({ targetRef: 'https://shop.example.com', roots, exclusions }).allowed).toBe(true);
+  });
+
+  it('lets a name reach as far as its proof does', () => {
+    const allows = (verificationMethod: string | null, targetRef: string) =>
+      decideScopeTargetRef({
+        targetRef,
+        roots: [scopeRootOf({ type: 'domain', value: 'example.com', verificationMethod })],
+      }).allowed;
+
+    expect(allows('dns_txt', 'https://api.example.com')).toBe(true);
+    for (const method of ['http_well_known', 'lab', 'none', null]) {
+      expect(allows(method, 'https://example.com/login')).toBe(true);
+      expect(allows(method, 'https://www.example.com')).toBe(true);
+      expect(allows(method, 'https://api.example.com')).toBe(false);
+      expect(allows(method, 'https://www.api.example.com')).toBe(false);
+    }
+    expect(describeTargetReach({ type: 'domain', value: 'example.com', verificationMethod: 'dns_txt' })).toMatch(/every subdomain/);
+    expect(describeTargetReach({ type: 'domain', value: 'example.com', verificationMethod: 'http_well_known' })).toMatch(/this host only/);
+    expect(describeTargetReach({ type: 'cidr', value: '10.0.0.0/16' })).toBe('cidr');
   });
 
   it('requires direct IP activity to be covered by a CIDR instead of a domain fallback', () => {

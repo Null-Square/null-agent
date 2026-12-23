@@ -69,7 +69,6 @@ maybeDescribe('FindingDispositionVerificationWorker integration', () => {
       id: scopeId,
       organizationId,
       name: 'Worker scope',
-      executionNetwork: 'external',
       status: 'active',
     });
     await harness.db.insert(scopeTargets).values({
@@ -170,10 +169,7 @@ maybeDescribe('FindingDispositionVerificationWorker integration', () => {
         run,
         sessionId: run.sessionId!,
         phaseId: randomUUID(),
-        policySlug: 'test',
         warnings: [],
-        runner: null,
-        runnerName: null,
         idempotentReplay: Boolean(existing),
       };
     };
@@ -208,6 +204,7 @@ maybeDescribe('FindingDispositionVerificationWorker integration', () => {
           },
           agentEngine: {
             stopSandbox: async () => undefined,
+            removeRunSandboxes: async () => undefined,
           },
         } as unknown as AgentApiServices,
         sessionRepository: {
@@ -313,67 +310,6 @@ maybeDescribe('FindingDispositionVerificationWorker integration', () => {
     });
     expect(launcher.launchCalls).toBe(1);
     expect(runCount?.count).toBe(1);
-  });
-
-  it('durably links a verification while its cloud Run waits without a session', async () => {
-    const fixture = await seed();
-    const service = new FindingDispositionVerificationService(harness.db);
-    const requested = await service.request({
-      organizationId: fixture.organizationId,
-      findingId: fixture.findingId,
-      requestedByUserId: fixture.userId,
-      requestedState: 'resolved',
-      requestKey: 'queued-cloud-link',
-    });
-    const launcher = buildWorkerDeps(3);
-    launcher.deps.startRunService.startFindingDispositionVerificationRun = async (params) => {
-      const [run] = await harness.db.insert(runs).values({
-        organizationId: params.orgId,
-        scopeId: params.scopeId,
-        userId: params.userId,
-        sessionId: null,
-        executorSessionId: null,
-        goal: 'Queued finding verification',
-        workflowDiscipline: 'pentest',
-        status: 'queued',
-        trigger: 'event',
-        executionTarget: 'cloud',
-        idempotencyKey: params.launchKey,
-        queuedAt: new Date(),
-        eligibleAt: new Date(),
-        capacityWaitReason: 'waiting_for_admission',
-      }).returning();
-      return {
-        run,
-        sessionId: null,
-        phaseId: null,
-        policySlug: 'cloud',
-        warnings: [],
-        runner: null,
-        runnerName: null,
-        idempotentReplay: false,
-      };
-    };
-    const worker = new FindingDispositionVerificationWorker({
-      ...launcher.deps,
-      workerId: 'queued-cloud-worker',
-    });
-
-    const summary = await worker.sweep(1);
-
-    const [verification] = await harness.db
-      .select()
-      .from(findingDispositionVerifications)
-      .where(eq(findingDispositionVerifications.id, requested.verification.id));
-    expect(summary).toMatchObject({ waiting: 1, started: 0 });
-    expect(verification).toMatchObject({
-      status: 'running',
-      waitReason: 'waiting_for_admission',
-      sessionId: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-    });
-    expect(verification.runId).not.toBeNull();
   });
 
   it('waits for scope capacity without consuming a launch attempt', async () => {

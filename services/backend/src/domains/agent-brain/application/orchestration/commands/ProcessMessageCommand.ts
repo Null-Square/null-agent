@@ -103,6 +103,23 @@ const compactText = (value: string, maxLength = 280): string => {
   return `${trimmed.slice(0, maxLength - 3).trimEnd()}...`;
 };
 
+/** What a session can be missing before its turn. It waits for it, and the system looks again by itself. */
+const PRE_TURN_PREREQUISITES = [
+  {
+    reason: 'scope_unverified',
+    code: 'scope.target_unverified',
+    message: 'Verify a target of this scope before continuing.',
+  },
+  {
+    reason: 'source_review_unauthorized',
+    code: 'run.source_review_unauthorized',
+    message: 'Source-review authorization could not be established for this run.',
+  },
+] as const;
+
+const findPreTurnPrerequisite = (haltReason: string) =>
+  PRE_TURN_PREREQUISITES.find(({ reason }) => reason === haltReason);
+
 const describeTurnCompletion = (
   status: ExecuteTurnResult['status'],
 ): {
@@ -1023,49 +1040,21 @@ export class ProcessMessageCommand {
         await this.handleTokenLimitExceeded(sessionId, preTurnResult, prepared, executionClaimToken);
         return false;
       }
-      if (preTurnResult.haltReason === 'scope_unverified') {
+      const prerequisite = preTurnResult.haltReason ? findPreTurnPrerequisite(preTurnResult.haltReason) : undefined;
+      if (prerequisite) {
         const data = preTurnResult.haltEventData ?? {};
         const message =
-          typeof data.message === 'string' && data.message.trim().length > 0
-            ? data.message
-            : 'Verify target ownership for this scope before continuing.';
+          typeof data.message === 'string' && data.message.trim().length > 0 ? data.message : prerequisite.message;
         await this.deferPreTurnPrerequisite(
           sessionId,
-          'scope_unverified',
+          prerequisite.reason,
           { ...data, message },
           prepared,
           executionClaimToken,
         );
         // Surfaced as an error so the chat client renders it instead of a
         // silently empty turn. No model call happened, so nothing was billed.
-        prepared.turnStream.raw('error', {
-          code: 'scope.target_unverified',
-          message,
-          data,
-        });
-        prepared.turnStream.done();
-        return false;
-      }
-      if (preTurnResult.haltReason === 'source_review_unauthorized') {
-        const data = preTurnResult.haltEventData ?? {};
-        const message =
-          typeof data.message === 'string' && data.message.trim().length > 0
-            ? data.message
-            : 'Source-review authorization could not be established for this run.';
-        await this.deferPreTurnPrerequisite(
-          sessionId,
-          'source_review_unauthorized',
-          { ...data, message },
-          prepared,
-          executionClaimToken,
-        );
-        // Same shape as the ownership halt: surfaced as an error so the client
-        // renders it rather than an empty turn. No model call happened.
-        prepared.turnStream.raw('error', {
-          code: 'run.source_review_unauthorized',
-          message,
-          data,
-        });
+        prepared.turnStream.raw('error', { code: prerequisite.code, message, data });
         prepared.turnStream.done();
         return false;
       }

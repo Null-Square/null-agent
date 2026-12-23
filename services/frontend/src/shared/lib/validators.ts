@@ -218,13 +218,8 @@ const UsageSchema = z
     completionTokens: num(),
     totalTokens: num(),
     cost: num(),
-    overhead: num(),
-    currency: z.string().optional(),
     model: z.string().optional(),
     cachedPromptTokens: num().nullable(),
-    platformCost: num().nullable(),
-    platformPrice: num().nullable(),
-    credits: num().nullable(),
     contextWindow: num().nullable(),
     contextRemaining: num().nullable(),
     estimatedTokens: num(),
@@ -261,7 +256,6 @@ export const SessionSchema = z.object({
     "executing",
     "waiting_approval",
     "waiting_credits",
-    "waiting_runner",
     "waiting_prerequisite",
     "recovering",
     "completed",
@@ -276,7 +270,7 @@ export const SessionSchema = z.object({
   status: z.string().optional(),
   version: z.number().int().nonnegative().optional(),
   pause_reason: z
-    .enum(["manual", "approval", "credits", "runner", "system"])
+    .enum(["manual", "approval", "credits", "system"])
     .nullable()
     .optional(),
   interaction_type: z.enum(["none"]).optional(),
@@ -285,9 +279,6 @@ export const SessionSchema = z.object({
   isProcessing: z.boolean().optional(),
   completed: z.boolean().optional(),
   mode: z.enum(["interactive", "automated"]).optional(),
-  executionTarget: z.enum(["cloud", "scope_runner"]).optional(),
-  runnerId: z.string().nullable().optional(),
-  runnerName: z.string().nullable().optional(),
   createdAt: z
     .union([z.number(), z.string().transform((val) => Number(val))])
     .optional()
@@ -303,6 +294,7 @@ export const SessionSchema = z.object({
     .optional()
     .transform((val) => (Number.isFinite(val) ? Number(val) : Date.now())),
   scopeId: z.string().nullable().optional(),
+  runId: z.string().nullable().optional(),
   assistantMode: z.literal("read_only_chat").optional(),
   sessionKind: z.literal("assistant_chat").optional(),
   turn: z.number().optional(),
@@ -380,17 +372,3 @@ export const validateAssistantSessions = (
   data: unknown,
 ): AssistantChatSessionMeta[] =>
   validateSessions(data) as AssistantChatSessionMeta[];
-
-/**
- * Target type detection
- */
-export const DOMAIN_REGEX = /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.[A-Za-z0-9-]{1,63})+$/;
-export const CIDR_REGEX = /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/([0-9]|[1-2][0-9]|3[0-2]))?$/;
-
-export type TargetType = 'domain' | 'cidr';
-
-export const detectTargetType = (value: string): TargetType => {
-  const trimmed = value.trim();
-  if (CIDR_REGEX.test(trimmed)) return 'cidr';
-  return 'domain'; // Default to domain if it doesn't match CIDR precisely
-};

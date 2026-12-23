@@ -9,6 +9,7 @@ import type { AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
 import { ensureSessionAccess, ensureSessionExists } from './helpers/sessionAccess';
 import { ErrorFactory } from '@/shared/errors';
 import type { ApprovalRequestDTO } from '@/shared/types/dtos';
+import { auditOwnRequest } from '../../auditRequest';
 
 type IdempotencyRecord = { actionId: string; decision: 'granted' | 'denied'; reason?: string; status: number };
 const approvalIdempotencyCache = new Map<string, IdempotencyRecord>();
@@ -83,6 +84,12 @@ export const approvalsRouter = (services: AgentApiServices): Router => {
         type: 'approval_granted',
         data: { actionId },
       });
+      await auditOwnRequest(req, {
+        action: 'tool.approved',
+        resourceType: 'session',
+        resourceId: sessionId,
+        changes: { after: { tool: pendingApproval?.tool ?? null, actionId } },
+      });
 
       const journalOwnsContinuation = Boolean(
         result.needsResume
@@ -151,6 +158,7 @@ export const approvalsRouter = (services: AgentApiServices): Router => {
       const authedReq = req as AuthenticatedRequest;
       ensureSessionAccess(session, authedReq);
 
+      const pendingApproval = session.pendingApproval as ApprovalRequestDTO | undefined;
       const result = await services.ports.tools.handleApprovalDecision(sessionId, actionId, 'denied', reason);
 
       if (!result.handled) {
@@ -160,6 +168,12 @@ export const approvalsRouter = (services: AgentApiServices): Router => {
       services.ports.events.emit(sessionId, {
         type: 'approval_denied',
         data: { actionId, reason },
+      });
+      await auditOwnRequest(req, {
+        action: 'tool.denied',
+        resourceType: 'session',
+        resourceId: sessionId,
+        changes: { after: { tool: pendingApproval?.tool ?? null, actionId, reason: reason ?? null } },
       });
 
       storeIdempotentDecision(

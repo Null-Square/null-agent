@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import createClient from 'openapi-fetch';
-import { toastService } from '@shared/services/toastService';
 import { metrics } from '@shared/lib/metrics';
 
 vi.mock('openapi-fetch', () => ({
@@ -13,10 +12,6 @@ vi.mock('openapi-fetch', () => ({
   })),
 }));
 
-vi.mock('@shared/services/toastService', () => ({
-  toastService: { warning: vi.fn() },
-}));
-
 vi.mock('@shared/lib/metrics', () => ({
   metrics: { apiTiming: { start: vi.fn(), end: vi.fn() } },
 }));
@@ -26,9 +21,7 @@ const mockCreateClient = vi.mocked(createClient);
 const createResponse = (status: number, body: Record<string, unknown> = {}, retryAfter?: string | null) => ({
   status,
   headers: { get: () => retryAfter ?? null },
-  clone: () => ({
-    json: async () => body,
-  }),
+  json: async () => body,
 });
 
 describe('api client', () => {
@@ -65,15 +58,6 @@ describe('api client', () => {
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it('shows the server message on 403 responses, never an upgrade prompt', async () => {
-    const fetchMock = vi.fn(async () => createResponse(403, { message: 'Forbidden' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-
-    await authFetch('http://api.test/forbidden');
-
-    expect(toastService.warning).toHaveBeenCalledWith('Not allowed', 'Forbidden');
-  });
-
   it('does not retry rate limited responses', async () => {
     // The server is healthy and asking us to slow down. Retrying spends the
     // next window's budget, and each attempt sleeps on Retry-After — which is
@@ -86,7 +70,6 @@ describe('api client', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(429);
-    expect(toastService.warning).toHaveBeenCalledWith('Rate limited', 'Rate limit exceeded');
   });
 
   it('retries transient failures before succeeding', async () => {
@@ -103,5 +86,16 @@ describe('api client', () => {
     expect(metrics.apiTiming.start).toHaveBeenCalled();
     expect(metrics.apiTiming.end).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it('sends a write once, even when it fails', async () => {
+    // The server may have done the work before it failed to answer.
+    const fetchMock = vi.fn(async () => createResponse(500));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+
+    const response = await authFetch('http://api.test/runs', { method: 'POST', body: '{}' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(500);
   });
 });

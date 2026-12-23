@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { DatabaseClient } from '@/db/client';
 import { inventoryNotes } from '@/db/schema';
 import { ntypeSchemas } from '@/domains/security-ops/tools/ntypeSchemas';
+import { describeIssues } from '@/shared/errors/describeIssues';
 
 const ValidationLeadObservationSchema = z.object({
   technique: z.string().min(1),
@@ -57,11 +58,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const getString = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
-
-const formatZodIssues = (error: z.ZodError): string =>
-  error.issues
-    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-    .join('; ');
 
 const canonicalizeValidationBlockerCode = (value: string | undefined): string | undefined => {
   if (!value) {
@@ -197,7 +193,7 @@ export class ValidationLeadService {
     };
     const validation = ntypeSchemas['validation.lead']?.safeParse(mergedData);
     if (validation && !validation.success) {
-      throw this.options.buildReportNoteValidationError(formatZodIssues(validation.error), 'validation.lead');
+      throw this.options.buildReportNoteValidationError(describeIssues(validation.error), 'validation.lead');
     }
     const normalizedData = validation ? validation.data as Record<string, unknown> : mergedData;
     const evidence = this.options.mergeEvidenceWithExcerptsByPath(row.evidence, [
@@ -312,7 +308,7 @@ export class ValidationLeadService {
       };
       const validation = ntypeSchemas['validation.lead']?.safeParse(mergedData);
       if (validation && !validation.success) {
-        throw this.options.buildReportNoteValidationError(formatZodIssues(validation.error), 'validation.lead');
+        throw this.options.buildReportNoteValidationError(describeIssues(validation.error), 'validation.lead');
       }
       const normalizedData = validation ? validation.data as Record<string, unknown> : mergedData;
 

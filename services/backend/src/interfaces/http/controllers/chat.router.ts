@@ -18,12 +18,15 @@ import { scopeVerificationGate } from '@/domains/security-ops/scopes/securityOps
 import { SetupReadinessService } from '@/domains/security-ops/setup/SetupReadinessService';
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { SessionRepository } from '@/domains/agent-brain/adapters/persistence/SessionRepository';
-import { MessageRepository } from '@/domains/agent-brain/adapters/persistence/MessageRepository';
+import {
+  MessageRepository,
+  type ConversationOutline,
+} from '@/domains/agent-brain/adapters/persistence/MessageRepository';
 import type { Message, SessionState } from '@/domains/agent-brain/domain/types';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { ModelConfigPort } from '@/domains/agent-brain/ports';
-import { sendApiError, ERROR_CODES, toAppError } from '@/shared/errors';
+import { sendApiError, ERROR_CODES, toAppError, sendRouteError, sendInvalidRequest } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { deriveTitleFromPrompt } from '@/shared/utils/text';
 import { sessionResolverService } from '@/domains/platform/sessions/SessionResolverService';
@@ -45,7 +48,7 @@ const CHAT_ASSISTANT_CONTEXT = [
   'Do not use shell access, direct HTTP requests, browser automation, or file-writing/export tools.',
   'Answer inline in chat. Never create summary files, report files, downloads, or exports from chat mode.',
   'Only call tools that are explicitly available in the current model tool list; never invent calls to file_read, file_write, shell, HTTP, or browser tools.',
-  'If the user wants to launch testing, tell them to switch back to Pentester mode after setup is ready.',
+  'If the user wants to launch testing, tell them to start an assessment from the Assessments page or the page of the scope, once a target is verified.',
   'Be explicit when the requested answer is not supported by current scope data.',
   '',
   '=== NULLSQUARE MARKDOWN REPORTING ===',
@@ -63,9 +66,14 @@ const CreateChatSessionBodySchema = z.object({
   initialPrompt: z.string().trim().max(8_000).optional(),
 });
 
+const DEFAULT_CHAT_HISTORY_LIMIT = 20;
+const MAX_CHAT_HISTORY_LIMIT = 200;
+/** A chat that was opened and left without a word is not history. It is cleared a day later. */
+const EMPTY_CHAT_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 const ListChatSessionsQuerySchema = z.object({
   scopeId: z.string().uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(10).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_CHAT_HISTORY_LIMIT).optional(),
 });
 
 const SetupStateQuerySchema = z.object({
@@ -97,10 +105,6 @@ const UpdateChatSessionBodySchema = z.object({
   title: z.string().trim().min(1).max(255),
 });
 
-const MAX_ASSISTANT_SESSIONS_PER_SCOPE = 10;
-const DEFAULT_ASSISTANT_HISTORY_LIMIT = 10;
-const EMPTY_ASSISTANT_CHAT_RETENTION_MS = 24 * 60 * 60 * 1000;
-const INACTIVE_ASSISTANT_CHAT_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
 type ChatLogger = Pick<typeof logger, 'warn' | 'error'>;
 
 type AssistantSessionListItem = {
@@ -120,8 +124,7 @@ type AssistantSessionListItem = {
 };
 
 type AssistantSessionRecord = AssistantSessionListItem & {
-  liveSession?: SessionState;
-  persistedTitle?: string | null;
+  persistedTitle: string | null;
   hasVisibleConversation: boolean;
 };
 
@@ -222,53 +225,37 @@ const hasVisibleConversationContent = (
     return content.length > 0;
   });
 
-const resolveAssistantHistoryTitle = async (
-  params: {
-    sessionId: string;
-    liveSession?: SessionState;
-    persistedTitle?: string | null;
-    createdAt: number;
-    messageRepository: MessageRepository;
-  },
-): Promise<{ title: string; hasVisibleConversation: boolean }> => {
-  const explicitTitle = params.liveSession?.title?.trim() || params.persistedTitle?.trim() || '';
+const describeChat = (params: {
+  liveSession?: SessionState;
+  persistedTitle?: string | null;
+  createdAt: number;
+  /** Undefined when nothing readable is stored for the session. */
+  stored?: ConversationOutline;
+}): { title: string; hasVisibleConversation: boolean; lastActive: number } => {
   const liveMessages = Array.isArray(params.liveSession?.messages)
     ? params.liveSession.messages.map((message) => ({
         role: message.role,
         content: message.content,
+        timestamp: message.timestamp,
         metadata: isRecord(message.metadata) ? message.metadata : undefined,
       }))
     : [];
-
-  const livePrompt = findFirstVisibleUserPrompt(liveMessages);
-  const derivedLiveTitle = livePrompt ? deriveAssistantTitleFromPrompt(livePrompt) : undefined;
-  if (explicitTitle) {
-    return {
-      title: explicitTitle,
-      hasVisibleConversation: hasVisibleConversationContent(liveMessages) || Boolean(derivedLiveTitle),
-    };
-  }
-  if (derivedLiveTitle) {
-    return { title: derivedLiveTitle, hasVisibleConversation: true };
-  }
-
-  const page = await params.messageRepository.listBySessionPaged(params.sessionId, { limit: 100 });
-  const dbMessages = page.data.map((message) => ({
-    role: message.role,
-    content: message.content,
-    metadata: isRecord(message.metadata) ? message.metadata : undefined,
-  }));
-  const prompt = findFirstVisibleUserPrompt(dbMessages);
-  const derivedDbTitle = prompt ? deriveAssistantTitleFromPrompt(prompt) : undefined;
-  const hasVisibleConversation = hasVisibleConversationContent(dbMessages);
-
-  if (derivedDbTitle) {
-    return { title: derivedDbTitle, hasVisibleConversation };
-  }
+  // The stored prompt comes first: a long live conversation may have dropped its beginning.
+  const prompt = params.stored?.firstPrompt ?? findFirstVisibleUserPrompt(liveMessages);
 
   return {
-    title: buildFallbackChatTitle(params.createdAt),
-    hasVisibleConversation,
+    title:
+      params.liveSession?.title?.trim() ||
+      params.persistedTitle?.trim() ||
+      (prompt ? deriveAssistantTitleFromPrompt(prompt) : undefined) ||
+      buildFallbackChatTitle(params.createdAt),
+    hasVisibleConversation: Boolean(params.stored) || hasVisibleConversationContent(liveMessages),
+    // Opening a conversation touches its session, so only what was said in it tells how recent it is.
+    lastActive: Math.max(
+      params.createdAt,
+      params.stored?.lastMessageAt.getTime() ?? 0,
+      ...liveMessages.filter(isVisibleMessage).map((message) => message.timestamp ?? 0),
+    ),
   };
 };
 
@@ -325,21 +312,25 @@ const collectAssistantSessionsForUser = async ({
   services,
   sessionRepository,
   messageRepository,
-  log,
 }: {
   userId: string;
   requestedScopeId?: string;
   services?: AgentApiServices;
   sessionRepository: SessionRepository;
   messageRepository: MessageRepository;
-  log: ChatLogger;
 }): Promise<AssistantSessionRecord[]> => {
-  const persistedRows = await sessionRepository.listByUser(userId, { limit: 500, offset: 0 });
+  const persistedRows = await sessionRepository.listAssistantChats(userId, {
+    scopeId: requestedScopeId,
+    limit: MAX_CHAT_HISTORY_LIMIT,
+  });
   const liveSessions = services?.sessionStore.listByUser(userId) ?? [];
 
   const rowById = new Map(persistedRows.map((row) => [row.id, row]));
   const liveById = new Map(liveSessions.map((session) => [session.id, session]));
   const mergedIds = Array.from(new Set([...rowById.keys(), ...liveById.keys()]));
+  const outlineById = new Map(
+    (await messageRepository.listConversationOutlines(mergedIds)).map((outline) => [outline.sessionId, outline]),
+  );
   const executionReadModels = services
     ? await services.sessionStore.getExecutionReadModels(mergedIds)
     : new Map(
@@ -362,12 +353,7 @@ const collectAssistantSessionsForUser = async ({
       continue;
     }
 
-    const createdAtRaw = row?.createdAt ?? liveSession?.createdAt ?? Date.now();
-    const createdAt = toMillis(createdAtRaw, Date.now());
-    const lastActiveRaw = liveSession?.lastActive ?? row?.lastActiveAt ?? createdAtRaw;
-    const lastActive = toMillis(lastActiveRaw, createdAt);
-    const updatedAtRaw = row?.updatedAt ?? lastActiveRaw;
-    const updatedAt = toMillis(updatedAtRaw, lastActive);
+    const createdAt = toMillis(row?.createdAt ?? liveSession?.createdAt, Date.now());
     const derivedState = sessionResolverService.deriveRuntimeState({
       session: row ?? null,
       liveSession,
@@ -383,48 +369,36 @@ const collectAssistantSessionsForUser = async ({
         executionClaimExpiresAt: row?.executionClaimExpiresAt ?? null,
         nextAttemptAt: row?.nextAttemptAt ?? null,
       });
-    let titleResolution: { title: string; hasVisibleConversation: boolean };
-    try {
-      titleResolution = await resolveAssistantHistoryTitle({
-        sessionId,
-        liveSession,
-        persistedTitle: row?.title ?? null,
-        createdAt,
-        messageRepository,
-      });
-    } catch (error) {
-      const appErr = toAppError(error);
-      log.warn({ err: appErr, sessionId }, '[chat] Failed to resolve assistant history title');
-      titleResolution = {
-        title: row?.title?.trim() || liveSession?.title?.trim() || buildFallbackChatTitle(createdAt),
-        hasVisibleConversation: Boolean(summary),
-      };
-    }
+    const { title, hasVisibleConversation, lastActive } = describeChat({
+      liveSession,
+      persistedTitle: row?.title,
+      createdAt,
+      stored: outlineById.get(sessionId),
+    });
 
     sessions.push({
       id: sessionId,
       ...executionReadModel,
-      title: titleResolution.title,
+      title,
       createdAt,
-      updatedAt,
+      updatedAt: toMillis(row?.updatedAt, lastActive),
       lastActive,
       status: derivedState.status,
       scopeId,
       summary,
       assistantMode: 'read_only_chat',
       sessionKind: 'assistant_chat',
-      liveSession,
       persistedTitle: row?.title ?? null,
-      hasVisibleConversation: titleResolution.hasVisibleConversation,
+      hasVisibleConversation,
     });
   }
 
   return sessions;
 };
 
-const runAssistantRetentionCleanup = async ({
+/** Clears chats nobody wrote in. Conversations are only ever deleted by the person who had them. */
+const clearEmptyChats = async ({
   userId,
-  scopeId,
   keepSessionId,
   services,
   sessionRepository,
@@ -432,66 +406,29 @@ const runAssistantRetentionCleanup = async ({
   log,
 }: {
   userId: string;
-  scopeId?: string;
-  keepSessionId?: string;
+  keepSessionId: string;
   services?: AgentApiServices;
   sessionRepository: SessionRepository;
   messageRepository: MessageRepository;
   log: ChatLogger;
 }): Promise<void> => {
-  const now = Date.now();
-  const assistantSessions = await collectAssistantSessionsForUser({
-    userId,
-    services,
-    sessionRepository,
-    messageRepository,
-    log,
-  });
-
-  const deletedIds = new Set<string>();
-  for (const session of assistantSessions) {
-    const isExpiredEmpty =
-      !session.hasVisibleConversation &&
-      !session.summary &&
-      now - session.createdAt >= EMPTY_ASSISTANT_CHAT_RETENTION_MS;
-    const isExpiredInactive = now - session.lastActive >= INACTIVE_ASSISTANT_CHAT_RETENTION_MS;
-
-    if ((isExpiredEmpty || isExpiredInactive) && session.id !== keepSessionId) {
-      await deleteAssistantSession({
-        sessionId: session.id,
-        services,
-        sessionRepository,
-      });
-      deletedIds.add(session.id);
-    }
-  }
-
-  if (!scopeId) {
-    return;
-  }
-
-  const scopedSessions = assistantSessions
-    .filter((session) => session.scopeId === scopeId && !deletedIds.has(session.id))
-    .sort((left, right) => left.lastActive - right.lastActive || left.createdAt - right.createdAt);
-
-  const protectedSessionId = keepSessionId && scopedSessions.some((session) => session.id === keepSessionId)
-    ? keepSessionId
-    : null;
-
-  let remainingCount = scopedSessions.length;
-  for (const session of scopedSessions) {
-    if (remainingCount <= MAX_ASSISTANT_SESSIONS_PER_SCOPE) {
-      break;
-    }
-    if (protectedSessionId && session.id === protectedSessionId) {
-      continue;
-    }
-    await deleteAssistantSession({
-      sessionId: session.id,
+  try {
+    const chats = await collectAssistantSessionsForUser({
+      userId,
       services,
       sessionRepository,
+      messageRepository,
     });
-    remainingCount -= 1;
+    const cutoff = Date.now() - EMPTY_CHAT_LIFETIME_MS;
+    for (const chat of chats) {
+      const isEmpty = !chat.hasVisibleConversation && !chat.summary && !chat.persistedTitle?.trim();
+      if (isEmpty && chat.createdAt < cutoff && chat.id !== keepSessionId) {
+        await deleteAssistantSession({ sessionId: chat.id, services, sessionRepository });
+      }
+    }
+  } catch (error) {
+    // Housekeeping never stops someone from starting a chat.
+    log.warn({ err: toAppError(error) }, '[chat] Failed to clear empty chats');
   }
 };
 
@@ -550,11 +487,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = SetupStateQuerySchema.safeParse(req.query);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid setup state query',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const state = await setupReadinessService.buildForUser({
@@ -563,13 +496,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
       });
       res.status(200).json(state);
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to load setup readiness state');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to load setup readiness state',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to load setup readiness state');
     }
   });
 
@@ -585,13 +512,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = DismissSetupRecommendationParamsSchema.safeParse(req.params);
       const bodyParsed = DismissSetupRecommendationBodySchema.safeParse(req.body);
-      if (!paramParsed.success || !bodyParsed.success) {
-        const issue = paramParsed.error?.issues?.[0] ?? bodyParsed.error?.issues?.[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid recommendation dismissal payload',
-        });
-      }
+      if (!paramParsed.success) return sendInvalidRequest(res, paramParsed.error);
+      if (!bodyParsed.success) return sendInvalidRequest(res, bodyParsed.error);
 
       const result = await setupReadinessService.dismissRecommendation({
         userId,
@@ -603,13 +525,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       res.status(200).json(result);
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to dismiss setup recommendation');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to dismiss setup recommendation',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to dismiss setup recommendation');
     }
   });
 
@@ -625,24 +541,11 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = ListChatSessionsQuerySchema.safeParse(req.query);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid assistant history query',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const requestedScopeId = parsed.data.scopeId;
-      const limit = parsed.data.limit ?? DEFAULT_ASSISTANT_HISTORY_LIMIT;
-
-      await runAssistantRetentionCleanup({
-        userId,
-        scopeId: requestedScopeId,
-        services: deps.services,
-        sessionRepository,
-        messageRepository,
-        log,
-      });
+      const limit = parsed.data.limit ?? DEFAULT_CHAT_HISTORY_LIMIT;
 
       const sessions = (await collectAssistantSessionsForUser({
         userId,
@@ -650,22 +553,17 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         services: deps.services,
         sessionRepository,
         messageRepository,
-        log,
       }))
         .filter((session) => session.hasVisibleConversation || Boolean(session.summary))
         .sort((left, right) => right.lastActive - left.lastActive);
 
       res.status(200).json({
-        sessions: sessions.slice(0, limit),
+        sessions: sessions
+          .slice(0, limit)
+          .map(({ persistedTitle: _title, hasVisibleConversation: _shown, ...session }): AssistantSessionListItem => session),
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to list assistant chat history');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to list chat sessions',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to list assistant chat history');
     }
   });
 
@@ -681,13 +579,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = ChatSessionParamSchema.safeParse(req.params);
       const bodyParsed = UpdateChatSessionBodySchema.safeParse(req.body);
-      if (!paramParsed.success || !bodyParsed.success) {
-        const issue = paramParsed.error?.issues?.[0] ?? bodyParsed.error?.issues?.[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session update payload',
-        });
-      }
+      if (!paramParsed.success) return sendInvalidRequest(res, paramParsed.error);
+      if (!bodyParsed.success) return sendInvalidRequest(res, bodyParsed.error);
 
       const { sessionId } = paramParsed.data;
       const { title } = bodyParsed.data;
@@ -717,13 +610,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         title,
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to rename assistant chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to rename chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to rename assistant chat session');
     }
   });
 
@@ -739,11 +626,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const paramParsed = ChatSessionParamSchema.safeParse(req.params);
       if (!paramParsed.success) {
-        const issue = paramParsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session identifier',
-        });
+        return sendInvalidRequest(res, paramParsed.error);
       }
 
       const { sessionId } = paramParsed.data;
@@ -772,13 +655,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         success: true,
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to delete assistant chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to delete chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to delete assistant chat session');
     }
   });
 
@@ -810,11 +687,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
 
       const parsed = CreateChatSessionBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return sendApiError(res, {
-          code: ERROR_CODES.VALIDATION_INVALID_FORMAT,
-          message: issue?.message ?? 'Invalid chat session payload',
-        });
+        return sendInvalidRequest(res, parsed.error);
       }
 
       const { scopeId, modelId, modelCategory, initialPrompt } = parsed.data;
@@ -869,9 +742,8 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         }),
       ]);
 
-      await runAssistantRetentionCleanup({
+      await clearEmptyChats({
         userId,
-        scopeId: scopeContext.metadata.scopeId,
         keepSessionId: session.id,
         services: deps.services,
         sessionRepository,
@@ -923,13 +795,7 @@ export function createChatRouter(deps: ChatRouterDeps = {}): Router {
         },
       });
     } catch (error) {
-      const appErr = toAppError(error);
-      log.error({ err: appErr }, '[chat] Failed to create read-only chat session');
-      sendApiError(res, {
-        code: appErr.code ?? ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: appErr.message ?? 'Failed to create chat session',
-        status: appErr.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to create read-only chat session');
     }
   });
 

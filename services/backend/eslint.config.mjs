@@ -72,6 +72,30 @@ export default tseslint.config(
       "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
+  // A run's workspace is also mounted into its sandbox, so a link left in it can lead anywhere on this
+  // computer. Whatever reads or writes one goes through a module that never follows it out.
+  {
+    files: ["src/domains/**/*.ts", "src/interfaces/**/*.ts"],
+    ignores: [
+      // Folders of the app itself, which no sandbox can reach.
+      "src/domains/agent-brain/infrastructure/{manifests,telemetry,usage}/**",
+      "src/domains/agent-brain/adapters/PolicyConfigRepositoryAdapter.ts",
+      "src/domains/security-ops/{code-sources,setup,skills}/**",
+      "src/domains/security-ops/runs/scheduling/AutomaticHostCapacity.ts",
+      "src/interfaces/http/controllers/compliance.router.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["fs", "node:fs", "fs/promises", "node:fs/promises"].map((name) => ({
+            name,
+            message: "Use '@/shared/fs/workspaceFs', which never follows a link out of a workspace.",
+          })),
+        },
+      ],
+    },
+  },
   // Boundary rules: agent-brain domain must remain pure (no runtime/infrastructure deps)
   {
     files: ["src/domains/agent-brain/domain/**/*.ts"],
@@ -303,9 +327,6 @@ export default tseslint.config(
       "src/interfaces/http/controllers/integrations.router.ts",
       "src/interfaces/http/controllers/organization.router.ts",
       "src/interfaces/http/controllers/public.ts",
-      "src/interfaces/http/controllers/runner-agent.router.ts",
-      "src/interfaces/http/controllers/runner-agent.websocket.ts",
-      "src/interfaces/http/controllers/runners.router.ts",
       "src/interfaces/http/controllers/runs.router.ts",
       "src/interfaces/http/controllers/scopes.router.ts",
     ],

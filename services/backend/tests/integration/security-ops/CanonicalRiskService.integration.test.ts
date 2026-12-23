@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { findings, organizations, scopes } from '@/db/schema';
+import { findingEvents, findings, organizations, scopes, users } from '@/db/schema';
 import { CanonicalRiskService } from '@/domains/security-ops/risks/CanonicalRiskService';
 import { setupTestDb } from '../../helpers/testDb';
 
@@ -32,7 +32,13 @@ maybeDescribe('CanonicalRiskService (integration)', () => {
     const originalScopeId = randomUUID();
     const otherScopeId = randomUUID();
     const repositoryId = 'github-repository-1';
+    const userId = randomUUID();
 
+    await database.insert(users).values({
+      id: userId,
+      email: `canonical-risk-${userId}@example.invalid`,
+      password_hash: 'test',
+    });
     await database.insert(organizations).values({
       id: organizationId,
       name: 'Canonical Risk integration',
@@ -43,14 +49,12 @@ maybeDescribe('CanonicalRiskService (integration)', () => {
         id: originalScopeId,
         organizationId,
         name: 'Original scope',
-        executionNetwork: 'external',
         status: 'active',
       },
       {
         id: otherScopeId,
         organizationId,
         name: 'Other scope',
-        executionNetwork: 'external',
         status: 'active',
       },
     ]);
@@ -73,6 +77,7 @@ maybeDescribe('CanonicalRiskService (integration)', () => {
     const update = (scopeId: string) => writer.upsert({
       existingRiskId: risk.id,
       organizationId,
+      actorUserId: userId,
       scopeId,
       repositoryId,
       sourceKind: 'code_review',
@@ -106,5 +111,13 @@ maybeDescribe('CanonicalRiskService (integration)', () => {
       state: 'confirmed',
       title: 'Updated title',
     });
+
+    // Written again without a change, it adds nothing to the history.
+    await expect(update(originalScopeId)).resolves.toBe(risk.id);
+    const history = await database
+      .select({ type: findingEvents.type, from: findingEvents.fromState, to: findingEvents.toState })
+      .from(findingEvents)
+      .where(eq(findingEvents.findingId, risk.id));
+    expect(history).toEqual([{ type: 'state_changed', from: 'potential', to: 'confirmed' }]);
   });
 });

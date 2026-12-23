@@ -26,7 +26,6 @@ const workerInheritedBlockReasons = new Set([
   'user_paused',
   'credits_exhausted',
   'provider_quota_exhausted',
-  'runner_unavailable',
   'system_paused',
   'awaiting_user',
   'awaiting_approval',

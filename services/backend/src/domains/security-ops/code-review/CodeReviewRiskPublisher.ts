@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import {
   codeReviewFindings,
+  findingEvents,
   findings,
   type CodeReviewContext,
   type CodeReviewFindingRow,
@@ -51,6 +52,7 @@ export class CodeReviewRiskPublisher {
 
   async publish(params: {
     organizationId: string;
+    userId: string;
     scopeId: string;
     context: CodeReviewContext;
     reportCompleteness: string;
@@ -68,6 +70,8 @@ export class CodeReviewRiskPublisher {
       const riskId = await riskWriter.upsert({
         existingRiskId: occurrence.riskId,
         organizationId: params.organizationId,
+        actorUserId: params.userId,
+        historyNote: 'By a code review.',
         scopeId: params.scopeId,
         repositoryId: params.context.repository.repositoryId,
         sourceKind: 'code_review',
@@ -132,21 +136,37 @@ export class CodeReviewRiskPublisher {
       return { published: currentRiskIds.size, resolved: 0 };
     }
 
-    const resolved = await this.database
-      .update(findings)
-      .set({
-        state: 'resolved',
-        updatedAt: now,
-        lifecycleVersion: sql`${findings.lifecycleVersion} + 1`,
-      })
+    const gone = await this.database
+      .select({ id: findings.id, state: findings.state })
+      .from(findings)
       .where(and(
         eq(findings.organizationId, params.organizationId),
         eq(findings.sourceKind, 'code_review'),
         inArray(findings.id, [...absentRiskIds]),
         inArray(findings.state, ['potential', 'verifying', 'confirmed', 'not_reproduced', 'accepted']),
       ))
-      .returning({ id: findings.id });
+      .for('update');
+    if (gone.length === 0) return { published: currentRiskIds.size, resolved: 0 };
 
-    return { published: currentRiskIds.size, resolved: resolved.length };
+    await this.database
+      .update(findings)
+      .set({
+        state: 'resolved',
+        updatedAt: now,
+        lifecycleVersion: sql`${findings.lifecycleVersion} + 1`,
+      })
+      .where(inArray(findings.id, gone.map(({ id }) => id)));
+    await this.database.insert(findingEvents).values(gone.map(({ id, state }) => ({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      findingId: id,
+      type: 'state_changed',
+      fromState: state,
+      toState: 'resolved' as const,
+      note: 'A later code review read the same files and did not find it any more.',
+      createdAt: now,
+    })));
+
+    return { published: currentRiskIds.size, resolved: gone.length };
   }
 }

@@ -142,4 +142,30 @@ describe('SystemPromptBuilder compact memory integration', () => {
     expect(prompt).toContain('1 plan step(s) are not completed');
     expect(prompt).toContain('finalize_run_artifacts');
   });
+
+  it('does not count the report itself as open work, nor claim numbers that nobody has looked up', () => {
+    const reportingSession = (securityops: Record<string, unknown>) => makeSession({
+      agentType: 'executor',
+      mode: 'automated',
+      flags: { securityops: { runId: 'run-1', activePhaseKey: 'reporting', ...securityops } },
+      plan: [{
+        id: 'report',
+        title: 'Write the report',
+        status: 'running',
+        mission: {
+          phase: 'reporting', question: 'Is all of it described?', whyReadyNow: 'The tests are done.',
+          requiredEvidence: [], expectedArtifact: 'report', stopCondition: 'finalized', assignedSkills: ['security-reporting'],
+        },
+      }],
+    });
+
+    const before = SystemPromptBuilder.buildDynamic(reportingSession({}));
+    expect(before).toContain('RunCompletion.state = not_checked');
+    expect(before).not.toContain('plan step(s) are not completed');
+    expect(before).not.toContain('reportable_findings = 0');
+
+    const after = SystemPromptBuilder.buildDynamic(reportingSession({ reportableFindingCount: 1, candidateFindingCount: 0 }));
+    expect(after).toContain('RunCompletion.state = ready_for_finalization');
+    expect(after).toContain('reportable_findings = 1');
+  });
 });

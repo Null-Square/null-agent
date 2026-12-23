@@ -201,7 +201,7 @@ describe('TurnToolExecutor', () => {
   });
 
   it('REGRESSION: does NOT deadlock across separate runs (per-turn reset)', async () => {
-    // FIX (Dec 2025): Each run() call clears the deadlock detector
+    // Each run() call clears the deadlock detector
     // Same tool+args called once per run should NEVER trigger deadlock
     const { executor, stream } = createExecutor();
     invokeMock.mockResolvedValue({ ok: true });

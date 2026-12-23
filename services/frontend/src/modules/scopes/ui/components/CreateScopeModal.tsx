@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useCreateScopeMutation } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { Button, Input, Label, Modal, ModalContent, ModalFooter } from '@null-ai/design-tokens/ui';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 
 interface CreateScopeModalProps {
   open: boolean;
@@ -42,10 +42,7 @@ export default function CreateScopeModal({ open, onClose }: CreateScopeModalProp
           onClose();
           navigate(paths.scopeDetail(scope.id));
         },
-        onError: (error) => {
-          const apiError = toApiError(error);
-          setSubmitError(apiError.userMessage || apiError.message || 'Failed to create scope.');
-        },
+        onError: (error) => setSubmitError(describeError(error)),
       },
     );
   };
@@ -54,7 +51,7 @@ export default function CreateScopeModal({ open, onClose }: CreateScopeModalProp
 
   return (
     <Modal isOpen={open} onClose={onClose} title="Create new scope" size="sm">
-        <ModalContent className="space-y-6">
+        <ModalContent>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Name the environment you want assessed. Add and verify one domain; by default
               that domain and all of its subdomains are included. You can then exclude only

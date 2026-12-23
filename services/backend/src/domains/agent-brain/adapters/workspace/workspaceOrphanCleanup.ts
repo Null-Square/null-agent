@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import type {
   WorkspaceOrphanCleanupOptions,
@@ -33,15 +33,8 @@ const emptyResult = (): WorkspaceOrphanCleanupResult => ({
 });
 
 const parseWorkspaceOwner = (name: string): WorkspaceOwner | null => {
-  if (name.startsWith('ns-agent-')) {
-    const id = name.slice('ns-agent-'.length).trim();
-    return id ? { kind: 'session', id } : null;
-  }
-  if (name.startsWith('ns-run-')) {
-    const id = name.slice('ns-run-'.length).trim();
-    return id ? { kind: 'run', id } : null;
-  }
-  return null;
+  const owner = fs.workspaceFolderOwner(name);
+  return owner ? { kind: owner.kind === 'run' ? 'run' : 'session', id: owner.id } : null;
 };
 
 export const reapLocalWorkspaceOrphans = async (
