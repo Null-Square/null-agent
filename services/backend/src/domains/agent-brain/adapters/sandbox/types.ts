@@ -21,11 +21,6 @@ export type SandboxDestroyOptions = {
   sessionRemovalId?: string;
 };
 
-export type RuntimeBundleOwnership = {
-  runId: string;
-  admissionEpoch: number;
-};
-
 export type NamespaceAttachment =
   | NetworkMode
   | {

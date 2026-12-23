@@ -109,7 +109,7 @@ describe('/api/app/model', () => {
     ['an unknown field', { provider: 'OPENAI', apiKey: 'k', baseUrl: 'http://x' }, 'Unknown field'],
   ])('POST /key refuses %s with 400', async (_name, body, message) => {
     const response = await request(app).post('/api/app/model/key').send(body).expect(400);
-    expect(response.body).toMatchObject({ code: 'validation.constraint_violated', userMessage: expect.stringContaining(message) });
+    expect(response.body).toMatchObject({ code: 'validation.invalid_format', userMessage: expect.stringContaining(message) });
   });
 
   it('POST /connect saves the one connection; GET / then shows it without the key', async () => {
@@ -145,11 +145,12 @@ describe('/api/app/model', () => {
     }
   });
 
-  it('POST /test answers the probe result, and 404 with no connection', async () => {
+  it('POST /test answers the probe result, and says so when no model is connected', async () => {
     const tested = await request(app).post('/api/app/model/test').expect(200);
     expect(tested.body).toEqual({ ok: false, latencyMs: 12, message: 'Authentication failed: Anthropic refused the API key (HTTP 401).' });
     probe.mockResolvedValueOnce(null);
-    await request(app).post('/api/app/model/test').expect(404);
+    const none = await request(app).post('/api/app/model/test').expect(409);
+    expect(none.body).toMatchObject({ code: 'llm.not_connected', userMessage: 'No model is connected yet. Connect one in Settings, then try again.' });
   });
 
   it('DELETE / disconnects', async () => {

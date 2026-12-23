@@ -29,12 +29,8 @@ import type { TokenGuard } from '@/domains/agent-brain/application/services/Toke
 import { ToolPolicyChecker } from '@/domains/agent-brain/application/tools/ToolPolicyChecker';
 import { ToolLifecycleHookRegistry } from '@/domains/agent-brain/application/tools/ToolLifecycleHooks';
 import { WorkerDelegationService } from '@/domains/agent-brain/application/services/WorkerDelegationService';
-// SIMPLIFIED Dec 2025: Removed ApprovalRequestsAdapter - using session.pendingApproval
 import { ProviderFactoryAdapter } from '@/domains/agent-brain/adapters/providers/ProviderFactoryAdapter';
 import { createModelConfigPort } from '@/app/adapters/portFactories';
-import { db } from '@/db/client';
-import { CapacityLeaseService } from '@/domains/security-ops/runs/scheduling/CapacityLeaseService';
-import { loadCloudRunSchedulingConfig } from '@/domains/security-ops/runs/scheduling/CloudRunSchedulingConfig';
 
 type Dependencies = {
   streamBroker: StreamBroker;
@@ -158,15 +154,10 @@ export const createAgentServices = ({
       tokenGuard,
       });
 
-  const workerCapacityCoordinator = new CapacityLeaseService(
-    db,
-    loadCloudRunSchedulingConfig(process.env, effectiveConfig.sandbox),
-  );
   const workerDelegation = new WorkerDelegationService(
     sessionStore,
     new ToolPolicyChecker(),
     traceRecorder,
-    workerCapacityCoordinator,
   );
   workerDelegation.bindRuntime({
     agentEngine,

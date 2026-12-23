@@ -362,17 +362,13 @@ describe('raw HTTP helper', () => {
 });
 
 describe('executeRawHttpSend', () => {
-  it('blocks private targets in cloud sessions before writing helper artifacts', async () => {
+  it('blocks private targets before writing helper artifacts', async () => {
     const writeFile = vi.fn();
     const exec = vi.fn();
     const session = {
       id: 'session-raw-cloud',
-      workspaceDir: 'C:/tmp/nullai-test',
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
+      workspaceDir: '/tmp/nullai-test',
+      flags: {},
     };
     const ctx = {
       sessionId: session.id,
@@ -394,7 +390,7 @@ describe('executeRawHttpSend', () => {
     expect(result.data).toEqual(
       expect.objectContaining({
         success: false,
-        error: expect.stringContaining('Cloud execution cannot target private or reserved network addresses'),
+        error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
       }),
     );
     expect(writeFile).not.toHaveBeenCalled();

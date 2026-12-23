@@ -1,4 +1,5 @@
 import React from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 
 import { cn } from '../cn';
 import { CellField } from './CellField';
@@ -13,9 +14,9 @@ import { CellField } from './CellField';
  * the lattice — see `CellField` for why that is a wave of square cells and not
  * confetti, a spinning tick or a ring that draws itself.
  *
- * Copy rule: the headline congratulates, the line under it states the fact,
- * and the last line says what happens next WITHOUT the customer having to do
- * anything. If there is nothing to promise, use a smaller component.
+ * Copy rule: the headline states the fact and the line under it says what is
+ * possible now. Never promise that something started unless it did. `onAction`
+ * makes the button take the next step instead of only closing.
  */
 
 export interface CelebrationOverlayProps {
@@ -24,10 +25,14 @@ export interface CelebrationOverlayProps {
   eyebrow?: string;
   /** The fact, e.g. "Target verified". */
   title: string;
-  /** What happens next, on its own, with no action from the customer. */
+  /** What this makes possible. */
   description?: React.ReactNode;
-  /** Label for the dismiss control. */
+  /** Label for the button. */
   actionLabel?: string;
+  /** What the button does besides closing, when there is a next step to take. */
+  onAction?: () => void;
+  /** A quiet way out beside `onAction`, e.g. "Later". */
+  dismissLabel?: string;
   onClose: () => void;
   className?: string;
 }
@@ -38,48 +43,59 @@ export const CelebrationOverlay: React.FC<CelebrationOverlayProps> = ({
   title,
   description,
   actionLabel = 'Continue',
+  onAction,
+  dismissLabel,
   onClose,
   className,
-}) => {
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      className={cn('fixed inset-0 z-[1100] flex items-center justify-center p-4', className)}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div className="absolute inset-0 bg-black/88 backdrop-blur-[14px]" onClick={onClose} />
-
-      <div className="relative flex w-full max-w-[520px] flex-col items-center px-6 py-10 text-center">
+}) => (
+  <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Portal>
+      {/* Dark in both themes, like the lights going down. */}
+      <Dialog.Overlay data-theme="dark" className="fixed inset-0 z-[1100] bg-background/90 backdrop-blur-[14px]" />
+      <Dialog.Content
+        data-theme="dark"
+        {...(description ? {} : { 'aria-describedby': undefined })}
+        className={cn(
+          'fixed left-1/2 top-1/2 z-[1100] flex w-full max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col items-center px-6 py-10 text-center focus:outline-none',
+          className,
+        )}
+      >
         <CellField mode="burst" />
 
-        <p className="mt-9 font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-ns-yellow">
+        <p className="mt-9 font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-primary">
           {eyebrow}
         </p>
-        <h2 className="mt-4 text-3xl font-black leading-tight tracking-tight text-white">
+        <Dialog.Title className="mt-4 text-3xl font-black leading-tight tracking-tight text-foreground">
           {title}
-        </h2>
+        </Dialog.Title>
         {description ? (
-          <p className="mt-4 max-w-[42ch] text-sm leading-relaxed text-white/70">{description}</p>
+          <Dialog.Description className="mt-4 max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </Dialog.Description>
         ) : null}
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-9 min-h-11 min-w-[168px] bg-ns-yellow px-8 text-sm font-black uppercase tracking-wide text-black transition-opacity hover:opacity-90"
-        >
-          {actionLabel}
-        </button>
-      </div>
-    </div>
-  );
-};
+        <div className="mt-9 flex flex-col items-center gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              onAction?.();
+              onClose();
+            }}
+            className="min-h-11 min-w-[168px] bg-primary px-8 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            {actionLabel}
+          </button>
+          {dismissLabel ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-11 px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {dismissLabel}
+            </button>
+          ) : null}
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+);

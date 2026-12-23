@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 
 import { findHttpHistoryEntry } from '@/domains/agent-brain/adapters/tools/runtime/httpHistory';

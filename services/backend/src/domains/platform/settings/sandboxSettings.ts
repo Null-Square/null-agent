@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { createSettingsAccessors } from './settingsAccessors';
 
-// NOTE: defaultProfile removed (Dec 2025) - sandbox/tool policy default is file-backed.
 export interface SandboxSettings {
   devUnsafe?: boolean;
   cpuQuota?: number;

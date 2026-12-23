@@ -37,10 +37,7 @@ export class ScopeAuthorizationRecorder {
    */
   async readContract(scopeId: string): Promise<ScopeContract> {
     const [scope] = await this.db
-      .select({
-        impactTolerance: scopes.impactTolerance,
-        executionNetwork: scopes.executionNetwork,
-      })
+      .select({ impactTolerance: scopes.impactTolerance })
       .from(scopes)
       .where(eq(scopes.id, scopeId))
       .limit(1);
@@ -64,7 +61,6 @@ export class ScopeAuthorizationRecorder {
       roots: roots as ScopeContract['roots'],
       exclusions: exclusions as ScopeContract['exclusions'],
       impactTolerance: scope.impactTolerance as ImpactTolerance,
-      executionNetwork: scope.executionNetwork,
     };
   }
 

@@ -3,7 +3,6 @@ import {
   normalizePlanItem,
   normalizePlanItems,
   normalizePlanStatus,
-  normalizePlanStepUpdatePayload,
   normalizeSandboxPolicy,
   normalizeStringArray,
   normalizeTaskSummary,
@@ -51,13 +50,7 @@ describe('chat normalizers', () => {
     ]);
   });
 
-  it('normalizes plan updates and task summaries', () => {
-    expect(normalizePlanStepUpdatePayload({})).toBeNull();
-    expect(normalizePlanStepUpdatePayload({ stepId: ' s1 ', status: 'blocked' })).toMatchObject({
-      id: 's1',
-      status: 'blocked',
-    });
-
+  it('normalizes task summaries', () => {
     expect(normalizeTaskSummary({ id: '', title: 'Missing' })).toBeUndefined();
     expect(
       normalizeTaskSummary({
@@ -65,7 +58,6 @@ describe('chat normalizers', () => {
         title: 'Task',
         category: 'Security',
         summary: 'Summary',
-        creditsEstimate: 2,
         vars: { a: 1 },
       }),
     ).toMatchObject({
@@ -73,7 +65,6 @@ describe('chat normalizers', () => {
       title: 'Task',
       category: 'Security',
       summary: 'Summary',
-      creditsEstimate: 2,
     });
   });
 

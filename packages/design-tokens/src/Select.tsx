@@ -95,7 +95,7 @@ const SelectContent = React.forwardRef<
       className={cn(
         // Anchored, not modal: opaque --lift, one hairline, no scrim and no
         // blur. Radius 0 and no shadow — the menu is a frame, not a card.
-        'relative z-[1000] max-h-96 min-w-[8rem] overflow-hidden rounded-none border border-foreground/20 bg-ns-elevated text-foreground',
+        'relative z-[1000] max-h-96 min-w-[8rem] overflow-hidden rounded-none border border-foreground/20 bg-elevated text-foreground',
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         position === 'popper' && 'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
         className,

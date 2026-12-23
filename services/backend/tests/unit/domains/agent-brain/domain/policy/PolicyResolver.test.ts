@@ -46,9 +46,6 @@ describe('PolicyResolver', () => {
 
     await expect(resolver.resolvePolicy(undefined)).rejects.toThrow('policy.default_missing');
   });
-
-  // REMOVED Dec 2025: 'prefers environment-specific config defaults (stage/prod)' test
-  // stageProfile/prodProfile feature removed - single defaultProfile now used for all environments
 });
 
 

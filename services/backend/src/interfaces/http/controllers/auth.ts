@@ -7,9 +7,10 @@ import { ERROR_CODES } from '@null-ai/contracts';
 /**
  * Who is using Null AI. There is no sign-in: the person is the local owner (`localOwner`), proven by
  * the owner key. `POST /claim` trades the key from the printed link for the browser's cookie, and
- * `GET /me` says who that is.
+ * `GET /me` says who that is. Every use of the link is told to `onOwnerLinkUsed`, so that a use the
+ * owner does not recognise can be found.
  */
-export const createAuthRouter = (): Router => {
+export const createAuthRouter = (deps: { onOwnerLinkUsed?: (req: Request) => Promise<void> } = {}): Router => {
   const authRouter: Router = express.Router();
 
   authRouter.post('/claim', (req: Request, res: Response) => {
@@ -24,7 +25,8 @@ export const createAuthRouter = (): Router => {
     }
     res.setHeader('Set-Cookie', ownerCookieHeader(key));
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(204).end();
+    res.status(204).end();
+    void deps.onOwnerLinkUsed?.(req);
   });
 
   authRouter.get('/me', authMiddleware, (req: AuthenticatedRequest, res: Response) => {

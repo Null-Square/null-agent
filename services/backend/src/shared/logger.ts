@@ -1,5 +1,4 @@
 import pino, { type Logger, type LoggerOptions } from 'pino';
-import { traceContextMixin } from './logger/traceContext';
 
 const resolveLevel = (): string => process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug');
 const NULL_CHAR = String.fromCharCode(0);
@@ -44,11 +43,8 @@ const sanitizeErrorForLog = (error: unknown): unknown => {
 const baseOptions: LoggerOptions = {
   level: resolveLevel(),
   base: {
-    service: 'backend-service',
-    appRole: process.env.APP_ROLE || 'api',
+    service: 'null-ai',
   },
-  // Inject traceId/spanId from OpenTelemetry when available
-  mixin: traceContextMixin,
   messageKey: 'msg',
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: {

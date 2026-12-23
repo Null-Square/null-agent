@@ -30,9 +30,6 @@ export const ErrorFactory = {
         invalidApiKey: (options?: CreateErrorOptions) =>
             new AppError(ERROR_CODES.AUTH_INVALID_API_KEY, 'Invalid API key', options),
 
-        expiredToken: (options?: CreateErrorOptions) =>
-            new AppError(ERROR_CODES.AUTH_EXPIRED_TOKEN, 'Token has expired', options),
-
         insufficientPermissions: (resource: string, options?: CreateErrorOptions) =>
             new AppError(
                 ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS,
@@ -51,6 +48,9 @@ export const ErrorFactory = {
     // LLM Provider Errors
     // =========================================================================
     llm: {
+        notConnected: (options?: CreateErrorOptions) =>
+            new AppError(ERROR_CODES.LLM_NOT_CONNECTED, 'No model is connected', options),
+
         providerUnavailable: (provider: string, options?: CreateErrorOptions) =>
             new AppError(
                 ERROR_CODES.LLM_PROVIDER_UNAVAILABLE,

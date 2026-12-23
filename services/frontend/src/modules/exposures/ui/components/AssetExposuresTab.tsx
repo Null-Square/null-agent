@@ -108,6 +108,7 @@ export function AssetExposuresTab({ assetValue }: { assetValue: string }) {
             ),
           },
         ]}
+        stackActions
         actions={(row) =>
           canVerify && OPEN_STATES.includes(row.state) && row.state !== 'verifying' ? (
             <Button

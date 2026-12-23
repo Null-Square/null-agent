@@ -14,7 +14,7 @@ const Consumer = () => {
 };
 
 describe('ThemeContext', () => {
-  it('reads initial theme from localStorage and applies class', async () => {
+  it('takes the theme from the last visit and puts it on the page', async () => {
     localStorage.setItem('ns-theme', 'light');
 
     render(
@@ -25,7 +25,7 @@ describe('ThemeContext', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('theme')).toHaveTextContent('light');
-      expect(document.body.classList.contains('light-mode')).toBe(true);
+      expect(document.documentElement.dataset.theme).toBe('light');
     });
   });
 

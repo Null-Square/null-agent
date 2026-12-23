@@ -10,8 +10,6 @@
  */
 
 import { type Request, type Response } from 'express';
-import * as fs from 'fs';
-import * as path from 'path';
 import {
   BaseSessionController,
   type SessionControllerContext,
@@ -21,7 +19,6 @@ import {
 } from './types';
 import { ensureSessionAccess, ensureSessionExists } from '../routes/helpers/sessionAccess';
 import { ErrorFactory } from '@/shared/errors';
-import { parseS3Uri } from '@/shared/storage/s3Utils';
 
 const artifactIdentity = (artifact: { id?: string; filePath: string; originalName?: string }): string => {
   const originalName = artifact.originalName?.trim().toLowerCase();
@@ -38,54 +35,6 @@ const artifactIdentity = (artifact: { id?: string; filePath: string; originalNam
 export class SessionArtifactController extends BaseSessionController {
   constructor(context: SessionControllerContext) {
     super(context);
-  }
-
-  private isInsideRoot(targetPath: string, rootPath: string): boolean {
-    const relative = path.relative(rootPath, targetPath);
-    return !relative.startsWith('..') && !path.isAbsolute(relative);
-  }
-
-  private resolveSafeLocalArtifactPath(
-    artifact: SessionArtifact,
-    session?: SessionState,
-  ): string {
-    const candidates: Array<{ absolutePath: string; root: string }> = [];
-    const storageRoot = this.ctx.artifactStorageRoot;
-    const workspaceRoot = session?.workspaceDir;
-
-    if (path.isAbsolute(artifact.filePath)) {
-      if (this.isInsideRoot(artifact.filePath, storageRoot)) {
-        candidates.push({ absolutePath: artifact.filePath, root: storageRoot });
-      }
-      if (workspaceRoot && this.isInsideRoot(artifact.filePath, workspaceRoot)) {
-        candidates.push({ absolutePath: artifact.filePath, root: workspaceRoot });
-      }
-    } else {
-      const storagePath = path.resolve(storageRoot, artifact.filePath);
-      if (this.isInsideRoot(storagePath, storageRoot)) {
-        candidates.push({ absolutePath: storagePath, root: storageRoot });
-      }
-
-      if (workspaceRoot) {
-        const workspacePath = path.resolve(workspaceRoot, artifact.filePath);
-        if (this.isInsideRoot(workspacePath, workspaceRoot)) {
-          candidates.push({ absolutePath: workspacePath, root: workspaceRoot });
-        }
-      }
-    }
-
-    if (candidates.length === 0) {
-      throw ErrorFactory.auth.insufficientPermissions('artifact', {
-        context: { path: artifact.filePath, message: 'Artifact path escapes allowed storage roots' },
-      });
-    }
-
-    const existing = candidates.find((candidate) => fs.existsSync(candidate.absolutePath));
-    if (!existing) {
-      throw ErrorFactory.resource.notFound('artifact', artifact.id);
-    }
-
-    return existing.absolutePath;
   }
 
   private async resolveSessionOwner(
@@ -161,19 +110,6 @@ export class SessionArtifactController extends BaseSessionController {
     return { session, artifacts };
   }
 
-  async readArtifactBuffer(
-    artifact: SessionArtifact,
-    session?: SessionState,
-  ): Promise<Buffer> {
-    const parsedS3 = parseS3Uri(artifact.filePath);
-    if (parsedS3 && this.ctx.s3Artifacts && parsedS3.bucket === this.ctx.s3Artifacts.getBucket()) {
-      return this.ctx.s3Artifacts.getObjectBuffer(parsedS3.key);
-    }
-
-    const targetPath = this.resolveSafeLocalArtifactPath(artifact, session);
-    return fs.promises.readFile(targetPath);
-  }
-
   /**
    * GET /sessions/:sessionId/artifacts - List artifacts
    */
@@ -199,26 +135,9 @@ export class SessionArtifactController extends BaseSessionController {
       throw ErrorFactory.resource.notFound('artifact', artifactId, { context: { sessionId } });
     }
 
-    const parsedS3 = parseS3Uri(artifact.filePath);
-    if (parsedS3 && this.ctx.s3Artifacts && parsedS3.bucket === this.ctx.s3Artifacts.getBucket()) {
-      try {
-        const buffer = await this.ctx.s3Artifacts.getObjectBuffer(parsedS3.key);
-        const filename = path.basename(artifact.originalName ?? artifact.id);
-        res.setHeader('Content-Type', artifact.fileType || 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`);
-        res.setHeader('Content-Length', String(buffer.length));
-        res.status(200).send(buffer);
-        return;
-      } catch (error) {
-        this.log.warn(
-          { err: error, sessionId, artifactId, filePath: artifact.filePath },
-          'Failed to stream S3 artifact via proxy; falling back to local storage',
-        );
-      }
-    }
-
-    const targetPath = this.resolveSafeLocalArtifactPath(artifact, session);
-    res.download(targetPath, artifact.originalName ?? artifact.id);
+    const content = await this.responseBuilder.readArtifact(sessionId, artifact, session?.workspaceDir);
+    // Always a download: an HTML file from a target must not be shown as a page of this app.
+    res.attachment(artifact.originalName ?? artifact.id).send(content);
   }
 
   /**

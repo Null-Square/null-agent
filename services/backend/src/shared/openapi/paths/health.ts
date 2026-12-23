@@ -102,8 +102,7 @@ registry.registerPath({
     path: '/health/extended',
     tags: ['Health'],
     summary: 'Extended health check',
-    description: 'Returns extended health information including sandbox status and dependencies.',
-    security: [],
+    description: 'Returns extended health information including sandbox status and dependencies. Needs the owner key.',
     responses: {
         200: {
             description: 'Extended health status',

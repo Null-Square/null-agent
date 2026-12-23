@@ -44,7 +44,7 @@ describe('AutomationDetailPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseScope.mockReturnValue({
-       scopes: [{ id: 'scope-1', name: 'Production' }] 
+       scopes: [{ id: 'scope-1', name: 'Production' }],
     } as any);
     vi.mocked(useToggleAutomationMutation).mockReturnValue(mockMutation);
     vi.mocked(useRunAutomationNowMutation).mockReturnValue(mockMutation);
@@ -75,7 +75,6 @@ describe('AutomationDetailPage', () => {
         modelCategory: 'medium',
         workflowDiscipline: 'compliance',
         complianceFrameworkKey: 'soc2',
-        executionTarget: 'cloud',
         goal: 'Attack surface discovery for the production scope',
         triggerType: 'scheduled',
         triggerConfig: { type: 'scheduled', cron: '0 0 * * *', timezone: 'UTC' },
@@ -101,9 +100,29 @@ describe('AutomationDetailPage', () => {
 
     expect(await screen.findByText('Daily Scan')).toBeTruthy();
     expect(screen.getByText('Production')).toBeTruthy();
-    expect(screen.getByText('Medium')).toBeTruthy();
-    expect(screen.getByText('Compliance - SOC 2')).toBeTruthy();
-    expect(screen.getByText('0 0 * * *')).toBeTruthy();
+    expect(screen.getByText('Medium effort')).toBeTruthy();
+    expect(screen.getByText('Compliance, SOC 2')).toBeTruthy();
+    expect(screen.getByText(/^Every day at 12:00.AM \(UTC\)$/)).toBeTruthy();
+    expect(screen.queryByText('It could not start')).toBeNull();
+  });
+
+  it('says why the last start failed and when it tries again', () => {
+    const { data } = vi.mocked(useAutomationDetailQuery)('auto-1');
+    mockUseAutomationDetailQuery.mockReturnValue({
+      data: { ...data, deferredReason: 'Every target still needs to be verified.', deferredAt: new Date().toISOString() },
+    } as any);
+    vi.mocked(useRunAutomationNowMutation).mockReturnValue({ ...mockMutation, isPending: true, variables: 'auto-1' });
+    render(
+      <MemoryRouter initialEntries={['/settings/automations/auto-1']}>
+        <Routes>
+          <Route path="/settings/automations/:id" element={<AutomationDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('It could not start')).toBeInTheDocument();
+    expect(screen.getByText(/Every target still needs to be verified\./)).toHaveTextContent(/Next try/);
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
   });
 
   it('renders not found state', () => {
@@ -116,6 +135,6 @@ describe('AutomationDetailPage', () => {
       </MemoryRouter>
     );
     // The shared empty state carries the message now, not a page heading.
-    expect(screen.getByText('Automation not found')).toBeTruthy();
+    expect(screen.getByText('This automation is not here')).toBeTruthy();
   });
 });

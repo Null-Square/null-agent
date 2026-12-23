@@ -1,18 +1,10 @@
-import { useEffect, useState, useMemo } from 'react';
-import mermaid from 'mermaid';
-import { toApiError } from '@/shared/lib/apiError';
+import { useEffect, useState } from 'react';
+import { useTheme, type Theme } from '@null-ai/design-tokens/ui';
 
 /**
- * Diagrams are drawn from the brand tokens, not from literals.
- *
- * The theme this replaces used #888888, #1a1a1a, #2d2d2d and #444444 — four
- * greys, in a system whose first rule is black and bone with no greys — and
- * gave every node a yellow border, spending the one signal colour on
- * decoration. A diagram in prose is prose: bone strokes on black, and the
- * yellow stays available for the thing that actually needs you.
- *
- * Values are read from the live CSS variables, so a diagram follows the light
- * theme too. Keyed by theme so a switch re-initialises and re-renders.
+ * Diagrams are drawn from the brand tokens, not from literals: bone strokes on black, and the yellow
+ * stays available for the thing that actually needs you. Mermaid bakes the colours into the picture,
+ * so each theme gets its own.
  */
 const readBrandTheme = () => {
   const root = getComputedStyle(document.documentElement);
@@ -20,7 +12,7 @@ const readBrandTheme = () => {
 
   const ground = token('--ns-bg', '#000000');
   const bone = token('--ns-fg', '#F5F5F7');
-  const line = token('--ns-line', 'rgba(245, 245, 247, 0.11)');
+  const line = token('--ns-border', 'rgba(245, 245, 247, 0.11)');
   const muted = token('--ns-fg-muted', 'rgba(245, 245, 247, 0.62)');
   const surface = token('--ns-card', '#08080A');
 
@@ -43,163 +35,106 @@ const readBrandTheme = () => {
   };
 };
 
-let mermaidTheme: string | null = null;
-let mermaidRenderSequence = 0;
+let initializedFor: Theme | null = null;
 
-// Cache rendered diagrams to prevent flickering on parent re-renders
-const renderCache = new Map<string, string>();
-
-interface MermaidDiagramProps {
-  chart: string;
-  className?: string;
-}
-
-const createMermaidRenderContainer = (svgId: string): HTMLDivElement => {
-  const container = document.createElement('div');
-  container.setAttribute('data-mermaid-render-container', svgId);
-  container.style.position = 'fixed';
-  container.style.left = '-10000px';
-  container.style.top = '-10000px';
-  container.style.width = '1000px';
-  container.style.height = '1000px';
-  container.style.overflow = 'hidden';
-  container.style.pointerEvents = 'none';
-  container.style.visibility = 'hidden';
-  document.body.appendChild(container);
-  return container;
-};
-
-const cleanupMermaidRenderArtifacts = (svgId: string, renderContainer?: HTMLElement | null): void => {
-  if (typeof document === 'undefined') return;
-  renderContainer?.remove();
-  for (const id of [svgId, `d${svgId}`, `i${svgId}`]) {
-    document.getElementById(id)?.remove();
+/** Mermaid is large, so it comes with the first diagram. */
+const loadMermaid = async (theme: Theme) => {
+  const { default: mermaid } = await import('mermaid');
+  if (initializedFor !== theme) {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'base',
+      // The text of a diagram can quote what a target answered: no scripts, no HTML, no click actions.
+      securityLevel: 'strict',
+      suppressErrorRendering: true,
+      fontFamily: 'Inter, system-ui, sans-serif',
+      themeVariables: readBrandTheme(),
+    });
+    mermaid.setParseErrorHandler?.(() => undefined);
+    initializedFor = theme;
   }
-  document
-    .querySelectorAll(`[data-mermaid-render-container="${svgId}"]`)
-    .forEach((node) => node.remove());
+  return mermaid;
 };
 
-/**
- * MermaidDiagram - Renders a Mermaid diagram from markdown code
- * Uses caching to prevent flickering on parent re-renders
- */
-export function MermaidDiagram({ chart, className = '' }: MermaidDiagramProps) {
-  // Stable hash for the chart content
-  const chartHash = useMemo(() => {
-    let hash = 0;
-    for (let i = 0; i < chart.length; i++) {
-      const chr = chart.charCodeAt(i);
-      hash = ((hash << 5) - hash) + chr;
-      hash |= 0;
-    }
-    return Math.abs(hash).toString(36);
-  }, [chart]);
-  
-  const [svg, setSvg] = useState<string>(() => renderCache.get(chartHash) || '');
-  const [error, setError] = useState<string | null>(null);
+let sequence = 0;
+
+/** Draws out of sight: Mermaid measures its labels on the page. */
+const draw = async (chart: string, theme: Theme): Promise<string> => {
+  const mermaid = await loadMermaid(theme);
+  if (!(await mermaid.parse(chart, { suppressErrors: true }))) throw new Error('This is not a Mermaid diagram.');
+
+  const id = `mermaid-${(sequence += 1)}`;
+  const container = document.createElement('div');
+  container.setAttribute('data-mermaid-render-container', id);
+  Object.assign(container.style, {
+    position: 'fixed', left: '-10000px', top: '-10000px', width: '1000px', height: '1000px',
+    overflow: 'hidden', pointerEvents: 'none', visibility: 'hidden',
+  });
+  document.body.appendChild(container);
+  try {
+    return (await mermaid.render(id, chart, container)).svg;
+  } finally {
+    container.remove();
+    for (const leftover of [id, `d${id}`, `i${id}`]) document.getElementById(leftover)?.remove();
+  }
+};
+
+/** What was drawn before appears at once, for example when a chat grows below it. */
+const drawn = new Map<string, string>();
+
+/** A diagram from its Mermaid source. One that cannot be drawn shows the source. */
+export function MermaidDiagram({ chart, className = '' }: { chart: string; className?: string }) {
+  const { theme } = useTheme();
+  const key = `${theme}\n${chart}`;
+  const [result, setResult] = useState<{ key: string; svg?: string }>(() => ({ key, svg: drawn.get(key) }));
 
   useEffect(() => {
-    const cached = renderCache.get(chartHash);
-    if (cached) {
-      setError(null);
-      setSvg(cached);
-      return;
+    const known = drawn.get(key);
+    if (known || !chart.trim()) {
+      setResult({ key, svg: known });
+      return undefined;
     }
-    
-    // Re-initialise when the theme changes: mermaid bakes colours into the SVG
-    // at render time, so cached output from the other theme is stale.
-    const activeTheme = document.body.classList.contains('light-mode') ? 'light' : 'dark';
-    if (mermaidTheme !== activeTheme) {
-      if (mermaidTheme !== null) renderCache.clear();
-      mermaid.initialize({
-        startOnLoad: false,
-        theme: 'base',
-        securityLevel: 'loose',
-        suppressErrorRendering: true,
-        fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--ns-sans').trim()
-          || 'Inter, system-ui, sans-serif',
-        themeVariables: readBrandTheme(),
-      });
-      mermaidTheme = activeTheme;
-      mermaid.setParseErrorHandler?.(() => undefined);
-    }
-
-
-    let cancelled = false;
-    const svgId = `mermaid-${chartHash}-${Date.now()}-${++mermaidRenderSequence}`;
-    
-    const renderDiagram = async () => {
-      if (!chart.trim()) return;
-      let renderContainer: HTMLDivElement | null = null;
-
-      try {
-        setError(null);
-        setSvg('');
-
-        const parseResult = await mermaid.parse(chart, { suppressErrors: true });
-        if (!parseResult) {
-          throw new Error('Invalid Mermaid diagram syntax.');
-        }
-
-        renderContainer = createMermaidRenderContainer(svgId);
-        const { svg: renderedSvg } = await mermaid.render(svgId, chart, renderContainer);
-        cleanupMermaidRenderArtifacts(svgId, renderContainer);
-        renderContainer = null;
-        
-        if (!cancelled) {
-          renderCache.set(chartHash, renderedSvg);
-          setSvg(renderedSvg);
-        }
-      } catch (error: unknown) {
-        cleanupMermaidRenderArtifacts(svgId, renderContainer);
-        const apiError = toApiError(error);
-        if (!cancelled) {
-          console.warn('[MermaidDiagram] Render failed:', apiError);
-          setError(apiError.message);
-          setSvg('');
-        }
-      }
-    };
-
-    renderDiagram();
-    
+    let current = true;
+    draw(chart, theme).then(
+      (svg) => {
+        drawn.set(key, svg);
+        if (current) setResult({ key, svg });
+      },
+      (error: unknown) => {
+        console.warn('[MermaidDiagram] Could not draw a diagram:', error);
+        if (current) setResult({ key, svg: '' });
+      },
+    );
     return () => {
-      cancelled = true;
-      cleanupMermaidRenderArtifacts(svgId);
+      current = false;
     };
-  }, [chart, chartHash]);
+  }, [chart, key, theme]);
 
-  if (error) {
+  const svg = result.key === key ? result.svg : undefined;
+
+  if (svg === '') {
     return (
-      <div
-        className={`mermaid-fallback my-6 border border-border p-4 ${className}`}
-        data-testid="mermaid-fallback"
-      >
-        <pre className="overflow-x-auto whitespace-pre-wrap break-words text-xs text-muted-foreground font-mono">
-          {chart}
-        </pre>
+      <div className={`my-6 border border-border p-4 ${className}`} data-testid="mermaid-fallback">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{chart}</pre>
       </div>
     );
   }
 
   if (svg) {
     return (
-      <div 
-        className={`mermaid-diagram scrollbar-slim my-6 flex justify-center overflow-x-auto border border-border p-4 ${className}`}
+      <div
+        className={`scrollbar-slim my-6 flex justify-center overflow-x-auto border border-border p-4 ${className}`}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
     );
   }
 
   return (
-    <div className={`mermaid-diagram my-6 flex justify-center border border-border p-4 ${className}`}>
+    <div className={`my-6 flex justify-center border border-border p-4 ${className}`}>
       <div className="flex items-center gap-3 text-sm text-muted-foreground">
         <span className="ns-live-mark" aria-hidden />
-        Loading diagram
+        Drawing the diagram
       </div>
     </div>
   );
 }
-
-export default MermaidDiagram;

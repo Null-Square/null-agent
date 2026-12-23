@@ -8,7 +8,6 @@ type DeepPartial<T> = {
 };
 
 const baseConfig = {
-  network: { corsAllowedOrigins: [] },
   trace: {
     traceLogsRoot: 'storage/traces',
     traceInlineLimit: 0,
@@ -104,14 +103,17 @@ export const createStubAppContext = (overrides: DeepPartial<AppContext> = {}): P
 
 /**
  * Create an Express app and HTTP server for contract tests.
- * Returns both server and an async close helper.
+ * Returns the server, the header that makes a request the owner's, and an async close helper.
  */
-export const createTestServer = (overrides: DeepPartial<AppContext> = {}): { server: http.Server; close: () => Promise<void> } => {
+export const createTestServer = (
+  overrides: DeepPartial<AppContext> = {},
+): { server: http.Server; asOwner: { Authorization: string }; close: () => Promise<void> } => {
   const appContext = createStubAppContext(overrides);
   const app = createHttpApp(appContext as AppContext);
   const server = app.listen();
   return {
     server,
+    asOwner: { Authorization: `Bearer ${app.locals.ownerKey as string}` },
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());

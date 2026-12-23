@@ -19,9 +19,8 @@ export const ERROR_CATEGORIES = [
   'tool',       // Tool Execution
   'validation', // Input Validation
   'resource',   // Resource Management
-  'gating',     // Feature Gating & Plan Restrictions
+  'gating',     // Features switched off on this server
   'network',    // Network/Connection
-  'platform',   // Platform/Operations
   'internal',   // Internal Errors
 ] as const;
 
@@ -35,26 +34,16 @@ export type ErrorCategory = z.infer<typeof errorCategorySchema>;
 export const ERROR_CODES = {
   // Authentication & Authorization
   AUTH_INVALID_API_KEY: 'auth.invalid_api_key',
-  AUTH_EXPIRED_TOKEN: 'auth.expired_token',
   AUTH_INSUFFICIENT_PERMISSIONS: 'auth.insufficient_permissions',
   AUTH_RATE_LIMITED_USER: 'auth.rate_limited_user',
   AUTH_INVALID_SESSION: 'auth.invalid_session',
-  AUTH_INVALID_TOKEN: 'auth.invalid_token',
-  AUTH_INVALID_CREDENTIALS: 'auth.invalid_credentials',
-  AUTH_EMAIL_ALREADY_REGISTERED: 'auth.email_already_registered',
-  AUTH_ACCOUNT_DISABLED: 'auth.account_disabled',
-  AUTH_EMAIL_NOT_VERIFIED: 'auth.email_not_verified',
-  AUTH_USER_NOT_FOUND: 'auth.user_not_found',
-  AUTH_SIGNUP_FAILED: 'auth.signup_failed',
-  AUTH_SIGNIN_FAILED: 'auth.signin_failed',
-  AUTH_EARLY_ACCESS_RESTRICTED: 'auth.early_access_restricted',
-  AUTH_RESET_PASSWORD_FAILED: 'auth.reset_password_failed',
-  AUTH_VERIFY_EMAIL_FAILED: 'auth.verify_email_failed',
-  AUTH_SEND_VERIFICATION_FAILED: 'auth.send_verification_failed',
 
   // LLM Provider Errors
+  LLM_NOT_CONNECTED: 'llm.not_connected',
   LLM_PROVIDER_UNAVAILABLE: 'llm.provider_unavailable',
   LLM_RATE_LIMIT_EXCEEDED: 'llm.rate_limit_exceeded',
+  LLM_OUT_OF_CREDIT: 'llm.out_of_credit',
+  LLM_REQUEST_REFUSED: 'llm.request_refused',
   LLM_CONTEXT_LENGTH_EXCEEDED: 'llm.context_length_exceeded',
   LLM_CONTENT_FILTER_TRIGGERED: 'llm.content_filter_triggered',
   LLM_INVALID_MODEL: 'llm.invalid_model',
@@ -100,14 +89,8 @@ export const ERROR_CODES = {
   NETWORK_DNS_ERROR: 'network.dns_error',
   NETWORK_SSL_ERROR: 'network.ssl_error',
 
-  // Feature Gating & Plan Restrictions
+  // Features switched off on this server
   GATING_FEATURE_NOT_AVAILABLE: 'gating.feature_not_available',
-  GATING_MODEL_NOT_ALLOWED: 'gating.model_not_allowed',
-  GATING_TASK_RESTRICTED: 'gating.task_restricted',
-  GATING_SCHEDULES_EXCEEDED: 'gating.schedules_exceeded',
-
-  // Platform/Operations
-  PLATFORM_UNDER_MAINTENANCE: 'platform.under_maintenance',
 
   // Internal Errors
   INTERNAL_UNEXPECTED: 'internal.unexpected',
@@ -125,331 +108,266 @@ export type ErrorCodeValue = typeof ERROR_CODES[ErrorCodeKey];
 export interface ErrorMetadata {
   httpStatus: number;
   retryable: boolean;
+  /** What a person reads when the error carries no sentence of its own. */
   userMessage: string;
 }
 
-/**
- * Registry mapping error codes to their metadata.
- * Used for consistent error handling across services.
- */
+/** What each error code means over HTTP, and the sentence it falls back to. */
 export const ERROR_METADATA: Record<ErrorCodeValue, ErrorMetadata> = {
   // Auth errors - 401/403/429
   [ERROR_CODES.AUTH_INVALID_API_KEY]: {
     httpStatus: 401,
     retryable: false,
-    userMessage: 'Invalid API key. Please check your credentials.',
-  },
-  [ERROR_CODES.AUTH_EXPIRED_TOKEN]: {
-    httpStatus: 401,
-    retryable: false,
-    userMessage: 'Your session has expired. Please log in again.',
+    userMessage: 'This key was not accepted. Check it, then try again.',
   },
   [ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS]: {
     httpStatus: 403,
     retryable: false,
-    userMessage: 'You do not have permission to perform this action.',
+    userMessage: 'You are not allowed to do this.',
   },
   [ERROR_CODES.AUTH_RATE_LIMITED_USER]: {
     httpStatus: 429,
     retryable: true,
-    userMessage: 'Too many requests. Please slow down.',
+    userMessage: 'Too many requests in a short time. Wait a moment, then try again.',
   },
   [ERROR_CODES.AUTH_INVALID_SESSION]: {
     httpStatus: 401,
     retryable: false,
-    userMessage: 'Invalid session. Please log in again.',
-  },
-  [ERROR_CODES.AUTH_INVALID_TOKEN]: {
-    httpStatus: 401,
-    retryable: false,
-    userMessage: 'Invalid or expired token. Please log in again.',
-  },
-  [ERROR_CODES.AUTH_INVALID_CREDENTIALS]: {
-    httpStatus: 401,
-    retryable: false,
-    userMessage: 'Invalid email or password.',
-  },
-  [ERROR_CODES.AUTH_EMAIL_ALREADY_REGISTERED]: {
-    httpStatus: 409,
-    retryable: false,
-    userMessage: 'Email already registered. Please sign in instead.',
-  },
-  [ERROR_CODES.AUTH_ACCOUNT_DISABLED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'Account disabled. Contact support.',
-  },
-  [ERROR_CODES.AUTH_EMAIL_NOT_VERIFIED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'Please verify your email before signing in.',
-  },
-  [ERROR_CODES.AUTH_USER_NOT_FOUND]: {
-    httpStatus: 404,
-    retryable: false,
-    userMessage: 'User not found.',
-  },
-  [ERROR_CODES.AUTH_SIGNUP_FAILED]: {
-    httpStatus: 500,
-    retryable: true,
-    userMessage: 'Unable to sign up right now. Please try again later.',
-  },
-  [ERROR_CODES.AUTH_SIGNIN_FAILED]: {
-    httpStatus: 500,
-    retryable: true,
-    userMessage: 'Unable to sign in right now. Please try again later.',
-  },
-  [ERROR_CODES.AUTH_EARLY_ACCESS_RESTRICTED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'Registration is invite-only during early access.',
-  },
-  [ERROR_CODES.AUTH_RESET_PASSWORD_FAILED]: {
-    httpStatus: 400,
-    retryable: false,
-    userMessage: 'Unable to reset password. Please check your link and try again.',
-  },
-  [ERROR_CODES.AUTH_VERIFY_EMAIL_FAILED]: {
-    httpStatus: 400,
-    retryable: false,
-    userMessage: 'Unable to verify email. Please check your link and try again.',
-  },
-  [ERROR_CODES.AUTH_SEND_VERIFICATION_FAILED]: {
-    httpStatus: 503,
-    retryable: true,
-    userMessage: 'Unable to send verification email. Please try again shortly.',
+    userMessage: 'This browser is not signed in. Open Null AI again from its link.',
   },
 
-  // LLM errors - 400/429/503/504
+  // LLM errors - 400/402/409/429/503/504
+  [ERROR_CODES.LLM_NOT_CONNECTED]: {
+    httpStatus: 409,
+    retryable: false,
+    userMessage: 'No model is connected yet. Connect one in Settings, then try again.',
+  },
   [ERROR_CODES.LLM_PROVIDER_UNAVAILABLE]: {
     httpStatus: 503,
     retryable: true,
-    userMessage: 'AI service is temporarily unavailable. Please try again.',
+    userMessage: 'The model provider is not answering. Try again in a moment.',
   },
   [ERROR_CODES.LLM_RATE_LIMIT_EXCEEDED]: {
     httpStatus: 429,
     retryable: true,
-    userMessage: 'AI service rate limit exceeded. Please wait a moment.',
+    userMessage: 'The model provider is limiting requests. Wait a moment, then try again.',
+  },
+  [ERROR_CODES.LLM_OUT_OF_CREDIT]: {
+    httpStatus: 402,
+    retryable: false,
+    userMessage: 'Your account with the model provider has no credit left. Add credit there or connect another model, then go on.',
+  },
+  [ERROR_CODES.LLM_REQUEST_REFUSED]: {
+    httpStatus: 400,
+    retryable: false,
+    userMessage: 'The model provider refused the request. Try again or connect another model; the server log has its answer.',
   },
   [ERROR_CODES.LLM_CONTEXT_LENGTH_EXCEEDED]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Message too long for the AI model.',
+    userMessage: 'This is too long for the connected model.',
   },
   [ERROR_CODES.LLM_CONTENT_FILTER_TRIGGERED]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Your message was flagged by the content filter.',
+    userMessage: 'The content filter of the model provider refused this.',
   },
   [ERROR_CODES.LLM_INVALID_MODEL]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Invalid AI model specified.',
+    userMessage: 'The model provider does not know this model.',
   },
   [ERROR_CODES.LLM_TIMEOUT]: {
     httpStatus: 504,
     retryable: true,
-    userMessage: 'AI request timed out. Please try again.',
+    userMessage: 'The model took too long to answer. Try again.',
   },
   [ERROR_CODES.LLM_RESPONSE_PARSE_ERROR]: {
     httpStatus: 500,
     retryable: true,
-    userMessage: 'Failed to parse AI response. Please try again.',
+    userMessage: 'The model sent an answer that could not be read. Try again.',
   },
 
   // Session errors - 404/409/410/423
   [ERROR_CODES.SESSION_NOT_FOUND]: {
     httpStatus: 404,
     retryable: false,
-    userMessage: 'Session not found.',
+    userMessage: 'This session is not here any more.',
   },
   [ERROR_CODES.SESSION_VERSION_CONFLICT]: {
     httpStatus: 409,
     retryable: true,
-    userMessage: 'Session was modified. Please refresh and try again.',
+    userMessage: 'This session changed in the meantime. Reload the page, then try again.',
   },
   [ERROR_CODES.SESSION_EXPIRED]: {
     httpStatus: 410,
     retryable: false,
-    userMessage: 'Session has expired.',
+    userMessage: 'This session has ended.',
   },
   [ERROR_CODES.SESSION_TERMINATED]: {
     httpStatus: 410,
     retryable: false,
-    userMessage: 'Session was terminated.',
+    userMessage: 'This session has ended.',
   },
   [ERROR_CODES.SESSION_INVALID_STATE]: {
     httpStatus: 409,
     retryable: false,
-    userMessage: 'Session is in an invalid state for this action.',
+    userMessage: 'This session cannot do that right now.',
   },
   [ERROR_CODES.SESSION_LOCKED]: {
     httpStatus: 423,
     retryable: true,
-    userMessage: 'Session is currently locked. Please wait.',
+    userMessage: 'This session is busy. Wait a moment, then try again.',
   },
 
   // Tool errors - 202/400/403/404/500/504
   [ERROR_CODES.TOOL_EXECUTION_FAILED]: {
     httpStatus: 500,
     retryable: true,
-    userMessage: 'Tool execution failed. Please try again.',
+    userMessage: 'A tool failed. Try again.',
   },
   [ERROR_CODES.TOOL_TIMEOUT]: {
     httpStatus: 504,
     retryable: true,
-    userMessage: 'Tool execution timed out.',
+    userMessage: 'A tool took too long and was stopped.',
   },
   [ERROR_CODES.TOOL_APPROVAL_DENIED]: {
     httpStatus: 403,
     retryable: false,
-    userMessage: 'Tool execution was denied.',
+    userMessage: 'This tool call was denied.',
   },
   [ERROR_CODES.TOOL_APPROVAL_PENDING]: {
     httpStatus: 202,
     retryable: false,
-    userMessage: 'Waiting for approval.',
+    userMessage: 'Waiting for your approval.',
   },
   [ERROR_CODES.TOOL_SANDBOX_ERROR]: {
     httpStatus: 500,
     retryable: true,
-    userMessage: 'Sandbox error occurred.',
+    userMessage: 'The sandbox reported a problem. Try again.',
   },
   [ERROR_CODES.TOOL_INVALID_ARGUMENTS]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Invalid tool arguments.',
+    userMessage: 'A tool was called with arguments it does not accept.',
   },
   [ERROR_CODES.TOOL_NOT_FOUND]: {
     httpStatus: 404,
     retryable: false,
-    userMessage: 'Tool not found.',
+    userMessage: 'This tool does not exist.',
   },
 
   // Validation errors - 400
   [ERROR_CODES.VALIDATION_MISSING_REQUIRED]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Required field is missing.',
+    userMessage: 'Something required is missing.',
   },
   [ERROR_CODES.VALIDATION_INVALID_FORMAT]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Invalid format.',
+    userMessage: 'Something is not in the expected format.',
   },
   [ERROR_CODES.VALIDATION_OUT_OF_RANGE]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Value is out of range.',
+    userMessage: 'A value is too large or too small.',
   },
   [ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Constraint violated.',
+    userMessage: 'This is not allowed as it is.',
   },
   [ERROR_CODES.VALIDATION_INVALID_JSON]: {
     httpStatus: 400,
     retryable: false,
-    userMessage: 'Invalid JSON format.',
+    userMessage: 'The request is not valid JSON.',
   },
 
   // Scope authorization - 403
   [ERROR_CODES.SCOPE_TARGET_UNVERIFIED]: {
     httpStatus: 403,
     retryable: false,
-    userMessage: 'Verify target ownership for this scope before continuing.',
+    userMessage: 'Verify a target of this scope first.',
   },
 
   // Resource errors - 402/404/429
   [ERROR_CODES.RESOURCE_NOT_FOUND]: {
     httpStatus: 404,
     retryable: false,
-    userMessage: 'Resource not found.',
+    userMessage: 'This is not here any more.',
   },
   [ERROR_CODES.RESOURCE_QUOTA_EXCEEDED]: {
     httpStatus: 429,
     retryable: true,
-    userMessage: 'Quota exceeded. Please upgrade or wait.',
+    userMessage: 'There is no room left for this.',
   },
   [ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED]: {
     httpStatus: 402,
     retryable: false,
-    userMessage: 'Credits exhausted. Please add more credits.',
+    userMessage: 'Your account at the model provider is out of credit. Add credit there, then continue.',
   },
   [ERROR_CODES.RESOURCE_LIMIT_REACHED]: {
     httpStatus: 429,
     retryable: false,
-    userMessage: 'Resource limit reached.',
+    userMessage: 'A limit was reached. Wait for running work to finish, then try again.',
   },
 
   // Network errors - 503/504
   [ERROR_CODES.NETWORK_CONNECTION_FAILED]: {
     httpStatus: 503,
     retryable: true,
-    userMessage: 'Connection failed. Please check your network.',
+    userMessage: 'The connection failed. Check the network, then try again.',
   },
   [ERROR_CODES.NETWORK_TIMEOUT]: {
     httpStatus: 504,
     retryable: true,
-    userMessage: 'Network timeout. Please try again.',
+    userMessage: 'The connection took too long. Try again.',
   },
   [ERROR_CODES.NETWORK_DNS_ERROR]: {
     httpStatus: 503,
     retryable: true,
-    userMessage: 'DNS resolution failed.',
+    userMessage: 'This name could not be found on the network.',
   },
   [ERROR_CODES.NETWORK_SSL_ERROR]: {
     httpStatus: 503,
     retryable: false,
-    userMessage: 'SSL/TLS error.',
+    userMessage: 'A secure connection was not possible.',
   },
 
   // Gating errors - 403
   [ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE]: {
     httpStatus: 403,
     retryable: false,
-    userMessage: 'This feature is not available on your current plan.',
-  },
-  [ERROR_CODES.GATING_MODEL_NOT_ALLOWED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'This AI model is not available on your current plan.',
-  },
-  [ERROR_CODES.GATING_TASK_RESTRICTED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'This task type is restricted on your current plan.',
-  },
-  [ERROR_CODES.GATING_SCHEDULES_EXCEEDED]: {
-    httpStatus: 403,
-    retryable: false,
-    userMessage: 'Schedule limit exceeded. Please upgrade to create more schedules.',
-  },
-
-  // Platform/Operations - 503
-  [ERROR_CODES.PLATFORM_UNDER_MAINTENANCE]: {
-    httpStatus: 503,
-    retryable: true,
-    userMessage: "We're performing scheduled maintenance. Please try again later.",
+    userMessage: 'This is switched off on this server.',
   },
 
   // Internal errors - 500/503
   [ERROR_CODES.INTERNAL_UNEXPECTED]: {
     httpStatus: 500,
     retryable: true,
-    userMessage: 'An unexpected error occurred. Please try again.',
+    userMessage: 'Something went wrong on the server. Try again; if it happens again, the server log says why.',
   },
   [ERROR_CODES.INTERNAL_CONFIGURATION]: {
     httpStatus: 500,
     retryable: false,
-    userMessage: 'Server configuration error.',
+    userMessage: 'The server is not set up for this. The server log says what is missing.',
   },
   [ERROR_CODES.INTERNAL_DEPENDENCY_FAILED]: {
     httpStatus: 503,
     retryable: true,
-    userMessage: 'A service dependency failed. Please try again.',
+    userMessage: 'Something Null AI depends on is not answering. Try again in a moment.',
   },
 };
+
+/**
+ * Whether an error of this code is a refusal: something the app decided and wrote a sentence about
+ * ("This scope is archived."). That sentence is what a person has to read, so it stands in for the
+ * stock one. Every other message may quote a database, a provider or a stack, and stays in the log.
+ */
+export function speaksForItself(code: string): boolean {
+  return /^(validation|resource|scope|gating)\./.test(code) || code === ERROR_CODES.INTERNAL_CONFIGURATION;
+}
 
 // =============================================================================
 // Helper Functions
@@ -527,19 +445,9 @@ export interface SerializedApiError {
 
 /**
  * Client-side error class for the frontend.
- * Provides typed access to API error responses with helper methods.
- * 
- * @example
- * ```typescript
- * try {
- *   await api.sendMessage(content);
- * } catch (error) {
- *   const apiError = parseClientApiError(error);
- *   if (apiError.isCreditsError) {
- *     showUpgradeModal();
- *   }
- * }
- * ```
+ *
+ * `userMessage` is the sentence to show. It is the server's own when the server sent one, and the
+ * app's own when the app refused before asking.
  */
 export class ClientApiError extends Error {
   /** Machine-readable error code */
@@ -566,40 +474,10 @@ export class ClientApiError extends Error {
     this.code = code;
     const meta = getErrorMetadata(code);
     this.status = status ?? meta.httpStatus;
-    this.userMessage = response?.userMessage ?? meta.userMessage;
+    this.userMessage =
+      response?.userMessage || (code === ERROR_CODES.INTERNAL_UNEXPECTED ? '' : message) || meta.userMessage;
     this.retryable = meta.retryable;
     this.response = response;
-  }
-
-  /** Check if this is a credits-related error. */
-  get isCreditsError(): boolean {
-    return this.code === ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED;
-  }
-
-  /** Check if this is a feature gating error. */
-  get isGatingError(): boolean {
-    return this.code.startsWith('gating.');
-  }
-
-  /** Check if this is a rate limit error. */
-  get isRateLimited(): boolean {
-    return this.status === 429 || this.code === ERROR_CODES.AUTH_RATE_LIMITED_USER;
-  }
-
-  /** Check if this is an auth error. */
-  get isAuthError(): boolean {
-    return this.status === 401 || this.code.startsWith('auth.');
-  }
-
-  /** Check if this is a session-related error. */
-  get isSessionError(): boolean {
-    return this.code.startsWith('session.');
-  }
-
-  /** Get upgrade message for gating errors. */
-  get upgradeMessage(): string | undefined {
-    if (!this.isGatingError) return undefined;
-    return this.userMessage;
   }
 }
 
@@ -615,101 +493,57 @@ export function isClientApiError(error: unknown): error is ClientApiError {
   );
 }
 
-/**
- * Response error shape from fetch/axios.
- */
-interface ResponseErrorShape {
-  response?: {
-    status?: number;
-    data?: SerializedApiError | { error?: string; message?: string; code?: string };
-  };
+/** What a failed request looks like before it is understood: a status, and whatever came with it. */
+interface FailedRequest {
+  response?: { status?: number; data?: unknown };
   status?: number;
   message?: string;
 }
 
-/**
- * Parse any error into a ClientApiError with typed access.
- * Handles: ClientApiError, fetch errors, axios errors, plain errors.
- */
-export function parseClientApiError(error: unknown): ClientApiError {
-  // Already a ClientApiError
-  if (isClientApiError(error)) {
-    return error;
-  }
+const ERROR_CODE_VALUES: ReadonlySet<string> = new Set(Object.values(ERROR_CODES));
 
-  // Response-style error (fetch, axios, openapi-fetch)
-  if (typeof error === 'object' && error !== null && ('response' in error || 'status' in error)) {
-    const resError = error as ResponseErrorShape;
-    const status = resError.response?.status ?? resError.status ?? 500;
-    const data = resError.response?.data;
-    
-    // Extract message
-    let message = 'Request failed';
-    if (data && typeof data === 'object') {
-      message = ('error' in data ? data.error : undefined) ?? 
-                ('message' in data ? data.message : undefined) ?? 
-                resError.message ?? 
-                message;
-    }
-    
-    // Infer error code from status or data
-    const code = inferErrorCodeFromResponse(status, data);
-    const serialized = data && 'httpStatus' in data ? data as SerializedApiError : undefined;
-    
-    return new ClientApiError(code, message as string, status, serialized);
-  }
+const isErrorCode = (value: unknown): value is ErrorCodeValue =>
+  typeof value === 'string' && ERROR_CODE_VALUES.has(value);
 
-  // Plain Error
-  if (error instanceof Error) {
-    const isRateLimit = error.message.includes('429');
-    return new ClientApiError(
-      isRateLimit ? ERROR_CODES.AUTH_RATE_LIMITED_USER : ERROR_CODES.INTERNAL_UNEXPECTED,
-      error.message,
-      isRateLimit ? 429 : 500
-    );
-  }
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value : undefined;
 
-  // Unknown error
-  return new ClientApiError(
-    ERROR_CODES.INTERNAL_UNEXPECTED,
-    typeof error === 'string' ? error : 'An unexpected error occurred',
-    500
-  );
-}
-
-/**
- * Infer error code from HTTP status and response data.
- */
-function inferErrorCodeFromResponse(
-  status: number, 
-  data?: { error?: string; message?: string; code?: string } | SerializedApiError
-): ErrorCodeValue {
-  // Check for explicit code in response
-  if (data && 'code' in data && data.code) {
-    // Validate it's a known error code
-    const values = Object.values(ERROR_CODES);
-    if (values.includes(data.code as ErrorCodeValue)) {
-      return data.code as ErrorCodeValue;
-    }
-  }
-  
-  // Infer from message content
-  const msg = (data && 'error' in data ? data.error : undefined)?.toLowerCase() ?? 
-              (data && 'message' in data ? data.message : undefined)?.toLowerCase() ?? 
-              '';
-  
-  if (msg.includes('credits')) return ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED;
-  if (msg.includes('feature') || msg.includes('plan')) return ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE;
-  if (msg.includes('session') && msg.includes('limit')) return ERROR_CODES.RESOURCE_LIMIT_REACHED;
-  
-  // Infer from HTTP status
+/** The closest code for an answer that names none, such as the page of a web server in between. */
+function errorCodeForStatus(status: number): ErrorCodeValue {
   switch (status) {
     case 401: return ERROR_CODES.AUTH_INVALID_SESSION;
     case 402: return ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED;
     case 403: return ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS;
     case 404: return ERROR_CODES.RESOURCE_NOT_FOUND;
     case 409: return ERROR_CODES.SESSION_VERSION_CONFLICT;
+    case 413: return ERROR_CODES.VALIDATION_OUT_OF_RANGE;
     case 429: return ERROR_CODES.AUTH_RATE_LIMITED_USER;
     default: return status >= 500 ? ERROR_CODES.INTERNAL_UNEXPECTED : ERROR_CODES.VALIDATION_INVALID_FORMAT;
   }
+}
+
+/** Any thrown value as a ClientApiError: a failed request, one of ours, or a bug in the page. */
+export function parseClientApiError(error: unknown): ClientApiError {
+  if (isClientApiError(error)) {
+    return error;
+  }
+
+  if (typeof error === 'object' && error !== null && ('response' in error || 'status' in error)) {
+    const failed = error as FailedRequest;
+    const status = failed.response?.status ?? failed.status ?? 500;
+    const body = failed.response?.data;
+    const data = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+    const code = isErrorCode(data.code) ? data.code : errorCodeForStatus(status);
+    const message = textOf(data.message) ?? textOf(data.error) ?? textOf(failed.message);
+    const serialized = 'httpStatus' in data ? (data as unknown as SerializedApiError) : undefined;
+
+    return new ClientApiError(code, message ?? getUserMessage(code), status, serialized);
+  }
+
+  const message = error instanceof Error ? error.message : textOf(error);
+  return new ClientApiError(
+    ERROR_CODES.INTERNAL_UNEXPECTED,
+    message ?? getUserMessage(ERROR_CODES.INTERNAL_UNEXPECTED),
+    500,
+  );
 }

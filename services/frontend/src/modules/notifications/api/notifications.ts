@@ -9,7 +9,7 @@ import { authenticatedFetch } from '@shared/api';
 export interface Notification {
   id: string;
   userId: string;
-  type: 'task_completed' | 'action_required' | 'credits_low' | 'session_error' | 'system';
+  type: 'task_completed' | 'action_required' | 'session_error' | 'system';
   title: string;
   message: string;
   link?: string | null;

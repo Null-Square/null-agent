@@ -1,23 +1,23 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useAuth } from "@modules/auth";
 import { useOrgPermissionsQuery } from "../api/usePermissions";
-import type { OrgPermissions } from "../api/types";
-
-type Capability = string;
+import type { OrgCapability, OrgPermissions } from "../api/types";
 
 type PermissionsContextValue = {
-  capabilities: Set<Capability>;
-  capabilityList: Capability[];
+  capabilities: Set<OrgCapability>;
+  capabilityList: OrgCapability[];
   roleKeys: string[];
   user: OrgPermissions["user"] | null;
   /** True when the user has the capability (or every capability in the list). */
-  has: (capability: Capability | Capability[]) => boolean;
-  hasAny: (capabilities: Capability[]) => boolean;
-  hasAll: (capabilities: Capability[]) => boolean;
+  has: (capability: OrgCapability | OrgCapability[]) => boolean;
+  hasAny: (capabilities: OrgCapability[]) => boolean;
+  hasAll: (capabilities: OrgCapability[]) => boolean;
   /** Highest-privilege org role the user holds, or null. */
   primaryRole: string | null;
   isLoading: boolean;
+  /** The snapshot could not be read. Nothing is known then: it is not a refusal. */
   error: Error | null;
+  retry: () => void;
 };
 
 const PermissionsContext = createContext<PermissionsContextValue | null>(null);
@@ -44,6 +44,7 @@ const empty: PermissionsContextValue = {
   primaryRole: null,
   isLoading: false,
   error: null,
+  retry: () => {},
 };
 
 /**
@@ -57,18 +58,12 @@ const empty: PermissionsContextValue = {
 export function PermissionsProvider({ children }: { children: ReactNode }) {
   const { user, loading: authLoading } = useAuth();
   const enabled = Boolean(user) && !authLoading;
-  const query = useOrgPermissionsQuery(enabled);
+  const { data, error, isLoading, refetch } = useOrgPermissionsQuery(enabled);
 
   const value = useMemo<PermissionsContextValue>(() => {
     if (!enabled) return empty;
-    const data = query.data;
-    if (!data) {
-      return {
-        ...empty,
-        isLoading: query.isLoading,
-        error: query.error ?? null,
-      };
-    }
+    const retry = () => void refetch();
+    if (!data) return { ...empty, isLoading, error, retry };
     const capabilities = new Set(data.capabilities);
     const roleKeys = data.roles.map((r) => r.key);
     const primaryRole = roleKeys.reduce<string | null>((best, key) => {
@@ -88,10 +83,11 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       hasAny: (caps) => caps.some((c) => capabilities.has(c)),
       hasAll: (caps) => caps.every((c) => capabilities.has(c)),
       primaryRole,
-      isLoading: query.isLoading,
-      error: query.error ?? null,
+      isLoading,
+      error,
+      retry,
     };
-  }, [enabled, query.data, query.error, query.isLoading]);
+  }, [enabled, data, error, isLoading, refetch]);
 
   return (
     <PermissionsContext.Provider value={value}>
@@ -101,48 +97,14 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Supplies an explicit capability set to the subtree, overriding any ancestor
- * PermissionsProvider. Used by the public demo, which has no authenticated user
- * (so the real provider denies everything) but still needs to render gated
- * controls like plan approval.
- */
-export function PermissionsOverrideProvider({
-  capabilities,
-  children,
-}: {
-  capabilities: Capability[];
-  children: ReactNode;
-}) {
-  const value = useMemo<PermissionsContextValue>(() => {
-    const caps = new Set(capabilities);
-    return {
-      capabilities: caps,
-      capabilityList: capabilities,
-      roleKeys: ['admin'],
-      user: null,
-      has: (capability) =>
-        Array.isArray(capability) ? capability.every((c) => caps.has(c)) : caps.has(capability),
-      hasAny: (caps2) => caps2.some((c) => caps.has(c)),
-      hasAll: (caps2) => caps2.every((c) => caps.has(c)),
-      primaryRole: 'admin',
-      isLoading: false,
-      error: null,
-    };
-  }, [capabilities]);
-
-  return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
-}
-
-/**
  * Read the current user's permissions. Components outside the provider get
- * the deny-all fallback rather than crashing — that way feature flags and
- * pre-auth components stay safe.
+ * the deny-all fallback rather than crashing.
  */
 export function useOrgPermissions(): PermissionsContextValue {
   const ctx = useContext(PermissionsContext);
   return ctx ?? empty;
 }
 
-export function useHasCapability(capability: Capability): boolean {
+export function useHasCapability(capability: OrgCapability): boolean {
   return useOrgPermissions().has(capability);
 }

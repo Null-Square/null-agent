@@ -1,224 +1,132 @@
 /**
- * Integration tests for PDF Report endpoint
- * 
- * Tests the PDF generation flow including:
- * - API endpoint response
- * - Error handling for missing reports
- * 
- * Requires: Database connection (TEST_DATABASE_URL)
+ * The PDF of a report, with a real browser and a real database.
+ *
+ * The first part needs a Chromium (PUPPETEER_EXECUTABLE_PATH or /usr/bin/chromium), the second a
+ * database (TEST_DATABASE_URL). Each is skipped where it is not there.
  */
-import { describe, it, expect, beforeEach, afterEach, beforeAll } from 'vitest';
-import { db, getPool } from '@/db/client';
-import { users, agentSessions, agentArtifacts } from '@/db/schema';
-import { eq, sql } from 'drizzle-orm';
-import type { PoolClient } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { eq } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db } from '@/db/client';
+import { agentSessions, codeReviewReports, organizations, runs, scopes, users } from '@/db/schema';
+import { findReportRun } from '@/domains/security-ops/runs/findReportRun';
+import { launchChromium, type RunningChromium } from '@/shared/browser/chromiumRuntime';
+import { PdfReportService } from '@/shared/pdf/PdfReportService';
+import { renderReportMarkdown } from '@/shared/pdf/reportMarkdown';
+import { bodyPages, type ReportCover } from '@/shared/pdf/reportPages';
 
-// Skip if no database connection
-const skipIfNoDb = !process.env.TEST_DATABASE_URL;
+const hasChromium = [process.env.PUPPETEER_EXECUTABLE_PATH, '/usr/bin/chromium'].some((file) => file && existsSync(file));
 
-describe.skipIf(skipIfNoDb)('PDF Report Endpoint Integration', () => {
-  let testUserId: string;
-  let testSessionId: string;
-  let testArtifactId: string;
-  let lockClient: PoolClient | undefined;
-  let skip = false;
+const cover: ReportCover = {
+  title: 'Web shop', subject: 'shop.example.com', issuer: 'Acme', classification: 'CONFIDENTIAL', reference: '1A2B3C4D', date: new Date('2026-03-04T00:00:00Z'),
+};
 
-  const releaseFixtureLock = async () => {
-    if (!lockClient) return;
-    try {
-      await lockClient.query('ROLLBACK');
-    } finally {
-      lockClient.release();
-      lockClient = undefined;
-    }
-  };
-
+describe.runIf(hasChromium)('a report in the browser that prints it', () => {
+  let chromium: RunningChromium;
   beforeAll(async () => {
-    try {
-      const result = await getPool().query<{
-        users: string | null;
-        agent_sessions: string | null;
-        agent_artifacts: string | null;
-      }>(
-        "SELECT to_regclass('public.users') AS users, to_regclass('public.agent_sessions') AS agent_sessions, to_regclass('public.agent_artifacts') AS agent_artifacts",
-      );
-      const row = result.rows[0];
-      skip = !row?.users || !row.agent_sessions || !row.agent_artifacts;
-      if (skip) {
-        // eslint-disable-next-line no-console
-        console.warn('[PDF report integration test] skipping: DB schema unavailable for tests');
-      }
-    } catch (err: any) {
-      skip = true;
-      // eslint-disable-next-line no-console
-      console.warn('[PDF report integration test] skipping: DB unavailable for tests', err?.message ?? err);
-    }
+    chromium = await launchChromium('nullai-pdf-test');
+  });
+  afterAll(async () => {
+    await chromium.close();
   });
 
-  const createFixture = async () => {
-    // Create test user
-    const email = `pdf-test-${Date.now()}@test.local`;
-    const userResult = await db.execute(
-      sql`INSERT INTO users (email, password_hash)
-          VALUES (${email}, ${'test-hash'})
-          RETURNING id`,
-    );
-    testUserId = (userResult as any).rows[0].id;
-
-    // Create test session
-    const [session] = await db.insert(agentSessions).values({
-      userId: testUserId,
-      mode: 'automated',
-      title: 'Test Session for PDF',
-      workspaceDir: '/tmp/test-pdf-session',
-    }).returning();
-    testSessionId = session.id;
-
-    // Create test report artifact
-    const [artifact] = await db.insert(agentArtifacts).values({
-      sessionId: testSessionId,
-      filePath: '/test/report.md',
-      originalName: 'report.md',
-      fileType: 'text/markdown',
-      sizeBytes: 100,
-    }).returning();
-    testArtifactId = artifact.id;
+  /** The page with its diagrams drawn, after a click on everything in it. */
+  const open = async (html: string) => {
+    const page = await chromium.browser.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.evaluate('window.diagramsDrawn');
+    await page.evaluate("document.querySelectorAll('*').forEach((node) => node.dispatchEvent(new MouseEvent('click', { bubbles: true })))");
+    return page;
   };
 
-  beforeEach(async () => {
-    if (skip) return;
-    try {
-      lockClient = await getPool().connect();
-      await lockClient.query('BEGIN');
-      await lockClient.query(
-        'LOCK TABLE users, agent_sessions, agent_artifacts IN ACCESS SHARE MODE',
-      );
-      await createFixture();
-    } catch (err: any) {
-      skip = true;
-      await releaseFixtureLock();
-      // eslint-disable-next-line no-console
-      console.warn('[PDF report integration test] skipping: fixture setup unavailable', err?.message ?? err);
-    }
+  it('draws the diagrams and runs nothing that the text brought along', async () => {
+    const own = "window.owned = true; document.title = 'owned'";
+    const { html } = renderReportMarkdown([
+      `A <script>${own}</script> in the text.`,
+      `<img src=x onerror="${own}">`,
+      '```mermaid', 'flowchart LR', `  A[Browser] --> B["<img src=x onerror=${own}>"]`, `  click A "javascript:${own}"`, `  click B call own()`, '```',
+      '```mermaid', '%%{init: {"securityLevel": "loose", "htmlLabels": true}}%%', 'flowchart LR', `  A["<img src=x onerror='window.owned=1'>"]`, '```',
+      '```mermaid', 'flowchart LR', '  A[[[ not a diagram', '```',
+    ].join('\n\n').replace(/```mermaid\n\n([\s\S]*?)\n\n```/gu, (block) => block.replace(/\n\n/gu, '\n')));
+    const page = await open(bodyPages('Report', html, 'n0nce'));
+
+    expect(await page.evaluate('window.owned')).toBeUndefined();
+    expect(await page.title()).toBe('Report');
+    expect(await page.evaluate("document.querySelectorAll('pre.mermaid > svg').length")).toBe(2);
+    expect(await page.evaluate("document.querySelectorAll('script, iframe, object, [onerror], [onclick]').length")).toBe(2);
+    expect(await page.evaluate("[...document.querySelectorAll('a')].map((link) => String(link.getAttribute('href') ?? link.getAttribute('xlink:href')))"))
+      .not.toEqual(expect.arrayContaining([expect.stringMatching(/^javascript:/iu)]));
+    // What cannot be drawn stays readable.
+    expect(await page.evaluate("document.body.innerText")).toContain('A[[[ not a diagram');
   });
 
-  afterEach(async () => {
-    if (skip) {
-      await releaseFixtureLock();
-      return;
-    }
-    // Cleanup test data
-    if (testArtifactId) {
-      await db.delete(agentArtifacts).where(eq(agentArtifacts.id, testArtifactId));
-      testArtifactId = '';
-    }
-    if (testSessionId) {
-      await db.delete(agentSessions).where(eq(agentSessions.id, testSessionId));
-      testSessionId = '';
-    }
-    if (testUserId) {
-      await db.delete(users).where(eq(users.id, testUserId));
-      testUserId = '';
-    }
-    await releaseFixtureLock();
+  it('is stopped by its policy even if HTML got through', async () => {
+    const page = await open(bodyPages('Report', '<img src=x onerror="window.owned = true"><script>window.owned = true</script>', 'n0nce'));
+    expect(await page.evaluate('window.owned')).toBeUndefined();
   });
 
-  describe('Session and artifact lookup', () => {
-    it('should find session by ID', async () => {
-      if (skip) {
-        expect(true).toBe(true);
-        return;
-      }
-      const [session] = await db.select()
-        .from(agentSessions)
-        .where(eq(agentSessions.id, testSessionId));
-
-      expect(session).toBeDefined();
-      expect(session.title).toBe('Test Session for PDF');
+  it('becomes a document with a cover and as many pages as it takes', async () => {
+    const report = await new PdfReportService().generateReport({
+      markdown: `# Findings\n\n${'A paragraph about a weakness.\n\n'.repeat(120)}`,
+      cover,
     });
-
-    it('should find report.md artifact for session', async () => {
-      if (skip) {
-        expect(true).toBe(true);
-        return;
-      }
-      const artifacts = await db.select()
-        .from(agentArtifacts)
-        .where(eq(agentArtifacts.sessionId, testSessionId));
-
-      const reportArtifact = artifacts.find(a => 
-        a.originalName?.toLowerCase() === 'report.md'
-      );
-
-      expect(reportArtifact).toBeDefined();
-      expect(reportArtifact?.originalName).toBe('report.md');
-    });
+    const document = await PDFDocument.load(report);
+    expect(document.getPageCount()).toBeGreaterThan(3);
+    expect(document.getTitle()).toBe('Web shop');
   });
 });
 
-describe('PdfReportService Integration', () => {
-  // These tests run without database, testing Puppeteer integration
-  
-  it.skipIf(!process.env.PUPPETEER_EXECUTABLE_PATH)('should generate valid PDF with Puppeteer', async () => {
-    const { PdfReportService } = await import('@/shared/pdf/PdfReportService');
-    const service = new PdfReportService();
+describe.skipIf(!process.env.TEST_DATABASE_URL)('findReportRun', () => {
+  const mark = randomUUID();
+  const sessions: Record<'lead' | 'planner' | 'executor' | 'chat', string> = { lead: '', planner: '', executor: '', chat: '' };
+  let runId: string;
+  let userId: string;
+  let organizationId: string;
+  let scopeId: string;
 
-    const result = await service.generateReport({
-      markdown: `
-# Security Assessment Report
-
-## Executive Summary
-
-This is a test report for integration testing.
-
-## Findings
-
-| Finding | Severity |
-|---------|----------|
-| XSS Vulnerability | High |
-| Outdated Dependencies | Medium |
-
-## Recommendations
-
-1. Update all dependencies
-2. Implement input sanitization
-3. Add CSP headers
-
-\`\`\`javascript
-// Sample remediation code
-const sanitize = (input) => DOMPurify.sanitize(input);
-\`\`\`
-`,
-      sessionId: '12345678-1234-1234-1234-123456789abc',
-      title: 'Security Assessment Report',
-      taskName: 'Network Security Audit',
-      createdAt: new Date(),
-    });
-
-    // Verify PDF magic bytes
-    expect(result.slice(0, 4).toString()).toBe('%PDF');
-    expect(result.length).toBeGreaterThan(1000);
+  beforeAll(async () => {
+    [{ id: userId }] = await db.insert(users).values({ email: `${mark}@example.com`, password_hash: 'unused' }).returning({ id: users.id });
+    [{ id: organizationId }] = await db.insert(organizations).values({ name: 'Acme', slug: mark }).returning({ id: organizations.id });
+    [{ id: scopeId }] = await db.insert(scopes).values({ organizationId, name: 'Web shop' }).returning({ id: scopes.id });
+    for (const role of Object.keys(sessions) as Array<keyof typeof sessions>) {
+      [{ id: sessions[role] }] = await db
+        .insert(agentSessions)
+        .values({ userId, mode: 'automated', title: role, workspaceDir: `/tmp/${mark}` })
+        .returning({ id: agentSessions.id });
+    }
+    [{ id: runId }] = await db.insert(runs).values({
+      organizationId, scopeId, userId, title: 'Yearly test', goal: 'Test the shop', status: 'completed',
+      sessionId: sessions.lead, plannerSessionId: sessions.planner, executorSessionId: sessions.executor,
+    }).returning({ id: runs.id });
+  });
+  afterAll(async () => {
+    await db.delete(organizations).where(eq(organizations.id, organizationId));
+    await db.delete(users).where(eq(users.id, userId));
   });
 
-  it.skipIf(!process.env.PUPPETEER_EXECUTABLE_PATH)('should handle mermaid diagrams', async () => {
-    const { PdfReportService } = await import('@/shared/pdf/PdfReportService');
-    const service = new PdfReportService();
-
-    const result = await service.generateReport({
-      markdown: `
-# Report with Diagram
-
-\`\`\`mermaid
-graph TD
-    A[Start] --> B[Process]
-    B --> C[End]
-\`\`\`
-`,
-      sessionId: '12345678-1234-1234-1234-123456789abc',
-      title: 'Diagram Report',
-      createdAt: new Date(),
+  it.each(['lead', 'planner', 'executor'] as const)('finds the assessment of its %s session', async (role) => {
+    expect(await findReportRun(db, sessions[role])).toEqual({
+      id: runId, title: 'Yearly test', goal: 'Test the shop', scopeName: 'Web shop', organizationName: 'Acme',
+      codeReviewReport: null,
     });
+  });
 
-    expect(result.slice(0, 4).toString()).toBe('%PDF');
+  it('brings along what a code review concluded, because that is no file of its session', async () => {
+    const [{ id }] = await db.insert(codeReviewReports).values({
+      organizationId, scopeId, runId, executiveSummary: 'Fine', scopeSummary: 'All', markdown: '# Code Review Report',
+      completeness: 'complete', contentSha256: 'x',
+    }).returning({ id: codeReviewReports.id });
+
+    expect(await findReportRun(db, sessions.executor)).toMatchObject({
+      codeReviewReport: { markdown: '# Code Review Report', writtenAt: expect.any(Date) },
+    });
+    await db.delete(codeReviewReports).where(eq(codeReviewReports.id, id));
+  });
+
+  it('finds none for a chat, or for an id that is not one', async () => {
+    expect(await findReportRun(db, sessions.chat)).toBeUndefined();
+    expect(await findReportRun(db, 'not-an-id')).toBeUndefined();
   });
 });

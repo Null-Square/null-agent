@@ -1,15 +1,10 @@
 import type { SessionArtifact } from "@/types/chat";
 
 /**
- * Shared helpers for resolving and embedding raster image evidence
- * (screenshots) in report/evidence surfaces. Consolidates logic that was
- * previously duplicated across RunDetailPage, FindingDetailPage, and
- * RunReportPdfDocument so the matching rules stay in lockstep.
+ * Finds the screenshot that a text of an agent points at, among the files of its session.
  *
- * NOTE: the backend mirror of `normalizeReportImagePath` lives in
- * `services/backend/src/shared/pdf/PdfReportService.ts` for the server-rendered
- * PDF path. The two must be kept behaviourally identical; they cannot share a
- * module across the service boundary.
+ * The PDF that the server makes follows the same rules, in
+ * `services/backend/src/shared/pdf/reportMarkdown.ts`. Change both together.
  */
 
 const RASTER_IMAGE_EXTENSIONS = new Set([

@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   CellIcon,
@@ -8,6 +7,7 @@ import {
   RailLayout,
   Input,
   Label,
+  ListSkeleton,
   SectionPanel,
   StatusTabs,
   Textarea,
@@ -19,11 +19,13 @@ import {
 import type { Organization } from '@/modules/security-ops/types';
 import SettingsLayout from '@/modules/settings/ui/SettingsLayout';
 import { toastService } from '@shared/services/toastService';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
+import { LoadError } from '@shared/ui/LoadState';
 import { cn } from '@/shared/lib/utils';
 import { useOrgPermissions } from '@modules/permissions';
 import { ModelSettingsPanel } from '@modules/model';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
+import { useTabParam } from '@shared/hooks/useTabParam';
 
 const normalizeDocument = (value: string | null | undefined): string => {
   if (typeof value !== 'string') return '';
@@ -35,23 +37,24 @@ const toNullableDocument = (value: string | null | undefined): string | null => 
   return normalized.length > 0 ? normalized : null;
 };
 
-/* Matches `MAX_ORGANIZATION_BRIEF_LENGTH` in organization.router.ts. */
+/* Both match organization.router.ts. */
+const MAX_ORGANIZATION_NAME_LENGTH = 120;
 const MAX_ORGANIZATION_BRIEF_LENGTH = 500;
 
 export default function OrganizationPage() {
-  const { data: org } = useOrganizationQuery();
+  const organizationQuery = useOrganizationQuery();
+  const { data: org } = organizationQuery;
   const updateOrg = useUpdateOrganizationMutation();
 
   const [form, setForm] = useState<Partial<Organization>>({});
   const briefLength = (form.operationalContext ?? '').length;
   const isBriefOverLimit = briefLength > MAX_ORGANIZATION_BRIEF_LENGTH;
+  const isNameMissing = form.name !== undefined && form.name.trim() === '';
   const [dirty, setDirty] = useState(false);
 
   const permissions = useOrgPermissions();
   const paths = useAppPaths();
-  const [searchParams] = useSearchParams();
-  // ChatGPT sends the browser back to Settings with `?chatgpt=`: open the Model tab.
-  const [tab, setTab] = useState(() => (searchParams.has('chatgpt') ? 'model' : 'general'));
+  const [tab, setTab] = useTabParam(['general', 'model']);
 
   useEffect(() => {
     if (org) {
@@ -87,17 +90,28 @@ export default function OrganizationPage() {
     };
     updateOrg.mutate(payload, {
       onSuccess: () => {
-        toastService.success('Settings Saved', 'Organization details updated.');
+        toastService.success('Organization saved');
         setDirty(false);
       },
-      onError: (error) => {
-        const apiError = toApiError(error);
-        toastService.error('Save Failed', apiError.message || 'Could not update organization.');
-      }
+      onError: (error) => toastService.error('Could not save the organization', describeError(error)),
     });
   }, [form, updateOrg]);
 
-  if (!org) return null;
+  if (!org) {
+    return (
+      <SettingsLayout title="Settings">
+        {organizationQuery.error ? (
+          <LoadError
+            subject="your organization"
+            error={organizationQuery.error}
+            onRetry={() => void organizationQuery.refetch()}
+          />
+        ) : (
+          <ListSkeleton label="Reading your organization" rows={3} />
+        )}
+      </SettingsLayout>
+    );
+  }
 
   const canEditOrg = permissions.has('org.settings.write');
   const tabs = [
@@ -116,13 +130,13 @@ export default function OrganizationPage() {
             <StatusTabs
                 items={tabs}
                 value={tab}
-                onChange={setTab}
+                onChange={(value) => setTab(value as 'general' | 'model')}
                 tone="bone"
                 aria-label="Settings sections"
                 className="mb-8"
             />
 
-            {tab === 'model' ? <ModelSettingsPanel returnTo={paths.settingsHome} /> : null}
+            {tab === 'model' ? <ModelSettingsPanel returnTo={paths.modelSettings} /> : null}
 
             {/* TAB: GENERAL */}
             {tab === 'general' ? (
@@ -134,8 +148,7 @@ export default function OrganizationPage() {
                         </DetailRailField>
                         {!canEditOrg && (
                             <DetailRailField label="Access">
-                                Read-only — editing requires{' '}
-                                <span className="font-mono">org.settings.write</span>
+                                Your account can read these settings, not change them.
                             </DetailRailField>
                         )}
                     </>
@@ -148,8 +161,8 @@ export default function OrganizationPage() {
                         <Button
                             size="sm"
                             onClick={handleSave}
-                            disabled={!dirty || updateOrg.isPending || !canEditOrg}
-                            title={!canEditOrg ? 'Your role does not permit editing organization settings.' : undefined}
+                            disabled={!dirty || isNameMissing || updateOrg.isPending || !canEditOrg}
+                            title={!canEditOrg ? 'Your account may not change these settings.' : undefined}
                         >
                             {updateOrg.isPending ? 'Saving' : 'Save changes'}
                         </Button>
@@ -161,9 +174,21 @@ export default function OrganizationPage() {
                         <Input
                             id="org-name"
                             value={form.name ?? ''}
+                            maxLength={MAX_ORGANIZATION_NAME_LENGTH}
+                            disabled={!canEditOrg}
+                            aria-invalid={isNameMissing}
+                            aria-describedby="org-name-hint"
                             onChange={(e) => handleChange('name', e.target.value)}
-                            placeholder="e.g. Acme HQ"
+                            placeholder="Acme Inc."
                         />
+                        <p
+                            id="org-name-hint"
+                            className={cn('text-sm', isNameMissing ? 'text-destructive' : 'text-muted-foreground')}
+                        >
+                            {isNameMissing
+                                ? 'Give the organization a name.'
+                                : 'The name of the company or team this installation belongs to.'}
+                        </p>
                     </div>
 
                     <div className="space-y-2">

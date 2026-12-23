@@ -61,6 +61,9 @@ const toSonnerOptions = (
   };
 };
 
+/** What went wrong takes longer to read than "Saved", and an offered action longer to decide on. */
+const LONG_TOAST_MS = 12_000;
+
 const notify = (
   type: ToastType,
   title: ReactNode,
@@ -68,6 +71,7 @@ const notify = (
   options?: ToastOptions,
 ) => {
   const sonnerOptions = toSonnerOptions(descriptionOrOptions, options);
+  if (type === 'error' || type === 'warning' || sonnerOptions.action) sonnerOptions.duration ??= LONG_TOAST_MS;
 
   switch (type) {
     case 'success':

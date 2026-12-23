@@ -67,7 +67,6 @@ export type ContextProjection = {
     id: string;
     name: string;
     mission: string | null;
-    executionNetwork: string;
     impactTolerance: string;
     complianceFrameworks: string[];
   } | null;
@@ -76,8 +75,6 @@ export type ContextProjection = {
     title: string | null;
     goal: string;
     status: string;
-    executionTarget: string;
-    runnerId: string | null;
     modelCategory: string | null;
     startedAt: string | null;
   } | null;

@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { CelebrationOverlay } from '@null-ai/design-tokens/ui';
 
 import {
@@ -13,6 +14,7 @@ import {
  * `verificationCelebration.ts` for the whole shape of that bug.
  */
 export const TargetVerifiedCelebration = () => {
+  const navigate = useNavigate();
   const celebration = useTargetVerifiedCelebration();
 
   return (
@@ -21,12 +23,13 @@ export const TargetVerifiedCelebration = () => {
       title="Target verified"
       description={
         <>
-          <span className="font-mono text-white">{celebration?.domain}</span> is yours, and the
-          first assessment has already started — it is included with verification. We will notify
-          you once surface mapping is complete, and the report goes to your email.
+          You showed that you control <span className="font-mono text-foreground">{celebration?.domain}</span>.
+          Assessments of this scope may test it now.
         </>
       }
-      actionLabel="Continue"
+      actionLabel="Start an assessment"
+      onAction={() => navigate('/')}
+      dismissLabel="Later"
       onClose={dismissTargetVerified}
     />
   );

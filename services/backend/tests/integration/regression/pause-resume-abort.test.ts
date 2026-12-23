@@ -120,6 +120,7 @@ describe('Abort state handling', () => {
         stateMachine: { isProcessing: () => true, stopProcessing: vi.fn() },
         currentTurn: { controller: new AbortController() }
       }),
+      getCurrentTurn: vi.fn().mockReturnValue({ controller: new AbortController(), reason: 'user_stopped' }),
       setAsync: vi.fn().mockResolvedValue(undefined),
       appendMessageAsync: vi.fn().mockImplementation((id, msg) => {
         messages.push(msg);

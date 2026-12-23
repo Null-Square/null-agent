@@ -1,42 +1,42 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import RunDetailPage from "./RunDetailPage";
 
-const mockUseParams = vi.fn();
-const mockNavigate = vi.fn();
-const mockSessionActionButtons = vi.fn();
-const mockRunActivityDashboard = vi.fn();
-const mockAgentsTab = vi.fn();
+const mockSessionControl = vi.fn();
+const mockActivityTab = vi.fn();
+const confirmMock = vi.hoisted(() => vi.fn());
 const permissionMocks = vi.hoisted(() => ({
-  has: vi.fn(() => true),
+  has: vi.fn((_capability: string) => true),
   hasAny: vi.fn(() => true),
 }));
 
-vi.mock("react-router-dom", () => ({
-  useParams: () => mockUseParams(),
-  useNavigate: () => mockNavigate,
-  Link: ({
-    children,
-    to,
-    ...props
-  }: {
-    children: React.ReactNode;
-    to: string;
-  }) => (
-    <a href={to} {...props}>
-      {children}
-    </a>
-  ),
-}));
+const Address = () => {
+  const { pathname, search } = useLocation();
+  return <span data-testid="address">{pathname}{search}</span>;
+};
+
+const inApp = (page: React.ReactNode, address = "/runs/run-1") => (
+  <MemoryRouter initialEntries={[address]}>
+    <Routes>
+      <Route path="/runs/:id" element={page} />
+      <Route path="*" element={null} />
+    </Routes>
+    <Address />
+  </MemoryRouter>
+);
+const render = (page: React.ReactNode, address?: string) => renderPlain(inApp(page, address));
+
+vi.mock("@shared/services/confirmAction", () => ({ confirmAction: confirmMock }));
 
 vi.mock("@/modules/security-ops/api", () => ({
   useRunDetailQuery: vi.fn(),
   useRunFindingsQuery: vi.fn(),
   useRunInventoryDiffQuery: vi.fn(),
-  useRunComplianceReadinessQuery: vi.fn(),
   useRunCodeReviewQuery: vi.fn(),
+  useRunPhasesQuery: vi.fn(),
+  useRunHelpersQuery: vi.fn(),
   useComplianceReadinessQuery: vi.fn(() => ({ data: undefined })),
-  useCancelRunMutation: vi.fn(),
   useApproveRunMutation: vi.fn(),
   useRejectRunMutation: vi.fn(),
   useRequestPlanFeedbackMutation: vi.fn(),
@@ -45,25 +45,18 @@ vi.mock("@/modules/security-ops/api", () => ({
 
 vi.mock("@modules/sessions", () => ({
   useSessionDetailsQuery: vi.fn(),
-  useSessionTopologyQuery: vi.fn(),
   useSessionArtifactsQuery: vi.fn(),
-  useSessionArtifactContentQuery: vi.fn(),
-  useSessionActions: vi.fn(),
-  downloadArtifactBlob: vi.fn().mockResolvedValue(new Blob(["artifact"])),
-}));
-
-
-vi.mock("./components/RunActivityDashboard", () => ({
-  default: (props: Record<string, unknown>) => {
-    mockRunActivityDashboard(props);
-    return <div data-testid="run-activity-dashboard" />;
+  useSessionImages: () => () => null,
+  SessionControl: (props: Record<string, unknown>) => {
+    mockSessionControl(props);
+    return <div data-testid="session-control" />;
   },
 }));
 
-vi.mock("./components/AgentsTab", () => ({
-  default: (props: Record<string, unknown>) => {
-    mockAgentsTab(props);
-    return <div data-testid="agents-tab" />;
+vi.mock("./components/ActivityTab", () => ({
+  ActivityTab: (props: Record<string, unknown>) => {
+    mockActivityTab(props);
+    return <div data-testid="activity-tab" />;
   },
 }));
 
@@ -73,28 +66,10 @@ vi.mock("@shared/ui/TimeAgo", () => ({
   ),
 }));
 
-vi.mock("@modules/chat", () => ({
-  MarkdownScanReport: ({ markdown }: { markdown: string }) => (
-    <div>{markdown}</div>
-  ),
-}));
-
-vi.mock("@modules/sessions/ui/SessionActionButtons", () => ({
-  SessionActionButtons: (props: Record<string, unknown>) => {
-    mockSessionActionButtons(props);
-    return <div data-testid="session-action-buttons" />;
-  },
-}));
-
 vi.mock("@shared/api", () => ({
-  apiBaseUrl: "http://api.test",
   fetchApi: {
     get: vi.fn(),
   },
-}));
-
-vi.mock("@shared/lib/pdf", () => ({
-  createPDFBlob: vi.fn().mockRejectedValue(new Error("PDF preview unavailable in unit tests")),
 }));
 
 vi.mock("@modules/permissions", () => ({
@@ -125,6 +100,7 @@ const mockRun = {
   interactionType: "none",
   goal: "Assess API auth flow",
   title: "Untitled assessment run",
+  scopeId: "scope-1",
   scopeName: "Internal Scope",
   trigger: "manual",
   startedAt: "2026-03-19T00:00:00.000Z",
@@ -132,7 +108,6 @@ const mockRun = {
   activeSessionId: "session-executor",
   plannerSessionId: "session-planner",
   executorSessionId: "session-executor",
-  runnerName: "Private Runner",
   plan: "# Plan",
   awaitingPlanApproval: false,
 };
@@ -142,7 +117,6 @@ describe("RunDetailPage", () => {
     vi.clearAllMocks();
     permissionMocks.has.mockReturnValue(true);
     permissionMocks.hasAny.mockReturnValue(true);
-    mockUseParams.mockReturnValue({ id: "run-1" });
 
     vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
       data: mockRun,
@@ -154,16 +128,11 @@ describe("RunDetailPage", () => {
     vi.mocked(securityOpsApi.useRunInventoryDiffQuery).mockReturnValue({
       data: { added: [], removed: [] },
     } as never);
-    vi.mocked(securityOpsApi.useRunComplianceReadinessQuery).mockReturnValue({
-      data: null,
-    } as never);
     vi.mocked(securityOpsApi.useRunCodeReviewQuery).mockReturnValue({
       data: undefined,
     } as never);
-    vi.mocked(securityOpsApi.useCancelRunMutation).mockReturnValue({
-      mutate: vi.fn(),
-      isPending: false,
-    } as never);
+    vi.mocked(securityOpsApi.useRunPhasesQuery).mockReturnValue({ data: undefined } as never);
+    vi.mocked(securityOpsApi.useRunHelpersQuery).mockReturnValue({ data: undefined } as never);
     vi.mocked(securityOpsApi.useApproveRunMutation).mockReturnValue({
       mutate: vi.fn(),
       isPending: false,
@@ -196,58 +165,53 @@ describe("RunDetailPage", () => {
     vi.mocked(sessionsApi.useSessionArtifactsQuery).mockReturnValue({
       data: undefined,
     } as never);
-    vi.mocked(sessionsApi.useSessionArtifactContentQuery).mockReturnValue({
-      data: undefined,
-    } as never);
-    vi.mocked(sessionsApi.useSessionActions).mockReturnValue({
-      stopSession: vi.fn(),
-      startSession: vi.fn(),
-      isStopping: false,
-      isStarting: false,
-    } as never);
-
   });
 
   it("shows semantic session controls instead of planner approval buttons for manual pauses", () => {
     render(<RunDetailPage />);
 
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /request changes/i }),
-    ).toBeNull();
-    expect(screen.getByTestId("session-action-buttons")).toBeInTheDocument();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "paused",
-        pauseReason: "manual",
-        interactionType: "none",
-      }),
-    );
+    expect(screen.queryByRole("button", { name: /ask for changes/i })).toBeNull();
+    expect(screen.getByTestId("session-control")).toBeInTheDocument();
+    expect(mockSessionControl).toHaveBeenCalledWith({
+      sessionId: "session-executor",
+      state: expect.objectContaining({ status: "paused", pauseReason: "manual" }),
+    });
   });
 
-  it("renders the activity dashboard instead of the legacy timeline list", () => {
+  it("says since when it runs, and for which scope", () => {
     render(<RunDetailPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /activity/i }));
-
-    expect(screen.getByTestId("run-activity-dashboard")).toBeInTheDocument();
-    expect(mockRunActivityDashboard).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: "run-1",
-        isTerminal: false,
-        runStatus: "paused",
-      }),
-    );
+    const facts = screen.getByRole("heading", { level: 1 }).closest("header")!;
+    expect(within(facts).getByRole("link", { name: "Internal Scope" })).toHaveAttribute("href", "/scopes/scope-1");
+    expect(facts).toHaveTextContent(/Started/);
+    // Paused, it is not running for anything.
+    expect(facts).not.toHaveTextContent(/Running for/);
+    expect(screen.getByRole("tab", { name: /activity/i })).toBeInTheDocument();
+    expect(screen.getByTestId("session-control")).toBeInTheDocument();
   });
 
-  it("always shows the full workbench: execution, activity and controls, and never a credits figure", () => {
-    render(<RunDetailPage />);
+  it("opens the tab that its address names, and keeps the address up to date", () => {
+    render(<RunDetailPage />, "/runs/run-1?tab=activity");
 
-    expect(screen.getByText("EXECUTION")).toBeTruthy();
-    expect(screen.queryByText("SERVICE")).toBeNull();
-    expect(screen.queryByText("CREDITS")).toBeNull();
-    expect(screen.getByRole("button", { name: /activity/i })).toBeInTheDocument();
-    expect(screen.getByTestId("session-action-buttons")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("activity-tab")).toBeInTheDocument();
+    expect(mockActivityTab).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-1", isSettled: false }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
+    expect(screen.getByTestId("address")).toHaveTextContent("/runs/run-1?tab=plan");
+
+    // The arrow keys move along the tabs.
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Plan" }), { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
+    expect(screen.getByTestId("address")).toHaveTextContent(/run-1$/);
+  });
+
+  it("falls back to the overview when the address names a tab it does not have", () => {
+    render(<RunDetailPage />, "/runs/run-1?tab=report");
+
+    expect(screen.queryByRole("tab", { name: "Report" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("uses the shared blue Low severity color in the run summary", () => {
@@ -271,8 +235,9 @@ describe("RunDetailPage", () => {
     render(<RunDetailPage />);
 
     // A failed run has no deliverable, whatever partial markdown survived.
-    expect(screen.queryByRole('button', { name: /view report/i })).toBeNull();
-    expect(screen.getByText(/the assessment did not finish/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /read the report/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Report' })).toBeNull();
+    expect(screen.getByText(/this assessment did not finish/i)).toBeInTheDocument();
   });
 
   it("falls back to run pause state when session details have not hydrated yet", () => {
@@ -285,13 +250,10 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "paused",
-        pauseReason: "manual",
-        interactionType: "none",
-      }),
-    );
+    expect(mockSessionControl).toHaveBeenCalledWith({
+      sessionId: "session-executor",
+      state: expect.objectContaining({ status: "paused", pauseReason: "manual" }),
+    });
   });
 
   it("uses the executor session as the canonical parent even if the active session still points at planner state", () => {
@@ -349,8 +311,61 @@ describe("RunDetailPage", () => {
     expect(
       screen.getByRole("button", { name: /approve/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /revise/i })).toBeInTheDocument();
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
+    expect(screen.getByRole("button", { name: /ask for changes/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("session-control")).toBeNull();
+  });
+
+  describe("a plan that waits for a decision", () => {
+    const awaiting = {
+      ...mockRun,
+      status: "paused",
+      pauseReason: "approval",
+      interactionType: "plan_approval",
+      executorSessionId: null,
+      activeSessionId: "session-planner",
+      sessionId: "session-planner",
+      awaitingPlanApproval: true,
+    };
+    const decide = { approve: vi.fn(), discard: vi.fn(), change: vi.fn() };
+    beforeEach(() => {
+      vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({ data: awaiting, isLoading: false } as never);
+      vi.mocked(securityOpsApi.useApproveRunMutation).mockReturnValue({ mutate: decide.approve, isPending: false } as never);
+      vi.mocked(securityOpsApi.useRejectRunMutation).mockReturnValue({ mutate: decide.discard, isPending: false } as never);
+      vi.mocked(securityOpsApi.useRequestPlanFeedbackMutation).mockReturnValue({ mutate: decide.change, isPending: false } as never);
+    });
+
+    it("is discarded only after a question", async () => {
+      confirmMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      render(<RunDetailPage />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
+      expect(decide.discard).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(decide.discard).toHaveBeenCalledWith("run-1", expect.anything()));
+    });
+
+    it("can be read from the notice and sent back with what should change", () => {
+      render(<RunDetailPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Read the plan" }));
+      expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("What should be different?"), { target: { value: " Leave out /pay " } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      expect(decide.change).toHaveBeenCalledWith({ runId: "run-1", feedback: "Leave out /pay" }, expect.anything());
+    });
+
+    it("offers no decision to somebody who may not make it", () => {
+      permissionMocks.has.mockImplementation((capability) => capability !== "org.run.approve");
+      render(<RunDetailPage />);
+
+      expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+      expect(screen.getByText("The plan waits for approval")).toBeInTheDocument();
+    });
   });
 
   it("keeps plan approval controls visible even when the planner session itself is already completed", () => {
@@ -383,8 +398,9 @@ describe("RunDetailPage", () => {
     expect(
       screen.getByRole("button", { name: /approve/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /revise/i })).toBeInTheDocument();
-    expect(screen.queryByText(/revising plan/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /ask for changes/i })).toBeInTheDocument();
+    expect(screen.getByText("Plan to approve")).toBeInTheDocument();
+    expect(screen.queryByText(/changing the plan/i)).toBeNull();
   });
 
   it("hides execution controls for a terminal cancelled run", () => {
@@ -410,14 +426,13 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
-    expect(mockSessionActionButtons).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("session-control")).toBeNull();
+    expect(mockSessionControl).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /cancel run/i })).toBeNull();
-    expect(screen.getAllByText(/^Stopped$/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/^Cancelled$/i)).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /live terminal/i }),
-    ).toBeInTheDocument();
+    // How the assessment ended counts, not in which state its session was left behind.
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText(/^Stopped$/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Open workbench" })).toBeInTheDocument();
   });
 
   it("surfaces system recovery on Run Detail as read-only progress", () => {
@@ -447,35 +462,29 @@ describe("RunDetailPage", () => {
     render(<RunDetailPage />);
 
     expect(screen.getByText(/recovering automatically/i)).toBeInTheDocument();
-    expect(screen.getByText(/report finalization is still in progress/i)).toBeInTheDocument();
-    expect(screen.getByText(/no action is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/the report is still being finished/i)).toBeInTheDocument();
+    expect(screen.getByText(/you do not have to do anything/i)).toBeInTheDocument();
     expect(screen.queryByText(/resume action/i)).toBeNull();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        desiredExecution: "running",
-        condition: "recovering",
-        status: "running",
-        pauseReason: "system",
-        blockedReason: "system_paused",
+        state: expect.objectContaining({ desiredExecution: "running", condition: "recovering" }),
       }),
     );
   });
 
-  it("keeps canonical session polling after a run reaches a terminal business state", () => {
-    vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
-      data: {
-        ...mockRun,
-        status: "completed",
-      },
-      isLoading: false,
-    } as never);
+  it("follows the session for a moment after the assessment ended, then leaves it", () => {
+    const finishedAt = (completedAt: string) => {
+      vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
+        data: { ...mockRun, status: "completed", completedAt },
+        isLoading: false,
+      } as never);
+      render(<RunDetailPage />);
+      return vi.mocked(sessionsApi.useSessionDetailsQuery).mock.lastCall?.[1];
+    };
 
-    render(<RunDetailPage />);
-
-    expect(vi.mocked(sessionsApi.useSessionDetailsQuery)).toHaveBeenCalledWith(
-      "session-executor",
-      expect.objectContaining({ refetchInterval: 5_000 }),
-    );
+    // The report arrives in the last moments.
+    expect(finishedAt(new Date(Date.now() - 5_000).toISOString())).toMatchObject({ refetchInterval: 5_000 });
+    expect(finishedAt(new Date(Date.now() - 3_600_000).toISOString())).toMatchObject({ refetchInterval: false });
   });
 
   it("stops run-detail polling as soon as the cached run becomes terminal", () => {
@@ -514,8 +523,8 @@ describe("RunDetailPage", () => {
     render(<RunDetailPage />);
 
     expect(screen.getByText(/recovering automatically/i)).toBeInTheDocument();
-    expect(screen.getByText(/temporary runtime interruption/i)).toBeInTheDocument();
-    expect(screen.getByText(/no action is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/it was interrupted/i)).toBeInTheDocument();
+    expect(screen.getByText(/you do not have to do anything/i)).toBeInTheDocument();
   });
 
   it("prefers active session state over a stale system-paused run row", () => {
@@ -546,11 +555,9 @@ describe("RunDetailPage", () => {
     // mock invented.
     expect(screen.getAllByText(/^Running$/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/recovering automatically/i)).toBeNull();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        status: "running",
-        pauseReason: null,
-        blockedReason: null,
+        state: expect.objectContaining({ status: "running", pauseReason: null, blockedReason: null }),
       }),
     );
   });
@@ -586,13 +593,9 @@ describe("RunDetailPage", () => {
     // cannot flatten recovery back into a generic Running badge.
     expect(screen.getAllByText(/^Recovering$/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/recovering automatically/i)).toBeInTheDocument();
-    expect(mockSessionActionButtons).toHaveBeenCalledWith(
+    expect(mockSessionControl).toHaveBeenCalledWith(
       expect.objectContaining({
-        desiredExecution: "running",
-        condition: "recovering",
-        status: "running",
-        pauseReason: "system",
-        blockedReason: "system_paused",
+        state: expect.objectContaining({ desiredExecution: "running", condition: "recovering" }),
       }),
     );
   });
@@ -620,8 +623,8 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(screen.queryByTestId("session-action-buttons")).toBeNull();
-    expect(mockSessionActionButtons).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("session-control")).toBeNull();
+    expect(mockSessionControl).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /cancel run/i })).toBeNull();
   });
 
@@ -644,38 +647,31 @@ describe("RunDetailPage", () => {
 
     const view = render(<RunDetailPage />);
 
-    expect(screen.getByText(/loading assessment data/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Reading this assessment");
 
     isLoading = false;
-    view.rerender(<RunDetailPage />);
+    view.rerender(inApp(<RunDetailPage />));
 
     expect(screen.getByText(/untitled assessment/i)).toBeInTheDocument();
   });
 
-  it("shows the view report control when session report markdown exists", () => {
+  it("opens the report in its own tab and offers it as a PDF", async () => {
     vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
-      data: {
-        ...mockRun,
-        status: "completed",
-        pauseReason: null,
-        interactionType: "none",
-      },
+      data: { ...mockRun, status: "completed", pauseReason: null },
       isLoading: false,
     } as never);
     vi.mocked(sessionsApi.useSessionDetailsQuery).mockReturnValue({
-      data: {
-        id: "session-executor",
-        status: "completed",
-        artifacts: [],
-        report: "# Durable report",
-      },
+      data: { id: "session-executor", status: "completed", artifacts: [], report: "# Durable report" },
     } as never);
 
     render(<RunDetailPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Read the report" }));
 
-    expect(
-      screen.getByRole("button", { name: /view report/i }),
-    ).not.toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Report" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Durable report" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
+    // The one who reads it needs no button that leads to it.
+    expect(screen.queryByRole("button", { name: "Read the report" })).toBeNull();
   });
 
   it("does not expose raw session artifacts on the run overview", () => {
@@ -752,11 +748,8 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    expect(
-      screen.getByRole("button", { name: /view report/i }),
-    ).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Read the report" })).not.toBeDisabled();
     expect(sessionsApi.useSessionArtifactsQuery).not.toHaveBeenCalled();
-    expect(sessionsApi.useSessionArtifactContentQuery).not.toHaveBeenCalled();
     expect(screen.queryByText("Artifacts")).toBeNull();
     expect(screen.queryByText("Scanner outputs")).toBeNull();
     expect(screen.queryByText("Browser evidence")).toBeNull();
@@ -767,130 +760,80 @@ describe("RunDetailPage", () => {
     expect(screen.queryByText(".artifacts/browser/screenshots/login.png")).toBeNull();
     expect(screen.queryByText(".artifacts/shell-jobs/job-1/command.sh")).toBeNull();
   });
-  it("moves worker visibility into a dedicated Agents tab instead of Overview", () => {
-    vi.mocked(sessionsApi.useSessionDetailsQuery).mockReturnValue({
+  it("lists who worked on it in a tab of its own, over all its phases", () => {
+    vi.mocked(securityOpsApi.useRunPhasesQuery).mockReturnValue({
+      data: [
+        { id: "p1", phase: "recon", label: "Recon", ordinal: 1, status: "completed", sessionId: "session-recon" },
+        { id: "p2", phase: "validation", label: "Validation", ordinal: 2, status: "running", sessionId: "session-executor" },
+      ],
+    } as never);
+    vi.mocked(securityOpsApi.useRunHelpersQuery).mockReturnValue({
+      data: [{
+        taskId: "t1", parentSessionId: "session-recon", workerSessionId: "helper-1", workerType: "recon_worker",
+        status: "completed", task: "List the hosts", createdAt: 1, completedAt: 2,
+      }],
+    } as never);
+
+    render(<RunDetailPage />);
+    expect(screen.queryByText("List the hosts")).toBeNull();
+
+    // The planner, two leads and one helper.
+    fireEvent.click(screen.getByRole("tab", { name: /^Agents\s*4$/ }));
+    expect(screen.getAllByText("List the hosts").length).toBeGreaterThan(0);
+    expect(screen.getByText("Wrote the plan")).toBeInTheDocument();
+  });
+
+  it("has no agents to show before one was started", () => {
+    vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
+      data: { ...mockRun, status: "queued", sessionId: null, activeSessionId: null, plannerSessionId: null, executorSessionId: null },
+      isLoading: false,
+    } as never);
+
+    render(<RunDetailPage />);
+
+    expect(screen.queryByRole("tab", { name: /agents/i })).toBeNull();
+  });
+
+  it("lists the risks worst first", () => {
+    vi.mocked(securityOpsApi.useRunFindingsQuery).mockReturnValue({
+      data: [
+        { id: "f1", severity: "low", title: "Versions are shown" },
+        { id: "f2", severity: "critical", title: "Sign-in without a password" },
+      ],
+    } as never);
+
+    render(<RunDetailPage />, "/runs/run-1?tab=findings");
+
+    const [first, second] = [screen.getByText("Sign-in without a password"), screen.getByText("Versions are shown")];
+    expect(first.compareDocumentPosition(second)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps what a code review could not prove apart from its risks", () => {
+    vi.mocked(securityOpsApi.useRunDetailQuery).mockReturnValue({
+      data: { ...mockRun, status: "completed", pauseReason: null, workflowDiscipline: "code_review" },
+      isLoading: false,
+    } as never);
+    const finding = (id: string, state: string, title: string) => ({
+      id, state, title, severity: "high", locations: [{ filePath: `${id}.ts` }], repositoryFullName: "acme/shop",
+    });
+    vi.mocked(securityOpsApi.useRunCodeReviewQuery).mockReturnValue({
       data: {
-        id: "session-executor",
-        status: "running",
-        artifacts: [],
-        coordination: {
-          role: "direct",
-          expectedArtifactType: "worker_bundle",
-          executionMode: "blocking",
-          dependencyMode: "dependency",
-          continuationMode: "continue",
-        },
-        workerTasks: [
-          {
-            taskId: "task-worker",
-            parentSessionId: "session-executor",
-            workerSessionId: "worker-session-1",
-            workerType: "validator_worker",
-            status: "running",
-            reason: "Validate authorization drift",
-            task: "Compare denial bodies between admin and jobs edges.",
-            expectedArtifactType: "authorization_diff",
-            executionMode: "background",
-            dependencyMode: "sidecar",
-            continuationMode: "continue",
-            createdAt: Date.now(),
-          },
+        findings: [
+          finding("a", "candidate", "Maybe no owner check"),
+          finding("b", "validated", "Query from user input"),
+          finding("c", "rejected", "Turned out to be fine"),
         ],
       },
     } as never);
 
-    render(<RunDetailPage />);
+    render(<RunDetailPage />, "/runs/run-1?tab=findings");
 
-    expect(screen.queryByText(/harness internals/i)).toBeNull();
-    expect(screen.getByRole("button", { name: /agents/i })).toBeInTheDocument();
-    expect(screen.queryByTestId("agents-tab")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /agents/i }));
-
-    expect(screen.getByTestId("agents-tab")).toBeInTheDocument();
-    expect(mockAgentsTab).toHaveBeenCalledWith(
-      expect.objectContaining({
-        run: expect.objectContaining({ id: "run-1" }),
-        session: expect.objectContaining({ id: "session-executor" }),
-      }),
-    );
-  });
-
-  it("hides the Agents tab for single-agent runs", () => {
-    vi.mocked(sessionsApi.useSessionDetailsQuery).mockReturnValue({
-      data: {
-        id: "session-executor",
-        status: "running",
-        artifacts: [],
-        coordination: {
-          role: "direct",
-        },
-        workerTasks: [],
-      },
-    } as never);
-
-    render(<RunDetailPage />);
-
-    expect(screen.queryByRole("button", { name: /agents/i })).toBeNull();
-    expect(screen.queryByTestId("agents-tab")).toBeNull();
-  });
-
-  it("does not show compliance readiness on assessment details", () => {
-    vi.mocked(securityOpsApi.useRunComplianceReadinessQuery).mockReturnValue({
-      data: {
-        frameworks: [
-          {
-            key: "soc2",
-            label: "SOC 2",
-            supported: true,
-            coverageLimitations: [],
-            statusCounts: { passing: 1 },
-            controls: [
-              {
-                id: "CC6.1",
-                title: "Logical access",
-                theme: "Access",
-                rationale: "Evidence exists",
-                status: "passing",
-                supportLevel: "automated_testable",
-                evidence: [],
-              },
-            ],
-          },
-        ],
-      },
-    } as never);
-
-    render(<RunDetailPage />);
-
-    expect(
-      securityOpsApi.useRunComplianceReadinessQuery,
-    ).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /readiness/i })).toBeNull();
-    expect(screen.queryByText(/soc 2/i)).toBeNull();
-  });
-
-  it("shows the Agents tab for worker-mode sessions even without sibling workers", () => {
-    vi.mocked(sessionsApi.useSessionDetailsQuery).mockReturnValue({
-      data: {
-        id: "session-executor",
-        status: "running",
-        artifacts: [],
-        coordination: {
-          role: "worker",
-          parentSessionId: "session-parent",
-        },
-        workerTasks: [],
-      },
-    } as never);
-
-    render(<RunDetailPage />);
-
-    expect(screen.getByRole("button", { name: /agents/i })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /agents/i }));
-
-    expect(screen.getByTestId("agents-tab")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Risks\s*1$/ })).toBeInTheDocument();
+    const notProven = screen.getByRole("heading", { name: "Not proven" }).closest("section")!;
+    expect(within(notProven).getByText("Maybe no owner check")).toBeInTheDocument();
+    expect(within(notProven).queryByText("Query from user input")).toBeNull();
+    expect(screen.getByText("Query from user input")).toBeInTheDocument();
+    expect(screen.queryByText("Turned out to be fine")).toBeNull();
   });
 
   it("hides the internal mission envelope from the plan tab", () => {
@@ -920,7 +863,7 @@ describe("RunDetailPage", () => {
 
     render(<RunDetailPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /plan/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /plan/i }));
 
     expect(screen.getByText(/baseline the target/i)).toBeInTheDocument();
     expect(screen.queryByText(/mission envelope/i)).toBeNull();

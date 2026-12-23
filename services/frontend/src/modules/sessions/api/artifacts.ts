@@ -5,13 +5,11 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
-import { authenticatedFetch, fetchApiBaseUrl as apiBaseUrl } from '@shared/api';
+import { authenticatedFetch } from '@shared/api';
+import { toApiError } from '@shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 import { validateArtifacts } from '@shared/lib/validators';
 import type { SessionArtifact } from '@/types/chat';
-
-interface ArtifactContentResponse {
-  content?: string;
-}
 
 type SessionArtifactsQueryOptions = {
   enabled?: boolean;
@@ -20,27 +18,16 @@ type SessionArtifactsQueryOptions = {
   refetchOnMount?: boolean | 'always';
 };
 
-export const fetchArtifactContent = async (
-  sessionId: string,
-  artifactId: string,
-): Promise<string | undefined> => {
-  const data = await authenticatedFetch<ArtifactContentResponse>(
-    `${apiBaseUrl}/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/content`
-  );
-  return data?.content;
-};
-
 export const downloadArtifactUrl = (sessionId: string, artifactId: string): string =>
-  `${apiBaseUrl}/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/download`;
+  `/api/ai-agent/sessions/${sessionId}/artifacts/${artifactId}/download`;
 
 export const downloadArtifactBlob = async (
   sessionId: string,
   artifactId: string,
 ): Promise<Blob> => {
-  const res = await fetch(downloadArtifactUrl(sessionId, artifactId));
+  const res = await serverFetch(downloadArtifactUrl(sessionId, artifactId));
   if (!res.ok) {
-    // For blob downloads, we can't easily parse JSON error, so we throw a descriptive message
-    throw new Error(`Failed to download artifact: ${res.status} ${res.statusText}`);
+    throw toApiError({ response: { status: res.status, data: await res.json().catch(() => undefined) } });
   }
   return res.blob();
 };
@@ -64,21 +51,6 @@ export const useSessionArtifactsQuery = (
     queryFn: () => fetchArtifacts(sessionId!),
     staleTime: options?.staleTime ?? 5_000,
     refetchInterval: options?.refetchInterval ?? false,
-    refetchOnMount: options?.refetchOnMount,
-    refetchOnWindowFocus: true,
-  });
-};
-
-export const useSessionArtifactContentQuery = (
-  sessionId: string | undefined,
-  artifactId: string | undefined,
-  options?: Omit<SessionArtifactsQueryOptions, 'refetchInterval'>,
-) => {
-  return useQuery<string | undefined>({
-    queryKey: ['ai-agent-session-artifact-content', sessionId, artifactId],
-    enabled: options?.enabled ?? Boolean(sessionId && artifactId),
-    queryFn: () => fetchArtifactContent(sessionId!, artifactId!),
-    staleTime: options?.staleTime ?? 5_000,
     refetchOnMount: options?.refetchOnMount,
     refetchOnWindowFocus: true,
   });

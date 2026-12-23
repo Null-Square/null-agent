@@ -10,6 +10,7 @@ import { registerDashboardReadinessActivityRoutes } from './dashboard/readiness-
 import { registerDashboardSummaryRoutes } from './dashboard/summary.routes';
 import { createRunActivityService } from './dashboard/shared';
 import type { DashboardRouteDeps, DashboardRouterContext } from './dashboard/shared';
+import { organizationOfRequest } from './organizationOfRequest';
 
 export function createDashboardRouter(deps: DashboardRouteDeps = {}): Router {
   const router = Router();
@@ -19,12 +20,7 @@ export function createDashboardRouter(deps: DashboardRouteDeps = {}): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string } }): Promise<string> {
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   const context: DashboardRouterContext = {
     getOrgId,

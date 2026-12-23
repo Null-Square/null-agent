@@ -58,7 +58,6 @@ const createFixture = async (harness: Harness) => {
     .values({
       organizationId: org.id,
       name: 'Primary Scope',
-      executionNetwork: 'external',
     })
     .returning({ id: scopes.id });
 

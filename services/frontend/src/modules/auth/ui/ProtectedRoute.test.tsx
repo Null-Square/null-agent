@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 
 import { describe, expect, it, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute from './ProtectedRoute';
 import { useAuth } from '@modules/auth';
 import { authClient } from '@modules/auth/api/authClient';
@@ -52,10 +52,7 @@ describe('ProtectedRoute', () => {
   beforeEach(() => {
     mockUseAuth.mockReset();
     mockGetSetupStatus.mockReset();
-    mockGetSetupStatus.mockResolvedValue({
-      error: null,
-      data: { setup_required: false },
-    });
+    mockGetSetupStatus.mockResolvedValue({ error: null, data: 'done' });
   });
 
   /**
@@ -82,11 +79,8 @@ describe('ProtectedRoute', () => {
     expect(await screen.findByText('Protected Content')).toBeInTheDocument();
   });
 
-  it('redirects to setup when no scope is ready yet', async () => {
-    mockGetSetupStatus.mockResolvedValue({
-      error: null,
-      data: { setup_required: true },
-    });
+  it('leads to setup while that is still to be done', async () => {
+    mockGetSetupStatus.mockResolvedValue({ error: null, data: 'pending' });
     mockUseAuth.mockReturnValue({ user: owner, loading: false } as ReturnType<typeof useAuth>);
     renderWithRoutes();
     expect(await screen.findByText('Setup Screen')).toBeInTheDocument();
@@ -97,5 +91,48 @@ describe('ProtectedRoute', () => {
     renderWithRoutes('/setup');
     expect(await screen.findByText('Home Screen')).toBeInTheDocument();
     expect(screen.queryByText('Welcome Screen')).toBeNull();
+  });
+
+  it('opens every page, and setup too, once setup was put off', async () => {
+    mockGetSetupStatus.mockResolvedValue({ error: null, data: 'postponed' });
+    mockUseAuth.mockReturnValue({ user: owner, loading: false } as ReturnType<typeof useAuth>);
+    renderWithRoutes().unmount();
+
+    renderWithRoutes('/setup');
+    expect(await screen.findByText('Setup Screen')).toBeInTheDocument();
+    renderWithRoutes('/protected');
+    expect(await screen.findByText('Protected Content')).toBeInTheDocument();
+  });
+
+  /* Finishing setup navigates home. The answer from before it ("pending") must
+     not send the person back to setup while the new one is on its way. */
+  it('asks again on the way out of setup', async () => {
+    mockGetSetupStatus.mockResolvedValueOnce({ error: null, data: 'pending' });
+    mockUseAuth.mockReturnValue({ user: owner, loading: false } as ReturnType<typeof useAuth>);
+    const visited: string[] = [];
+    function Trace() {
+      visited.push(useLocation().pathname);
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={['/setup']}>
+        <Trace />
+        <ProtectedRoute>
+          <Link to="/protected">Finish</Link>
+        </ProtectedRoute>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('Finish'));
+    await waitFor(() => expect(mockGetSetupStatus).toHaveBeenCalledTimes(2));
+
+    expect(visited).toContain('/protected');
+    expect(visited.at(-1)).toBe('/protected');
+  });
+
+  it('opens the page when nobody can say whether setup is done', async () => {
+    mockGetSetupStatus.mockResolvedValue({ error: { message: 'down' }, data: null });
+    mockUseAuth.mockReturnValue({ user: owner, loading: false } as ReturnType<typeof useAuth>);
+    renderWithRoutes();
+    expect(await screen.findByText('Protected Content')).toBeInTheDocument();
   });
 });

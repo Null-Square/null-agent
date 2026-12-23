@@ -98,7 +98,7 @@ const DEFAULT_OPTIONS: SessionTraceRecorderOptions = {
   inlineLimit: 4096,
   stdoutChunkSize: 65536,
   compressOverBytes: 1_048_576,
-  retentionDays: 14,
+  retentionDays: 0,
   s3FlushIntervalMs: 5_000,
   s3FlushMaxEvents: 25,
 };
@@ -1091,6 +1091,8 @@ export class SessionTraceRecorder {
   }
 
   private async writeRetentionMarker(sessionDir: string): Promise<void> {
+    // 0 keeps recordings for good, so there is no date to write.
+    if (this.options.retentionDays <= 0) return;
     try {
       const expireAt = new Date(Date.now() + this.options.retentionDays * 24 * 60 * 60 * 1000);
       if (this.useS3Only && this.s3) {

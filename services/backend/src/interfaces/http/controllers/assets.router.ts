@@ -16,9 +16,8 @@ import {
 } from '@/domains/security-ops/assets/assetFocus';
 import { and, eq, desc, sql, count, type SQL } from 'drizzle-orm';
 import { customerVisibleAssetClause } from '@/domains/security-ops/assets/assetConfirmation';
-import { sendApiError, ERROR_CODES } from '@/shared/errors';
-import { toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { sendApiError, ERROR_CODES, sendRouteError } from '@/shared/errors';
+import { organizationOfRequest } from './organizationOfRequest';
 
 const MAX_LIST_LIMIT = 1000;
 const DEFAULT_LIST_LIMIT = 500;
@@ -135,14 +134,7 @@ export function createAssetsRouter(): Router {
 
   router.use(authMiddleware);
 
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) return req.organizationId;
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   // GET /api/app/assets — list assets with optional filters
   router.get('/', async (req, res) => {
@@ -226,9 +218,7 @@ export function createAssetsRouter(): Router {
 
       res.json(mapped);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to list assets');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to list assets' });
+      sendRouteError(res, error, 'Failed to list assets');
     }
   });
 
@@ -241,9 +231,7 @@ export function createAssetsRouter(): Router {
         status: 405,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to reject manual asset creation');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to reject manual asset creation' });
+      sendRouteError(res, error, 'Failed to reject manual asset creation');
     }
   });
 
@@ -319,9 +307,7 @@ export function createAssetsRouter(): Router {
         ),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get asset detail');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get asset' });
+      sendRouteError(res, error, 'Failed to get asset detail');
     }
   });
 
@@ -351,9 +337,7 @@ export function createAssetsRouter(): Router {
         })),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get services');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get services' });
+      sendRouteError(res, error, 'Failed to get services');
     }
   });
 
@@ -414,9 +398,7 @@ export function createAssetsRouter(): Router {
 
       res.json(mapped);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get endpoints');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get endpoints' });
+      sendRouteError(res, error, 'Failed to get endpoints');
     }
   });
 
@@ -467,9 +449,7 @@ export function createAssetsRouter(): Router {
 
       res.json(mapped);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get subdomains');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get subdomains' });
+      sendRouteError(res, error, 'Failed to get subdomains');
     }
   });
 
@@ -529,9 +509,7 @@ export function createAssetsRouter(): Router {
 
       res.json(mapped);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get tech');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get tech' });
+      sendRouteError(res, error, 'Failed to get tech');
     }
   });
 
@@ -574,9 +552,7 @@ export function createAssetsRouter(): Router {
         technologiesDetected: toNonNegativeInteger(stats.techsDetected),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get scan coverage');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get scan coverage' });
+      sendRouteError(res, error, 'Failed to get scan coverage');
     }
   });
 
@@ -646,9 +622,7 @@ export function createAssetsRouter(): Router {
         })),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[assets] Failed to get asset findings');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get asset findings' });
+      sendRouteError(res, error, 'Failed to get asset findings');
     }
   });
 

@@ -105,19 +105,49 @@ describe('mergeRiskSources', () => {
     ]);
   });
 
-  it('returns the final common shape in newest-first order', () => {
-    const rows = mergeRiskSources(
-      [finding({ id: 'older', lastSeenAt: '2026-04-01T00:00:00.000Z' })],
-      [exposure({ id: 'newer', inventoryObservedAt: '2026-04-09T00:00:00.000Z', kevListed: true })],
-    );
+  it('gives findings and exposures one common shape', () => {
+    const rows = mergeRiskSources([], [exposure({ id: 'known', kevListed: true })]);
 
-    expect(rows.map((row) => row.id)).toEqual(['newer', 'older']);
     expect(rows[0]).toMatchObject({
-      key: 'exposure:newer',
+      key: 'exposure:known',
       title: 'CVE-2026-1111 in openssl 3.0.1',
       kevListed: true,
     });
     expect(rows[0]).not.toHaveProperty('sortAt');
+  });
+
+  it('puts what needs somebody first: open before closed, then the worst severity', () => {
+    const rows = mergeRiskSources(
+      [
+        finding({ id: 'closed-critical', severity: 'critical', state: 'resolved', cvssScore: 10 }),
+        finding({ id: 'info', severity: 'info', lastSeenAt: '2026-04-20T00:00:00.000Z' }),
+        finding({ id: 'low', severity: 'low' }),
+        finding({ id: 'accepted-high', severity: 'high', state: 'accepted' }),
+        finding({ id: 'critical', severity: 'critical', cvssScore: null, lastSeenAt: '2026-01-01T00:00:00.000Z' }),
+        finding({ id: 'medium', severity: 'medium', state: 'not_reproduced' }),
+      ],
+      [exposure({ id: 'high', severity: 'high' })],
+    );
+
+    expect(rows.map((row) => row.id)).toEqual([
+      'critical', 'high', 'medium', 'low', 'info', 'closed-critical', 'accepted-high',
+    ]);
+  });
+
+  it('settles equal severity by known attacks, then the score, then the newest', () => {
+    const rows = mergeRiskSources(
+      [
+        finding({ id: 'no-score', severity: 'high', cvssScore: null, lastSeenAt: '2026-04-20T00:00:00.000Z' }),
+        finding({ id: 'older', severity: 'high', cvssScore: 7.5, lastSeenAt: '2026-04-01T00:00:00.000Z' }),
+        finding({ id: 'newer', severity: 'high', cvssScore: 7.5, lastSeenAt: '2026-04-09T00:00:00.000Z' }),
+        finding({ id: 'higher-score', severity: 'high', cvssScore: 8.8 }),
+      ],
+      [exposure({ id: 'known-exploited', severity: 'high', cvssScore: 7, kevListed: true })],
+    );
+
+    expect(rows.map((row) => row.id)).toEqual([
+      'known-exploited', 'higher-score', 'newer', 'older', 'no-score',
+    ]);
   });
 });
 

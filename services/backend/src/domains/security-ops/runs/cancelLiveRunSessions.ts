@@ -19,6 +19,36 @@ export type AbortLiveRunSessionsParams = {
 const log = logger.child({ scope: 'RunSessionCancellation' });
 const RUN_CANCELLED_REASON = 'run_cancelled_by_operator';
 
+/**
+ * Cancels a run: stops its work, then records it as cancelled. It is recorded even when a session
+ * did not settle in time, so a run someone stopped never goes back to "running".
+ */
+export const cancelRun = async (
+  params: AbortLiveRunSessionsParams & {
+    organizationId: string;
+    runService: { cancel: (organizationId: string, runId: string) => Promise<void> };
+  },
+): Promise<void> => {
+  try {
+    await abortLiveRunSessions(params);
+  } finally {
+    await params.runService.cancel(params.organizationId, params.runId);
+  }
+};
+
+/** Cancels several runs at once. One that does not stop cleanly is logged and does not hold up the others. */
+export const cancelEachRun = async (
+  runIds: readonly string[],
+  cancel: (runId: string) => Promise<void>,
+): Promise<void> => {
+  const outcomes = await Promise.allSettled(runIds.map((runId) => cancel(runId)));
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === 'rejected') {
+      log.warn({ err: outcome.reason, runId: runIds[index] }, '[runs] A run did not stop cleanly');
+    }
+  });
+};
+
 export const abortLiveRunSessions = async (params: AbortLiveRunSessionsParams): Promise<void> => {
   const runId = params.runId.trim();
   if (!runId) {
@@ -110,6 +140,11 @@ export const abortLiveRunSessions = async (params: AbortLiveRunSessionsParams): 
       }
 
     }
+
+    // A stopped session's commands have ended. This ends what is left, such as a sandbox whose session is gone.
+    await params.services.agentEngine.removeRunSandboxes(runId).catch((error) => {
+      log.warn({ err: error, runId, caller: params.caller }, '[runs] Failed to remove the sandboxes of a cancelled run');
+    });
 
     const settlementResults = await Promise.all(sessionIds.map(async (sessionId) => {
       try {

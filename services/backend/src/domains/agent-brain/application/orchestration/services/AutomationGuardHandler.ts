@@ -217,7 +217,7 @@ export class AutomationGuardHandler {
         const result: GuardHandlingResult = {
             suppressDone: false,
             scheduleAutoRetry: false,
-            exhausted: false, // P0 FIX: Track exhaustion state
+            exhausted: false, // Track exhaustion state
         };
 
         // Get fresh session state for guard evaluation
@@ -468,7 +468,7 @@ export class AutomationGuardHandler {
             return;
         }
 
-        // P0 FIX (Dec 2025): Guard nudge is EPHEMERAL, not persisted as assistant message
+        // Guard nudge is EPHEMERAL, not persisted as assistant message
         // Store in session.flags.ephemeralNudge for prompt assembly to pick up
         // This prevents polluting conversation history with control-plane instructions
         const currentSession = this.deps.sessionStore.get(sessionId);

@@ -18,15 +18,14 @@
  */
 import './loadDotenv';
 import { loadAppConfig } from './configSchema';
+import { resolveProcessRole } from './processRole';
 
 const env = loadAppConfig(process.env);
 
 const resolvedPort = env.PORT ?? 3000;
 
 // Export configuration
-const appRole = env.APP_ROLE ?? 'api';
-const enableWorkers =
-  typeof env.ENABLE_WORKERS === 'boolean' ? env.ENABLE_WORKERS : appRole === 'worker';
+const { appRole, enableWorkers } = resolveProcessRole(env);
 
 export const config = {
   port: resolvedPort,

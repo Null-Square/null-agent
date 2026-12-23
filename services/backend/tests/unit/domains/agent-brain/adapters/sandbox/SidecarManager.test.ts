@@ -77,31 +77,6 @@ describe('SidecarManager', () => {
     );
   });
 
-  it('fails closed when an admitted cloud Run has no distinct sidecar lease', async () => {
-    const sidecarRunner = { run: vi.fn(), destroy: vi.fn() };
-    const manager = new SidecarManager(sidecarRunner as any);
-    const session = {
-      id: 's-cloud',
-      workspaceDir: '/tmp/ws',
-      containerId: 'c-main',
-      flags: {
-        securityops: {
-          runId: 'run-1',
-          cloudAdmission: {
-            admissionEpoch: 4,
-            leaseId: 'lease-1',
-            bundleKey: 'run:run-1:epoch:4',
-          },
-        },
-      },
-    } as any;
-
-    await expect(manager.runSidecar(session, { name: 'helper' })).rejects.toThrow(
-      'cloud_sidecar_capacity_not_reserved',
-    );
-    expect(sidecarRunner.run).not.toHaveBeenCalled();
-  });
-
   it('falls back to resolveCapabilityProfile when facade is absent', async () => {
     const sidecarRunner = {
       run: vi.fn().mockResolvedValue('sidecar-2'),

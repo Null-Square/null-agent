@@ -2,20 +2,15 @@ import { useState } from 'react';
 import {
   Button,
   ListEmptyState,
-  ListMeta,
   RecordTable,
   StatusPill,
-  type StatusTone,
 } from '@null-ai/design-tokens/ui';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import AddTargetModal from './AddTargetModal';
 import TargetVerificationModal from './TargetVerificationModal';
-import {
-  useAutoVerifyTargetMutation,
-  type ScopeTarget,
-} from '@/modules/security-ops/api';
+import type { ScopeTarget } from '@/modules/security-ops/api';
 import type { PendingTarget } from '@/modules/scopes/model/scopeDraft';
-import { isScopeAutoVerifyEnabled } from '@/modules/scopes/lib/autoVerify';
+import { targetName, targetStateOf, type TargetState } from '@/modules/scopes/model/targetState';
 
 export type TargetRow = ScopeTarget | (PendingTarget & { pending: true });
 
@@ -31,14 +26,6 @@ interface TargetsListProps {
   onRestore: (targetId: string) => void;
 }
 
-const normalizeDomain = (value: string): string => value.trim().toLowerCase().replace(/\.$/, '');
-
-const isStrictSubdomain = (candidate: string, parent: string): boolean => {
-  const normalizedCandidate = normalizeDomain(candidate);
-  const normalizedParent = normalizeDomain(parent);
-  return normalizedCandidate.length > normalizedParent.length && normalizedCandidate.endsWith(`.${normalizedParent}`);
-};
-
 const isPending = (target: TargetRow): target is PendingTarget & { pending: true } =>
   'pending' in target && target.pending === true;
 
@@ -53,55 +40,33 @@ export default function TargetsList({
   onRemove,
   onRestore,
 }: TargetsListProps) {
-  const autoVerifyEnabled = isScopeAutoVerifyEnabled();
-  const savedTargets = targets.filter((target): target is ScopeTarget => !isPending(target));
-  const verifiedTargetCount = savedTargets.filter((target) => target.verified).length;
-  const pendingTargetCount = savedTargets.length - verifiedTargetCount;
   const [showAddTarget, setShowAddTarget] = useState(false);
-  const [verifyingTarget, setVerifyingTarget] = useState<ScopeTarget | null>(null);
-
   /* Verification still writes immediately: proving control of a domain is not a
      boundary change, and holding a DNS check in a draft would mean the customer
      could not see whether the record they just published was found. */
-  const autoVerifyTarget = useAutoVerifyTargetMutation();
+  const [verifyingTarget, setVerifyingTarget] = useState<ScopeTarget | null>(null);
 
-  const getParentDomainTarget = (target: TargetRow): TargetRow | null => {
-    if (target.type !== 'domain') return null;
-    const parentTargets = targets
-      .filter((candidate) => candidate.type === 'domain' && rowKey(candidate) !== rowKey(target))
-      .filter((candidate) => isStrictSubdomain(target.value, candidate.value))
-      .sort((left, right) => right.value.length - left.value.length);
-    return parentTargets[0] ?? null;
-  };
+  const stateOf = (target: TargetRow): TargetState =>
+    isPending(target)
+      ? { label: 'Unsaved', tone: 'signal', detail: 'Added when you save', next: null }
+      : targetStateOf(target, targets);
 
-  const getVerificationActionLabel = (target: ScopeTarget) =>
-    target.verificationMethod === 'http_well_known' ? 'Verify HTTP' : 'Verify DNS';
-
-  // Verification state is lifecycle, so it is the shared pill — not a third
-  // badge language with its own amber/blue palette.
-  const verificationState = (target: TargetRow): { label: string; tone: StatusTone } => {
-    if (isPending(target)) return { label: 'Unsaved', tone: 'signal' };
-    if (target.verified) return { label: 'Verified', tone: 'success' };
-    if (target.verificationMethod === 'manual_review') return { label: 'Pending review', tone: 'warning' };
-    return { label: 'Pending', tone: 'warning' };
-  };
-
-  const summaryLine = () => {
-    if (targets.length === 0) {
-      return 'Add a domain or network range. A domain includes the apex and every descendant subdomain by default.';
-    }
+  const savedTargets = targets.filter((target): target is ScopeTarget => !isPending(target));
+  const unverifiedCount = savedTargets.filter((target) => !target.verified).length;
+  const summaryLine = (() => {
+    if (targets.length === 0) return 'Nothing can be tested yet.';
     if (savedTargets.length === 0) return 'Save the scope to add these targets.';
-    if (pendingTargetCount > 0) return `${pendingTargetCount} of ${savedTargets.length} pending verification or review.`;
-    return `All ${verifiedTargetCount} verified and ready for runs.`;
-  };
+    if (unverifiedCount > 0) return `${unverifiedCount} of ${savedTargets.length} not verified. Only verified targets are tested.`;
+    return savedTargets.length === 1 ? 'Verified and ready to test.' : `All ${savedTargets.length} are verified and ready to test.`;
+  })();
 
   return (
     <div className="flex flex-col gap-5">
-      {/* No sub-heading here: the panel above is already called "Targets &
-          execution", so a "Targets" heading plus a "Target" column header would
-          be the same noun three times down one column. */}
+      {/* No sub-heading here: the panel above is already called "Targets", so a
+          "Targets" heading plus a "Target" column header would be the same noun
+          three times down one column. */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 text-sm text-muted-foreground">{summaryLine()}</p>
+        <p className="min-w-0 text-sm text-muted-foreground">{summaryLine}</p>
         {canManage ? (
           <Button variant="outline" className="shrink-0" onClick={() => setShowAddTarget(true)}>
             Add target
@@ -117,72 +82,63 @@ export default function TargetsList({
         <ListEmptyState
           className="border-0"
           icon="domain"
-          title="No targets configured"
-          description="Add and verify a root. A verified domain covers the apex and all descendant subdomains; redirects, CNAMEs and shared IPs do not expand that boundary."
+          title="No targets yet"
+          description="A target is a domain, a public address or a private network. Assessments touch nothing else."
         />
       ) : (
         <RecordTable
           rows={targets}
           getRowKey={rowKey}
           hideHeader
-          title={(target) => target.value}
-          subtitle={(target) => {
-            const parentTarget = getParentDomainTarget(target);
-            return (
-              <ListMeta
-                items={[
-                  parentTarget ? 'Subdomain' : target.type,
-                  parentTarget ? `under ${parentTarget.value}` : null,
-                  isPending(target) ? 'Added on save' : null,
-                  !isPending(target) && !target.verified && target.verificationMethod === 'manual_review'
-                    ? 'Awaiting admin review'
-                    : null,
-                  !isPending(target) && target.verifiedAt ? <TimeAgo key="at" date={target.verifiedAt} /> : null,
-                ]}
-              />
-            );
-          }}
+          title={targetName}
+          stackActions
+          subtitle={(target) => (
+            <span className="whitespace-normal">
+              {stateOf(target).detail}
+              {!isPending(target) && target.verifiedAt ? <> · verified <TimeAgo date={target.verifiedAt} /></> : null}
+            </span>
+          )}
           columns={[
             {
               key: 'state',
               header: 'Verification',
-              width: '170px',
+              width: '180px',
               render: (target) => {
-                const state = verificationState(target);
-                return <StatusPill tone={state.tone}>{state.label}</StatusPill>;
+                const { label, tone } = stateOf(target);
+                return <StatusPill tone={tone}>{label}</StatusPill>;
               },
               showOnMobile: true,
             },
           ]}
           actions={
             canManage
-              ? (target) => (
-                  <>
-                    {!isPending(target) && !target.verified && target.type === 'domain' ? (
-                      <Button size="sm" variant="outline" onClick={() => setVerifyingTarget(target)}>
-                        {getVerificationActionLabel(target)}
-                      </Button>
-                    ) : null}
-                    {!isPending(target) && !target.verified && autoVerifyEnabled ? (
+              ? (target) => {
+                  const { next } = stateOf(target);
+                  const removeLabel = isPending(target) ? 'Discard' : 'Remove';
+                  return (
+                    <>
+                      {next && !isPending(target) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`${next.label}: ${targetName(target)}`}
+                          onClick={() => setVerifyingTarget(target)}
+                        >
+                          {next.label}
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={autoVerifyTarget.isPending}
-                        onClick={() => autoVerifyTarget.mutate({ scopeId, targetId: target.id })}
+                        className="text-destructive"
+                        aria-label={`${removeLabel}: ${targetName(target)}`}
+                        onClick={() => onRemove(target)}
                       >
-                        Dev verify
+                        {removeLabel}
                       </Button>
-                    ) : null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive"
-                      onClick={() => onRemove(target)}
-                    >
-                      {isPending(target) ? 'Discard' : 'Delete'}
-                    </Button>
-                  </>
-                )
+                    </>
+                  );
+                }
               : undefined
           }
         />
@@ -195,13 +151,18 @@ export default function TargetsList({
           {removedTargets.map((target) => (
             <div key={target.id} className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground line-through">
-                {target.value}
+                {targetName(target)}
               </span>
               <div className="flex shrink-0 items-center gap-3">
-                <StatusPill tone="warning" showDot={false}>
+                <StatusPill tone="warning">
                   Removed on save
                 </StatusPill>
-                <Button size="sm" variant="ghost" onClick={() => onRestore(target.id)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Undo: ${targetName(target)}`}
+                  onClick={() => onRestore(target.id)}
+                >
                   Undo
                 </Button>
               </div>

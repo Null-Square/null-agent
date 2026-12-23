@@ -1,10 +1,38 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toastService } from '@shared/services/toastService';
+import { ApiError, ERROR_CODES } from './apiError';
 import {
   DEFAULT_STALE_TIME_MS,
   createQueryClient,
   queryClientDefaultOptions,
   shouldRetryQuery,
 } from './queryClient';
+
+vi.mock('@shared/services/toastService', () => ({ toastService: { error: vi.fn() } }));
+
+describe('a failed action', () => {
+  const refusal = new ApiError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, 'This plan was already approved.');
+  const act = (meta?: { failure: string }) =>
+    createQueryClient()
+      .getMutationCache()
+      .build(createQueryClient(), { meta, mutationFn: () => Promise.reject(refusal) })
+      .execute(undefined)
+      .catch(() => undefined);
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('says what did not happen, and why', async () => {
+    await act({ failure: 'Could not approve the plan' });
+
+    expect(toastService.error).toHaveBeenCalledWith('Could not approve the plan', 'This plan was already approved.');
+  });
+
+  it('leaves it to the page that shows its own failures', async () => {
+    await act();
+
+    expect(toastService.error).not.toHaveBeenCalled();
+  });
+});
 
 describe('queryClient defaults', () => {
   // These defaults govern the app's whole request volume against a rate

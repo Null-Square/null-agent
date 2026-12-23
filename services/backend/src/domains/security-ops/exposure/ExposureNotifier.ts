@@ -6,12 +6,12 @@ import {
   assets,
   exposureMatches,
   inventoryComponents,
-  organizationMembers,
   type ExposureMatchState,
 } from '@/db/schema';
 import { notifyAppEvent } from '@/domains/platform/notifications/notificationService';
 import { getThreatWatchSettings } from '@/domains/platform/settings/threatWatchSettings';
 import { isInterruptEligibleEvidenceTier } from '@/domains/security-ops/components/componentEvidence';
+import { organizationRecipients } from '@/domains/security-ops/organization/organizationRecipients';
 import { logger } from '@/shared/logger';
 
 /**
@@ -186,7 +186,7 @@ export class ExposureNotifier {
         continue;
       }
 
-      const recipients = await this.recipientsFor(orgId);
+      const recipients = await organizationRecipients(this.db, orgId);
       if (recipients.length === 0) continue;
 
       const component = `${candidate.componentName} ${candidate.componentVersion}`;
@@ -268,26 +268,5 @@ export class ExposureNotifier {
         ),
       );
     return Number(row?.count ?? 0);
-  }
-
-  /**
-   * Who hears about it.
-   *
-   * Admins and leads only. An exposure has no reporter — it is generated — so
-   * there is no natural recipient, and a member who cannot start a verification
-   * cannot act on the message. Telling them anyway is noise attached to
-   * somebody else's decision.
-   */
-  private async recipientsFor(organizationId: string): Promise<string[]> {
-    const rows = await this.db
-      .select({ userId: organizationMembers.userId })
-      .from(organizationMembers)
-      .where(
-        and(
-          eq(organizationMembers.organizationId, organizationId),
-          inArray(organizationMembers.role, ['admin', 'owner', 'lead']),
-        ),
-      );
-    return rows.map((row) => row.userId);
   }
 }

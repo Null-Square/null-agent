@@ -169,7 +169,7 @@ export const NotificationList: React.FC<NotificationListProps> = ({
                   <button
                     type="button"
                     onClick={(event) => onDismiss(event, item.id)}
-                    className="-mr-1 -mt-1 flex-none p-1.5 text-muted-foreground/40 opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+                    className="-mr-1 -mt-1 flex-none p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
                     title="Dismiss"
                     aria-label={`Dismiss notification: ${String(item.title)}`}
                   >
@@ -189,7 +189,7 @@ export const NotificationList: React.FC<NotificationListProps> = ({
                 <p className="text-[13.5px] leading-[1.5] text-muted-foreground">{item.message}</p>
               ) : null}
               {item.timestamp ? (
-                <span className="mt-2 font-mono text-[11px] text-muted-foreground/60">
+                <span className="mt-2 font-mono text-[11px] text-muted-foreground">
                   {item.timestamp}
                 </span>
               ) : null}

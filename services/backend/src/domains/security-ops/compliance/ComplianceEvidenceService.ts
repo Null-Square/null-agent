@@ -23,6 +23,7 @@ import { logger } from '@/shared/logger';
 import { ComplianceReadinessService, type ComplianceReadinessStatus } from './ComplianceReadinessService';
 import { FRAMEWORK_REGISTRY, type ComplianceFrameworkKey } from './frameworks';
 import { isComplianceFrameworkKey } from './profile';
+import { refusal, notFound } from '@/shared/errors';
 
 export interface ComplianceEvidenceArtifact {
   fileName?: string | null;
@@ -320,7 +321,7 @@ export class ComplianceEvidenceService {
         .where(and(eq(complianceEvidenceItems.organizationId, input.organizationId), eq(complianceEvidenceItems.id, input.evidenceItemId)))
         .limit(1);
       if (!existing) {
-        throw new Error('Compliance evidence item not found');
+        throw notFound('Compliance evidence item');
       }
 
       const now = new Date();
@@ -435,7 +436,7 @@ export class ComplianceEvidenceService {
 
   async upsertEvidenceMappings(input: ComplianceEvidenceMappingUpsertInput): Promise<ComplianceEvidenceItemWithMappings> {
     if (input.mappings.length === 0) {
-      throw new Error('At least one compliance evidence mapping is required');
+      throw refusal('At least one compliance evidence mapping is required');
     }
     this.validateMappings(input.mappings);
     const [item] = await this.db
@@ -444,7 +445,7 @@ export class ComplianceEvidenceService {
       .where(and(eq(complianceEvidenceItems.organizationId, input.organizationId), eq(complianceEvidenceItems.id, input.evidenceItemId)))
       .limit(1);
     if (!item) {
-      throw new Error('Compliance evidence item not found');
+      throw notFound('Compliance evidence item');
     }
     const normalizedMappings = input.mappings.map((mapping) => ({
       ...mapping,
@@ -526,7 +527,7 @@ export class ComplianceEvidenceService {
       .where(and(eq(complianceEvidenceItems.organizationId, input.organizationId), eq(complianceEvidenceItems.id, input.evidenceItemId)))
       .limit(1);
     if (!existing) {
-      throw new Error('Compliance evidence item not found');
+      throw notFound('Compliance evidence item');
     }
 
     const updates: Partial<typeof complianceEvidenceItems.$inferInsert> = { updatedAt: new Date() };
@@ -555,7 +556,7 @@ export class ComplianceEvidenceService {
     await this.ensureScopeBelongsToOrg(input.organizationId, input.scopeId);
     this.validateControl(input.frameworkKey, input.controlId);
     if (input.expiresAt.getTime() <= Date.now()) {
-      throw new Error('Accepted risk expiry must be in the future');
+      throw refusal('Accepted risk expiry must be in the future');
     }
     if (input.evidenceItemId) {
       const [item] = await this.db
@@ -563,7 +564,7 @@ export class ComplianceEvidenceService {
         .from(complianceEvidenceItems)
         .where(and(eq(complianceEvidenceItems.organizationId, input.organizationId), eq(complianceEvidenceItems.id, input.evidenceItemId)))
         .limit(1);
-      if (!item) throw new Error('Accepted risk evidence item not found');
+      if (!item) throw notFound('Accepted risk evidence item');
     }
 
     const [row] = await this.db
@@ -601,10 +602,10 @@ export class ComplianceEvidenceService {
       .where(and(eq(findings.organizationId, input.organizationId), eq(findings.id, input.findingId)))
       .limit(1);
     if (!finding) {
-      throw new Error('Finding not found for organization');
+      throw refusal('Finding not found for organization');
     }
     if (input.scopeId && finding.scopeId !== input.scopeId) {
-      throw new Error('Finding is not in the requested scope');
+      throw refusal('Finding is not in the requested scope');
     }
 
     const [artifact] = await this.db
@@ -913,10 +914,10 @@ export class ComplianceEvidenceService {
 
   private validateControl(frameworkKey: ComplianceFrameworkKey, controlId: string): void {
     const framework = FRAMEWORK_REGISTRY[frameworkKey];
-    if (!framework) throw new Error(`Unsupported compliance framework: ${frameworkKey}`);
+    if (!framework) throw refusal(`Unsupported compliance framework: ${frameworkKey}`);
     const normalizedControlId = controlId.trim().toUpperCase();
     if (!framework.controls.some((control) => control.id.toUpperCase() === normalizedControlId)) {
-      throw new Error(`Control ${controlId} is not defined for ${framework.label}`);
+      throw refusal(`Control ${controlId} is not defined for ${framework.label}`);
     }
   }
 
@@ -925,7 +926,7 @@ export class ComplianceEvidenceService {
     artifact?: ComplianceEvidenceArtifact | null,
   ): void {
     if (requiresDurableEvidenceFile(sourceType) && !complianceEvidenceHasDurableFile(artifact)) {
-      throw new Error('User-submitted or integration compliance evidence requires an uploaded file with stored SHA-256, filename, and size');
+      throw refusal('User-submitted or integration compliance evidence requires an uploaded file with stored SHA-256, filename, and size');
     }
   }
 
@@ -937,7 +938,7 @@ export class ComplianceEvidenceService {
       .where(and(eq(scopes.organizationId, organizationId), eq(scopes.id, scopeId)))
       .limit(1);
     if (!scope) {
-      throw new Error('Scope not found for organization');
+      throw refusal('Scope not found for organization');
     }
   }
 }

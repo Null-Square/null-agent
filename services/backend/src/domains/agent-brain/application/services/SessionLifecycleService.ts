@@ -131,6 +131,8 @@ export class SessionLifecycleService {
       code: classification.code ?? classification.errorCode,
       errorCode: classification.errorCode,
       message: classification.message,
+      // What the web app shows: why the agent stands still, in a sentence.
+      userMessage: classification.userMessage,
       retryable: classification.retryable,
       retryAfterMs: classification.retryAfterMs,
       reason: classification.blockedReason,

@@ -8,10 +8,12 @@ import {
   emitSessionStatusEvent,
 } from '../orchestration/utils/sessionStatusEvents';
 
-export type PropagatedParentBlockedReason =
-  | 'user_paused'
-  | 'credits_exhausted'
-  | 'runner_unavailable';
+/** What stops a lead agent and its helpers together, and lets them go on together. */
+const SHARED_WITH_WORKERS = ['user_paused', 'credits_exhausted'] as const;
+export type PropagatedParentBlockedReason = (typeof SHARED_WITH_WORKERS)[number];
+
+const isSharedWithWorkers = (reason: string | null): reason is PropagatedParentBlockedReason =>
+  SHARED_WITH_WORKERS.some((shared) => shared === reason);
 
 export type WorkerStartStopPolicyRepository = {
   listChildSessionIds(parentSessionId: string): Promise<string[]>;
@@ -27,6 +29,8 @@ export class WorkerStartStopPolicy {
       events: SessionEventPublisher;
       traceRecorder?: SessionTraceRecorder;
       log: AppLogger;
+      /** Ends the commands that a helper still runs in its sandbox. */
+      stopCommands: (session: SessionState, reason: string) => Promise<void>;
     },
   ) {}
 
@@ -82,6 +86,7 @@ export class WorkerStartStopPolicy {
           this.deps.log.warn({ err, parentSessionId, childSessionId, blockedReason }, 'Failed to abort child worker turn');
         });
       }
+      await this.deps.stopCommands(childSession, blockedReason);
 
       const updatedChild = this.deps.sessionStore.get(childSessionId);
       emitSessionStatusEvent(
@@ -94,10 +99,9 @@ export class WorkerStartStopPolicy {
     }
   }
 
-  async startChildWorkers(
-    parentSessionId: string,
-    blockedReason: PropagatedParentBlockedReason,
-  ): Promise<string[]> {
+  /** Lets the helpers go on that stopped together with their lead agent, for the reason it had. */
+  async startChildWorkers(parentSessionId: string, blockedReason: string | null): Promise<string[]> {
+    if (!isSharedWithWorkers(blockedReason)) return [];
     const startedChildSessionIds: string[] = [];
     const childSessionIds = await this.listChildWorkerSessionIds(parentSessionId);
     for (const childSessionId of childSessionIds) {

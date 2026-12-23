@@ -17,7 +17,7 @@ const pkg = require('../package.json');
 const PROJECT = 'null-ai';
 const REPO = 'https://github.com/Null-Square/null-agent.git';
 const MIN_ENGINE = '28.1.0'; // the sandbox network's interface_name and gw_priority
-const MIN_COMPOSE = '2.24.0'; // `!reset` in compose/release.yml
+const MIN_COMPOSE = '2.36.0'; // interface_name in docker-compose.yml
 const DEFAULT_PORT = 8080;
 
 const ENV_TEMPLATE = `# Null AI settings for \`npx null-ai\`. Edit them, then run \`npx null-ai\` again.
@@ -31,6 +31,10 @@ NULL_AI_PORT=${DEFAULT_PORT}
 # DEEPSEEK_API_KEY=
 # QWEN_API_KEY=
 # MOONSHOT_API_KEY=
+
+# Optional: private networks you may test from this computer, comma-separated. Every other private
+# address stays closed to the sandbox.
+# NULL_AI_PRIVATE_NETWORKS=10.20.0.0/24,192.168.50.7
 `;
 
 // ---------- pure helpers (tested) ----------
@@ -197,7 +201,7 @@ function openBrowser(url) {
 
 // ---------- commands ----------
 
-const HELP = `null-ai ${pkg.version}: Null AI, the open-source AI pentester, on your computer.
+const HELP = `null-ai ${pkg.version}: Null AI, the AI pentester that runs on your own computer.
 
 Usage: npx null-ai [command] [options]
 

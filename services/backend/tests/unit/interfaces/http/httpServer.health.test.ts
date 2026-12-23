@@ -13,7 +13,7 @@ vi.mock('@/db/client', () => ({
   checkDbHealth: (...args: Parameters<typeof mocks.checkDbHealth>) => mocks.checkDbHealth(...args),
 }));
 
-// Mock maintenance middleware to avoid import issues
+vi.mock('@/shared/auth/localOwner', () => ({ localOwner: vi.fn(async () => ({ id: 'owner-1' })) }));
 
 const createAppContextMock = (overrides: Partial<any> = {}) => {
   const sandboxManager = overrides.sandbox ?? { isHealthy: vi.fn(() => true), listSandboxes: vi.fn(async () => []) };
@@ -61,7 +61,7 @@ describe('httpServer health endpoints', () => {
     const app = createHttpApp(appContext as any);
     const server = app.listen();
     try {
-      const res = await request(server).get('/health/extended');
+      const res = await request(server).get('/health/extended').set('Authorization', `Bearer ${app.locals.ownerKey}`);
       expect(res.status).toBe(503);
       expect(res.body.sandboxes).toBe('error');
     } finally {

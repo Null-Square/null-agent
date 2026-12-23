@@ -56,15 +56,6 @@ export function deriveSessionState(input: DeriveStatusInput = {}): DerivedSessio
       };
     }
 
-    if (blockedReason === 'runner_unavailable') {
-      return {
-        status: 'paused',
-        pauseReason: 'runner',
-        interactionType: 'none',
-        blockedReason,
-      };
-    }
-
     if (blockedReason === 'system_paused') {
       return {
         status: 'paused',

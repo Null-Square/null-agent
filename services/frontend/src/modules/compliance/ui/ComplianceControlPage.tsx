@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   Download,
   FileText,
-  ShieldCheck,
   Upload,
   UserRound,
   Wrench,
@@ -16,13 +14,16 @@ import {
   DetailPageShell,
   DetailRailBlock,
   DetailSection,
-  PendingNote,
   StatusPill,
   StatusTabs,
   type StatusTone,
 } from '@null-ai/design-tokens/ui';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { describeError } from '@shared/lib/apiError';
+import { formatDay, formatMoment } from '@shared/lib/formatDay';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import {
   downloadComplianceEvidenceFile,
   useComplianceControlHistoryQuery,
@@ -151,8 +152,8 @@ const evidenceStatusView = (item: ComplianceEvidenceItem): { label: string; clas
 };
 
 const checkReviewLabel: Record<string, string> = {
-  confirmed: 'Operator confirmed',
-  rejected: 'Operator rejected',
+  confirmed: 'Confirmed by hand',
+  rejected: 'Rejected by hand',
   retest_required: 'Retest required',
 };
 
@@ -214,9 +215,9 @@ function EvidenceCard({ item, mapping }: { item: ComplianceEvidenceItem; mapping
             {item.description || 'No description provided.'}
           </p>
           <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
-            <span>Added {new Date(item.createdAt).toLocaleDateString()}</span>
-            {item.validUntil ? <span>Valid until {new Date(item.validUntil).toLocaleDateString()}</span> : null}
-            {item.agentReview?.reviewedAt ? <span>Agent reviewed {new Date(item.agentReview.reviewedAt).toLocaleDateString()}</span> : null}
+            <span>Added {formatDay(item.createdAt)}</span>
+            {item.validUntil ? <span>Valid until {formatDay(item.validUntil)}</span> : null}
+            {item.agentReview?.reviewedAt ? <span>Agent reviewed {formatDay(item.agentReview.reviewedAt)}</span> : null}
             {item.artifact?.sha256 ? <span className="font-mono">sha256 {item.artifact.sha256.slice(0, 10)}...</span> : null}
           </div>
           {mapping?.rationale ? (
@@ -341,30 +342,12 @@ export default function ComplianceControlPage() {
     }
   }, [fulfillRequestId, uploadRequests]);
 
-  if (readinessQuery.isLoading) {
-    return (
-      <PendingNote label="Reading this control" className="min-h-[calc(100vh-64px)]" />
-    );
-  }
+  usePageTitle(control ? `${control.id} ${control.title}` : null);
+
+  const backLink = <DetailBackLink label="Compliance" onClick={() => navigate(paths.compliance)} />;
 
   if (!framework || !control) {
-    return (
-      <div className="mx-auto flex min-h-[calc(100vh-64px)] max-w-3xl flex-col items-center justify-center p-6 text-center">
-        <ShieldCheck className="mb-4 h-10 w-10 text-muted-foreground/50" />
-        <h1 className="text-xl font-semibold text-foreground">Control not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The selected framework or control is not available for the active scope.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate(paths.compliance)}
-          className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-none bg-primary px-4 text-[10px] font-bold uppercase tracking-widest text-primary-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to compliance
-        </button>
-      </div>
-    );
+    return <RecordPlaceholder kind="control" icon="compliance" backLink={backLink} query={readinessQuery} />;
   }
 
 
@@ -392,10 +375,7 @@ export default function ComplianceControlPage() {
       // An excluded control has no owner — clear assignment so it never carries a stale owner.
       assignedToUserId: next.state === 'excluded' ? null : next.assignedToUserId || null,
     }, {
-      onError: (error) => {
-        const message = error instanceof Error ? error.message : 'Failed to update control.';
-        setManagementError(message);
-      },
+      onError: (error) => setManagementError(describeError(error)),
     });
   };
 
@@ -414,7 +394,7 @@ export default function ComplianceControlPage() {
               <dt className="font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Freshness</dt>
               <dd className="mt-1 text-foreground">
                 {control.evidenceFreshness.freshestAt
-                  ? `Updated ${new Date(control.evidenceFreshness.freshestAt).toLocaleDateString()}`
+                  ? `Updated ${formatDay(control.evidenceFreshness.freshestAt)}`
                   : 'No dated evidence'}
               </dd>
             </div>
@@ -534,7 +514,7 @@ export default function ComplianceControlPage() {
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label="Back to Compliance" onClick={() => navigate(paths.compliance)} />}
+      backLink={backLink}
       displayId={`${framework.label} · ${control.id}`}
       rail={rail}
     >
@@ -568,7 +548,6 @@ export default function ComplianceControlPage() {
         aria-label="Control sections"
         value={activeTab}
         onChange={(value) => setActiveTab(value as typeof activeTab)}
-        itemAttributes={(item) => ({ 'data-tour': `control-tab-${item.value}` })}
         items={[
           { value: 'overview', label: 'Overview' },
           { value: 'evidence', label: 'Evidence' },
@@ -588,7 +567,7 @@ export default function ComplianceControlPage() {
                     {control.requiredEvidence.length > 0 ? (
                       <div className="mt-5 flex flex-wrap gap-2">
                         {control.requiredEvidence.map((item) => (
-                          <span key={item} className="rounded-none border border-border/70 bg-surface-1/50 px-2.5 py-1.5 text-xs text-muted-foreground">
+                          <span key={item} className="rounded-none border border-border/70 bg-background/50 px-2.5 py-1.5 text-xs text-muted-foreground">
                             {item}
                           </span>
                         ))}
@@ -605,7 +584,7 @@ export default function ComplianceControlPage() {
                       </DefinitionRow>
                       <DefinitionRow label="Freshness">
                         {control.evidenceFreshness.freshestAt
-                          ? `Updated ${new Date(control.evidenceFreshness.freshestAt).toLocaleDateString()}`
+                          ? `Updated ${formatDay(control.evidenceFreshness.freshestAt)}`
                           : <span className="text-muted-foreground">No dated evidence</span>}
                         {control.evidenceFreshness.stale ? <span className="ml-2 text-warning">(stale)</span> : null}
                       </DefinitionRow>
@@ -655,7 +634,7 @@ export default function ComplianceControlPage() {
                         {control.controlChecks.map((check) => (
                           <article key={check.id} className="rounded-none border border-border/60 bg-background/60 p-5">
                             <div className="flex flex-wrap items-center gap-2.5">
-                              <span className="inline-flex items-center rounded-none border border-border bg-surface-1 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-foreground">
+                              <span className="inline-flex items-center rounded-none border border-border bg-background px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-foreground">
                                 {check.verdict.replace(/_/g, ' ')}
                               </span>
                               <span className="inline-flex items-center rounded-none text-[10px] font-medium text-primary">
@@ -672,7 +651,7 @@ export default function ComplianceControlPage() {
                                 </span>
                               ) : null}
                               <span className="ml-auto text-[11px] text-muted-foreground">
-                                {new Date(check.createdAt).toLocaleDateString()}
+                                {formatDay(check.createdAt)}
                               </span>
                             </div>
                             <p className="mt-4 text-[15px] leading-7 text-foreground">{check.reason}</p>
@@ -715,7 +694,7 @@ export default function ComplianceControlPage() {
                             ) : null}
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                               {check.evidenceRefs.length ? (
-                                <span className="inline-flex items-center gap-2 rounded-none border border-border/60 bg-surface-1/40 px-3 py-2 text-xs text-muted-foreground">
+                                <span className="inline-flex items-center gap-2 rounded-none border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
                                   <FileText className="h-3.5 w-3.5" />
                                   {check.evidenceRefs.length} evidence artifact{check.evidenceRefs.length !== 1 ? 's' : ''} captured
                                 </span>
@@ -792,7 +771,7 @@ export default function ComplianceControlPage() {
                                 {requestStatusLabel[request.status]}
                               </span>
                               <span className="ml-auto text-[11px] text-muted-foreground">
-                                {new Date(request.createdAt).toLocaleDateString()}
+                                {formatDay(request.createdAt)}
                               </span>
                             </div>
                             <h3 className="mt-3 text-sm font-semibold text-foreground">{request.title}</h3>
@@ -800,7 +779,7 @@ export default function ComplianceControlPage() {
                             {request.requestedEvidence.length > 0 ? (
                               <div className="mt-3 flex flex-wrap gap-2">
                                 {request.requestedEvidence.map((item) => (
-                                  <span key={item} className="rounded-none border border-border/60 bg-surface-1/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+                                  <span key={item} className="rounded-none border border-border/60 bg-background/40 px-2.5 py-1.5 text-xs text-muted-foreground">
                                     {item}
                                   </span>
                                 ))}
@@ -813,7 +792,7 @@ export default function ComplianceControlPage() {
                             ) : null}
                             {request.fulfilledAt ? (
                               <p className="mt-3 rounded-none border border-success/25 bg-success/10 px-3 py-2 text-xs leading-5 text-success">
-                                Fulfilled {new Date(request.fulfilledAt).toLocaleDateString()}
+                                Fulfilled {formatDay(request.fulfilledAt)}
                                 {request.fulfillmentEvidenceItemId
                                   ? ` with evidence ${request.fulfillmentEvidenceItemId.slice(0, 8)}`
                                   : ''}
@@ -823,13 +802,13 @@ export default function ComplianceControlPage() {
                               <div className="mt-3 rounded-none border border-border/60 bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
                                 <div>
                                   <span className="font-semibold text-foreground">Review:</span>{' '}
-                                  {requestStatusLabel[request.status]} on {new Date(request.reviewedAt).toLocaleDateString()}
+                                  {requestStatusLabel[request.status]} on {formatDay(request.reviewedAt)}
                                   {request.reviewControlCheckId ? ` via check ${request.reviewControlCheckId.slice(0, 8)}` : ''}
                                 </div>
                                 {request.reviewNote ? <div className="mt-1">{request.reviewNote}</div> : null}
                                 {request.nextReverificationAt ? (
                                   <div className="mt-1">
-                                    Next re-verification {new Date(request.nextReverificationAt).toLocaleDateString()}
+                                    Next re-verification {formatDay(request.nextReverificationAt)}
                                   </div>
                                 ) : null}
                               </div>
@@ -869,7 +848,6 @@ export default function ComplianceControlPage() {
                         </label>
                         <button
                           type="button"
-                          data-tour="control-upload"
                           onClick={() => {
                             setUploadOpen(true);
                           }}
@@ -924,7 +902,7 @@ export default function ComplianceControlPage() {
                     <div className="space-y-0">
                       {(historyQuery.data?.events ?? []).map((event, index, list) => {
                         const actor = (membersQuery.data ?? []).find((member) => member.userId === event.actorId);
-                        const actorName = actor?.fullName || actor?.email || (event.actorType === 'system' ? 'System' : 'A workspace member');
+                        const actorName = actor?.fullName || actor?.email || (event.actorType === 'system' ? 'System' : 'Somebody');
                         const owner = event.changes?.assignedToUserId
                           ? (membersQuery.data ?? []).find((member) => member.userId === event.changes?.assignedToUserId)
                           : null;
@@ -950,7 +928,7 @@ export default function ComplianceControlPage() {
                                   {event.changes?.state === 'excluded' ? 'EXCLUDED' : event.changes?.state === 'monitored' ? 'MONITORED' : 'UPDATED'}
                                 </span>
                                 <span className="font-mono text-[10px] text-muted-foreground">
-                                  {actorName} · {new Date(event.createdAt).toLocaleString()}
+                                  {actorName} · {formatMoment(event.createdAt)}
                                 </span>
                               </div>
                               <p className="mt-1 font-mono text-xs text-muted-foreground">{stateText}</p>
@@ -988,7 +966,7 @@ export default function ComplianceControlPage() {
             fulfillControlRequest.mutate({
               requestId: fulfillRequestId,
               evidenceItemId: evidence.id,
-              note: 'Evidence uploaded from the control workspace.',
+              note: 'Uploaded on the page of the control.',
             });
           }}
         />

@@ -1,1 +1,0 @@
-export { useScopesQuery } from './api';

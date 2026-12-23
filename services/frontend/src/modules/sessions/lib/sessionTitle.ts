@@ -1,7 +1,6 @@
 const SESSION_TITLE_MAX_CHARS = 80;
 
-export const DEFAULT_SESSION_TITLE = 'Untitled Session';
-export const DEFAULT_SESSION_DISPLAY = 'UNTITLED SESSION';
+export const DEFAULT_SESSION_TITLE = 'Untitled conversation';
 
 const normalizeTitle = (value?: string | null): string => {
   if (!value) return '';
@@ -37,18 +36,3 @@ export const deriveSessionTitle = (options: {
 
   return truncateTitle(candidate);
 };
-
-export const getSessionDisplayTitle = (
-  session: {
-    title?: string | null;
-    lastMessage?: string | null;
-    task?: { title?: string | null };
-  },
-  fallback: string = DEFAULT_SESSION_DISPLAY,
-): string =>
-  deriveSessionTitle({
-    title: session.title,
-    taskTitle: session.task?.title,
-    userPrompt: session.lastMessage,
-    fallback,
-  });

@@ -14,7 +14,6 @@ const base: ScopeContract = {
   roots: [{ type: 'domain', value: 'example.com' }],
   exclusions: [{ type: 'domain', value: 'billing.example.com' }],
   impactTolerance: 'poc',
-  executionNetwork: 'external',
 };
 
 describe('scope authorization contract', () => {
@@ -54,7 +53,6 @@ describe('what needs a fresh statement', () => {
     ['a widened root', { roots: [{ type: 'domain' as const, value: 'com' }] }],
     ['a removed exclusion', { exclusions: [] }],
     ['raised impact', { impactTolerance: 'full' as const }],
-    ['a changed execution network', { executionNetwork: 'internal' }],
   ])('asks for %s', (_label, patch) => {
     expect(requiresNewStatement(base, { ...base, ...patch })).toBe(true);
   });

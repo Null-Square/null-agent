@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 
 export const SANDBOX_WRITABLE_DIR_MODE = 0o777;
 

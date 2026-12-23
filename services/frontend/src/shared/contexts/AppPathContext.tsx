@@ -2,11 +2,9 @@ import { createContext, useContext, type ReactNode } from 'react';
 
 export type AppPaths = {
   settingsHome: string;
-  organizationSettings: string;
+  modelSettings: string;
   scopesList: string;
   scopeDetail: (scopeId: string) => string;
-  runnersList: string;
-  runnerDetail: (runnerId: string) => string;
   automationsList: string;
   automationDetail: (automationId: string) => string;
   credentialsList: string;
@@ -28,11 +26,9 @@ export type AppPaths = {
 
 export const DEFAULT_APP_PATHS: AppPaths = {
   settingsHome: '/settings',
-  organizationSettings: '/settings/organization',
+  modelSettings: '/settings?tab=model',
   scopesList: '/scopes',
   scopeDetail: (scopeId: string) => `/scopes/${scopeId}`,
-  runnersList: '/runners',
-  runnerDetail: (runnerId: string) => `/runners/${runnerId}`,
   automationsList: '/automations',
   automationDetail: (automationId: string) => `/automations/${automationId}`,
   credentialsList: '/credentials',

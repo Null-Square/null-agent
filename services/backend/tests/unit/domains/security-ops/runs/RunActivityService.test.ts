@@ -4,9 +4,9 @@ import {
   RunActivityService,
   buildRunActivitySummaryFromEvents,
   type ProxyCaptureEvent,
-  type RunPhaseSourceRow,
   type ValidationQueueRow,
 } from '@/domains/security-ops/runs/RunActivityService';
+import type { RunPhaseProjectionRow } from '@/domains/security-ops/runs/runPhaseProjection';
 
 function buildActionSummaryEvent({
   ts,
@@ -232,6 +232,23 @@ describe('RunActivityService', () => {
     ]);
   });
 
+  it('tells what was discovered even when no request was recorded', () => {
+    const summary = buildRunActivitySummaryFromEvents([{
+      id: 'discovery-1',
+      sessionId: 'session-1',
+      turn: 2,
+      ts: '2026-04-02T10:12:00.000Z',
+      event: 'discovery',
+      severity: 'info',
+      payload: { category: 'service', key: 'ssh', summary: 'SSH answers on port 22', confidence: 0.9 },
+    }]);
+
+    expect(summary.totals.requests).toBe(0);
+    expect(summary.discoveries).toEqual([
+      expect.objectContaining({ category: 'service', summary: 'SSH answers on port 22' }),
+    ]);
+  });
+
   it('surfaces workbench action trace events in operator activity', () => {
     const summary = buildRunActivitySummaryFromEvents([
       {
@@ -303,8 +320,8 @@ describe('RunActivityService', () => {
     expect(summary.securityHeaders.totalEndpoints).toBe(1);
     expect(summary.securityHeaders.missingHeaders).toEqual(
       expect.arrayContaining([
-        { header: 'HSTS', missingCount: 0, percentage: 0 },
-        { header: 'CSP', missingCount: 0, percentage: 0 },
+        { header: 'Strict-Transport-Security', missingCount: 0, percentage: 0 },
+        { header: 'Content-Security-Policy', missingCount: 0, percentage: 0 },
         { header: 'X-Frame-Options', missingCount: 0, percentage: 0 },
         { header: 'X-Content-Type-Options', missingCount: 0, percentage: 0 },
       ]),
@@ -342,9 +359,9 @@ describe('RunActivityService', () => {
     expect(summary.securityHeaders.totalEndpoints).toBe(1);
     expect(summary.securityHeaders.missingHeaders).toEqual(
       expect.arrayContaining([
-        { header: 'HSTS', missingCount: 0, percentage: 0 },
+        { header: 'Strict-Transport-Security', missingCount: 0, percentage: 0 },
         { header: 'X-Content-Type-Options', missingCount: 0, percentage: 0 },
-        { header: 'CSP', missingCount: 1, percentage: 100 },
+        { header: 'Content-Security-Policy', missingCount: 1, percentage: 100 },
         { header: 'X-Frame-Options', missingCount: 1, percentage: 100 },
       ]),
     );
@@ -468,7 +485,7 @@ describe('RunActivityService', () => {
   });
 
   it('projects durable run phases and validation queue progress without session telemetry', async () => {
-    const phaseRows: RunPhaseSourceRow[] = [
+    const phaseRows: RunPhaseProjectionRow[] = [
       {
         id: 'phase-validation',
         phaseKey: 'validation',
@@ -544,8 +561,8 @@ describe('RunActivityService', () => {
     ]);
   });
 
-  it('projects unfinished phases as failed for cancelled runs even when stored rows are stale', async () => {
-    const phaseRows: RunPhaseSourceRow[] = [
+  it('shows where a cancelled run was stopped, and that later phases never began', async () => {
+    const phaseRows: RunPhaseProjectionRow[] = [
       {
         id: 'phase-recon',
         phaseKey: 'recon',
@@ -585,12 +602,12 @@ describe('RunActivityService', () => {
     expect(summary.phases.map((phase) => ({ phase: phase.phase, status: phase.status }))).toEqual([
       { phase: 'recon', status: 'completed' },
       { phase: 'enumeration', status: 'failed' },
-      { phase: 'validation', status: 'failed' },
+      { phase: 'validation', status: 'pending' },
     ]);
   });
 
   it('projects unfinished phases as completed for completed runs when stored rows are stale', async () => {
-    const phaseRows: RunPhaseSourceRow[] = [
+    const phaseRows: RunPhaseProjectionRow[] = [
       {
         id: 'phase-validation',
         phaseKey: 'validation',

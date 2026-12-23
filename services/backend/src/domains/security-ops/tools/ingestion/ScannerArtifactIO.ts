@@ -1,5 +1,4 @@
-import { createReadStream } from 'fs';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 import * as readline from 'readline';
 import { parse as parseYaml } from 'yaml';
@@ -115,7 +114,7 @@ export class ScannerArtifactIO<TParser extends string = string> {
     artifact: ScannerResolvedArtifact,
     onLine: (line: string, lineNumber: number) => Promise<void>,
   ): Promise<void> {
-    const stream = createReadStream(artifact.absolutePath, { encoding: 'utf8' });
+    const stream = fs.createReadStream(artifact.absolutePath, { encoding: 'utf8' });
     const reader = readline.createInterface({
       input: stream,
       crlfDelay: Infinity,

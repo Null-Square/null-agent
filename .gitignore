@@ -25,5 +25,7 @@ playwright-report/
 *.pem
 *.key
 
-# copied from the root docker-compose.yml when the CLI is packed
+# copied from the root when the CLI is packed
 packages/cli/compose/docker-compose.yml
+packages/cli/LICENSE
+packages/cli/NOTICE

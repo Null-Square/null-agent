@@ -31,10 +31,11 @@ export interface ActivityHeatmapProps {
   className?: string;
 }
 
+// Mixed from the tokens, so an empty cell stays visible on paper as well.
 const STEPS = [
-  'rgba(245,245,247,0.04)',
-  'rgba(245,245,247,0.12)',
-  'rgba(245,209,58,0.40)',
+  'color-mix(in srgb, var(--ns-fg) 6%, transparent)',
+  'color-mix(in srgb, var(--ns-fg) 18%, transparent)',
+  'color-mix(in srgb, var(--ns-yellow) 45%, transparent)',
   'var(--ns-yellow)',
 ];
 

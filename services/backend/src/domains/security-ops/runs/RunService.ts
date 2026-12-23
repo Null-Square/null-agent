@@ -2,20 +2,17 @@ import type { DatabaseClient } from '@/db/client';
 import {
   agentSessions,
   codeReviewReports,
-  findingDispositionVerifications,
-  findingEvents,
   inventoryNotes,
   runEvents,
   runPhases,
   runs,
+  scopes,
   type CodeReviewContext,
   type CodeReviewOperation,
   type RunEventRow,
-  type RunAdmissionPurpose,
   type RunPhaseRow,
   type RunPhaseReplanRow,
   type RunRow,
-  type RunSchedulingClass,
   type RunWorkflowDiscipline,
   type RunTrigger,
 } from '@/db/schema';
@@ -33,10 +30,11 @@ import {
 import type { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { FailedEventService } from '@/domains/security-ops/resilience/FailedEventService';
 import type { ScopeContext, ScopeService } from '@/domains/security-ops/scopes/ScopeService';
+import { AppError, ERROR_CODES } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { publishLiveEvent } from '@/app/adapters/events/liveEventBus';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { RunPhaseStatus } from './PhaseProfileRegistry';
 import {
   AUTO_GENERATED_RUN_DIGEST_TITLE,
@@ -80,10 +78,6 @@ import {
 import { RunReadService } from './RunReadService';
 import { RunRuntimeStatusService } from './RunRuntimeStatusService';
 import type { ValidationQueueOutcome } from './ValidationQueueRepository';
-import {
-  DEFAULT_EXECUTION_TARGET,
-  type ExecutionTarget,
-} from './executionTargets';
 import type { CodeReviewManifestFile } from './codeReviewRunContext';
 import {
   RUN_TERMINAL_STATUSES,
@@ -91,8 +85,7 @@ import {
 export {
   buildExecutionEnvironmentContext,
   buildRunContext,
-  buildScopeRunContext,
-  resolvePolicyForRunnerType
+  buildScopeRunContext
 } from './RunContextService';
 export type {
   PhaseDiscoveryReplanSignals,
@@ -351,70 +344,35 @@ export class RunService {
     return run ? { run, relatedSession: true } : null;
   }
 
+  /**
+   * The assessments of an organization, newest first, without the long texts only their own pages need.
+   * The plan comes along while somebody has to approve it, because the state depends on it.
+   */
   async list(
     orgId: string,
-    filters?: { scopeId?: string; status?: string; statuses?: string[]; trigger?: string; limit?: number },
+    filters: { scopeId?: string; statuses?: readonly string[]; trigger?: RunTrigger; limit: number },
   ): Promise<RunListItem[]> {
     await this.reconcileActiveRuns(orgId);
 
-    const conditions = [eq(runs.organizationId, orgId)];
-
-    if (filters?.scopeId) {
-      conditions.push(eq(runs.scopeId, filters.scopeId));
-    }
-    const statusFilters = (filters?.statuses ?? (filters?.status ? [filters.status] : []))
-      .map((value) => value.trim())
-      .filter((value) => value.length > 0);
-    const useFailedFallbackForStatus = statusFilters.some((value) => isRuntimeOnlyRunStatus(value));
-
-    if (statusFilters.length === 1) {
-      const [statusFilter] = statusFilters;
-      if (useFailedFallbackForStatus) {
-        conditions.push(inArray(runs.status, [statusFilter, 'failed']));
-      } else {
-        conditions.push(eq(runs.status, statusFilter));
-      }
-    } else if (statusFilters.length > 1) {
-      const expanded = useFailedFallbackForStatus
-        ? Array.from(new Set([...statusFilters, 'failed']))
-        : statusFilters;
-      conditions.push(inArray(runs.status, expanded));
-    }
-    if (filters?.trigger) {
-      // The filter arrives as a free string from HTTP query params, so it is
-      // narrowed here rather than trusted; an unrecognised value simply matches
-      // nothing instead of widening the column's type.
-      conditions.push(eq(runs.trigger, filters.trigger as RunTrigger));
-    }
-
-    const query = this.db
-      .select()
+    const { missionEnvelope: _missionEnvelope, launchPayload: _launchPayload, ...columns } = getTableColumns(runs);
+    return this.db
+      .select({
+        ...columns,
+        plan: sql<string | null>`case when ${runs.status} = 'awaiting_approval' then ${runs.plan} end`,
+        scopeName: scopes.name,
+      })
       .from(runs)
-      .where(and(...conditions))
-      .orderBy(desc(runs.createdAt));
-
-    const normalizedLimit =
-      typeof filters?.limit === 'number' && Number.isFinite(filters.limit) && filters.limit > 0
-        ? Math.floor(filters.limit)
-        : null;
-
-    const listedRuns =
-      normalizedLimit !== null
-        ? await query.limit(useFailedFallbackForStatus ? normalizedLimit * 2 : normalizedLimit)
-        : await query;
-
-    // Reads expose the persisted business-run aggregate. Session execution is
-    // a separate projection and must never overwrite run status during list hydration.
-    const runtimeHydratedRuns = listedRuns;
-    const filteredRuns = statusFilters.length > 0
-      ? runtimeHydratedRuns.filter((run) => statusFilters.includes(run.status))
-      : runtimeHydratedRuns;
-
-    if (normalizedLimit !== null) {
-      return filteredRuns.slice(0, normalizedLimit);
-    }
-
-    return filteredRuns;
+      .innerJoin(scopes, eq(scopes.id, runs.scopeId))
+      .where(
+        and(
+          eq(runs.organizationId, orgId),
+          filters.scopeId ? eq(runs.scopeId, filters.scopeId) : undefined,
+          filters.statuses ? inArray(runs.status, [...filters.statuses]) : undefined,
+          filters.trigger ? eq(runs.trigger, filters.trigger) : undefined,
+        ),
+      )
+      .orderBy(desc(runs.createdAt))
+      .limit(filters.limit);
   }
 
   getScopeConcurrencyLimit(): number {
@@ -427,7 +385,6 @@ export class RunService {
       goal?: string;
       modelId?: string;
       modelCategory?: ModelCategory;
-      executionTarget?: ExecutionTarget;
       workflowDiscipline?: RunWorkflowDiscipline;
       workflowIdentity?: string;
       stable?: boolean;
@@ -439,7 +396,6 @@ export class RunService {
       goal: params.goal,
       modelId: params.modelId,
       modelCategory: params.modelCategory,
-      executionTarget: params.executionTarget,
       workflowDiscipline: params.workflowDiscipline,
       workflowIdentity: params.workflowIdentity,
       stable: params.stable,
@@ -487,32 +443,11 @@ export class RunService {
     codeReviewContext?: CodeReviewContext | null;
     complianceFrameworkKey?: ComplianceFrameworkKey | null;
     trigger: RunTrigger;
-    executionTarget?: ExecutionTarget;
-    runnerId?: string | null;
-    initialStatus?: 'queued' | 'running';
     idempotencyKey?: string | null;
     replaceFailedIdempotentRun?: boolean;
-    maxConcurrentRuns?: number | null;
-    maxQueuedBacklog?: number | null;
-    admissionPurpose?: RunAdmissionPurpose | null;
-    schedulingClass?: RunSchedulingClass | null;
-    capacityProfile?: 'control' | 'standard' | 'heavy' | null;
-    capacityProfileVersion?: number | null;
     launchPayload?: Record<string, unknown> | null;
   }): Promise<CreateRunRecordResult> {
     return this.runCreationService.createRunRecord(params);
-  }
-
-  async attachSessionToAdmittedRun(params: {
-    runId: string;
-    claimOwner: string;
-    admissionEpoch: number;
-    sessionId: string;
-    modelId?: string | null;
-    modelCategory?: ModelCategory | null;
-    sessionRole?: 'planner' | 'executor';
-  }): Promise<RunRow> {
-    return this.runCreationService.attachSessionToAdmittedRun(params);
   }
 
   async markPlanningComplete(
@@ -671,104 +606,16 @@ export class RunService {
   }
 
   /**
-   * Bind the durable finding-verification request to the session that actually
-   * won cloud admission. This is idempotent because an admission retry may
-   * reach this point again after a process crash.
-   */
-  async markFindingDispositionVerificationStarted(params: {
-    verificationId: string;
-    runId: string;
-    sessionId: string;
-    organizationId: string;
-    findingId: string;
-    userId: string;
-  }): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      const [verification] = await tx
-        .select()
-        .from(findingDispositionVerifications)
-        .where(
-          and(
-            eq(findingDispositionVerifications.id, params.verificationId),
-            eq(findingDispositionVerifications.organizationId, params.organizationId),
-            eq(findingDispositionVerifications.findingId, params.findingId),
-          ),
-        )
-        .limit(1)
-        .for('update');
-      if (!verification) {
-        throw new Error('Finding disposition verification no longer exists');
-      }
-      if (verification.runId && verification.runId !== params.runId) {
-        throw new Error('Finding disposition verification is linked to a different Run');
-      }
-      if (!['launching', 'running'].includes(verification.status)) {
-        throw new Error(`Finding disposition verification is already ${verification.status}`);
-      }
-      const alreadyBound = verification.sessionId === params.sessionId;
-      const now = new Date();
-      await tx
-        .update(findingDispositionVerifications)
-        .set({
-          status: 'running',
-          runId: params.runId,
-          sessionId: params.sessionId,
-          waitReason: null,
-          failureCode: null,
-          failureReason: null,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-          startedAt: verification.startedAt ?? now,
-          updatedAt: now,
-        })
-        .where(eq(findingDispositionVerifications.id, params.verificationId));
-      if (!alreadyBound) {
-        await tx.insert(findingEvents).values({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          findingId: params.findingId,
-          type: 'disposition_verification_started',
-          note: `Verification ${params.verificationId} started in Run ${params.runId}`,
-          createdAt: now,
-        });
-      }
-    });
-  }
-
-  async resetFindingDispositionVerificationLaunch(params: {
-    verificationId: string;
-    runId: string;
-  }): Promise<void> {
-    await this.db
-      .update(findingDispositionVerifications)
-      .set({
-        status: 'running',
-        sessionId: null,
-        waitReason: 'waiting_for_capacity',
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(findingDispositionVerifications.id, params.verificationId),
-          eq(findingDispositionVerifications.runId, params.runId),
-          eq(findingDispositionVerifications.status, 'running'),
-        ),
-      );
-  }
-
-  /**
    * Build extra context from an already-fetched ScopeContext (avoids duplicate DB call).
    */
   async buildExtraContextFromParts(
     orgId: string,
     scopeContext: ScopeContext,
-    executionTarget: ExecutionTarget = DEFAULT_EXECUTION_TARGET,
     recipient: 'planner' | 'executor' | 'reporting' = 'planner',
   ): Promise<string> {
     return this.runContextService.buildExtraContextFromParts(
       orgId,
       scopeContext,
-      executionTarget,
       recipient,
     );
   }
@@ -856,7 +703,6 @@ export class RunService {
     scopeId: string;
     goal: string;
     scopeContext: ScopeContext;
-    executionTarget?: ExecutionTarget;
     networkActivityRequired?: boolean;
   }): Promise<RunPrerequisiteWarning[]> {
     return this.runCreationService.enforceRunPrerequisites(params);
@@ -870,7 +716,7 @@ export class RunService {
       .limit(1);
 
     if (!rawRun) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     // GET is deliberately side-effect free. Reconciliation runs through the
@@ -899,7 +745,7 @@ export class RunService {
       .limit(1);
 
     if (!run) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     const updatedRun = await this.updateRunStatus(run, 'cancelled');
@@ -918,7 +764,7 @@ export class RunService {
   async transitionStatus(
     orgId: string,
     runId: string,
-    nextStatus: 'queued' | 'running' | 'user_paused' | 'system_paused' | 'completed' | 'failed' | 'cancelled',
+    nextStatus: 'running' | 'user_paused' | 'system_paused' | 'completed' | 'failed' | 'cancelled',
   ): Promise<RunRow> {
     const [run] = await this.db
       .select()
@@ -927,7 +773,7 @@ export class RunService {
       .limit(1);
 
     if (!run) {
-      throw new Error('Run not found');
+      throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Run not found');
     }
 
     return this.updateRunStatus(run, nextStatus);
@@ -974,7 +820,7 @@ export class RunService {
       .where(and(
         eq(runs.id, params.runId),
         eq(runs.organizationId, params.orgId),
-        sql`${runs.status} NOT IN ('queued', 'completed', 'failed', 'cancelled')`,
+        sql`${runs.status} NOT IN ('completed', 'failed', 'cancelled')`,
         inArray(runs.status, params.allowedStatuses),
       ))
       .returning();
@@ -1024,7 +870,6 @@ export class RunService {
       case 'user_paused':
       case 'awaiting_user':
       case 'awaiting_approval':
-      case 'runner_unavailable':
       case 'system_paused':
         runStatus = newStatus;
         break;
@@ -1361,7 +1206,7 @@ export class RunService {
           ...((nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'cancelled') ? { completedAt: now } : {}),
           updatedAt: now,
         })
-        .where(eq(runs.id, run.id))
+        .where(and(eq(runs.id, run.id), notInArray(runs.status, [...RUN_TERMINAL_STATUSES])))
         .returning();
     } catch (error) {
       if (isRuntimeOnlyRunStatus(nextStatus) && hasRunsStatusCheckViolation(error)) {
@@ -1431,7 +1276,10 @@ export class RunService {
       return updated;
     }
 
-    return run;
+    // Somebody ended the run in the meantime, and their word stands: a late report from its worker
+    // must not bring a cancelled run back.
+    const [current] = await this.db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
+    return current ?? run;
   }
 
 }

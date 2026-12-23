@@ -49,6 +49,7 @@ import {
   enumerationWorkerDispositionTotal,
   enumerationWorkerResultTotal,
 } from '@/shared/metrics/prometheusMetrics';
+import { describeIssues } from '@/shared/errors/describeIssues';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -908,9 +909,7 @@ export const SubmitWorkerResult: ToolImpl = {
             return {
               ok: false,
               data: {
-                error: `enumeration result schema rejected: ${parsedInput.error.issues
-                  .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-                  .join('; ')}`,
+                error: `enumeration result schema rejected: ${describeIssues(parsedInput.error)}`,
               },
             };
           }
@@ -1065,9 +1064,7 @@ export const SubmitWorkerResult: ToolImpl = {
             return {
               ok: false,
               data: {
-                error: `attack result schema rejected: ${parsed.error.issues
-                  .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-                  .join('; ')}`,
+                error: `attack result schema rejected: ${describeIssues(parsed.error)}`,
               },
             };
           }

@@ -24,8 +24,6 @@
 
 import type { LiveEvent, LiveEventKind } from '@null-ai/contracts';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-
 /* Shared with the backend through `@null-ai/contracts` — see the note there
    on why a duplicated union would fail silently. */
 export type { LiveEvent, LiveEventKind };
@@ -92,8 +90,7 @@ const connect = (): void => {
   if (typeof EventSource === 'undefined') return;
 
   // No sign-in: the backend treats every request from this computer as the local owner.
-  const url = `${API_BASE}/api/notifications/stream`;
-  const next = new EventSource(url, { withCredentials: true });
+  const next = new EventSource('/api/notifications/stream');
   source = next;
 
   next.onopen = () => {

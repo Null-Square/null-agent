@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AutomationsPage from './AutomationsPage';
 import {
@@ -9,11 +9,10 @@ import {
   useDeleteAutomationMutation,
   useCreateAutomationMutation,
   useUpdateAutomationMutation,
-  useOrganizationMembersQuery,
   useRunsQuery,
 } from '@/modules/security-ops/api';
+import { confirmAction } from '@shared/services/confirmAction';
 import { useScope } from '@shared/contexts/ScopeContext';
-import { useAuth } from '@/modules/auth';
 import { useAvailableModelsQuery } from '@/modules/sessions/api';
 
 vi.mock('@/modules/security-ops/api', () => ({
@@ -23,7 +22,6 @@ vi.mock('@/modules/security-ops/api', () => ({
   useDeleteAutomationMutation: vi.fn(),
   useCreateAutomationMutation: vi.fn(),
   useUpdateAutomationMutation: vi.fn(),
-  useOrganizationMembersQuery: vi.fn(),
   useRunsQuery: vi.fn(),
 }));
 
@@ -31,38 +29,19 @@ vi.mock('@shared/contexts/ScopeContext', () => ({
   useScope: vi.fn(),
 }));
 
-vi.mock('@/modules/auth', () => ({
-  useAuth: vi.fn(),
-}));
+const permissions = vi.hoisted(() => ({ has: vi.fn((_capability: string) => true) }));
+vi.mock('@modules/permissions', () => ({ useOrgPermissions: () => permissions }));
+
+vi.mock('@shared/services/confirmAction', () => ({ confirmAction: vi.fn() }));
 
 vi.mock('@/modules/sessions/api', () => ({
   getModelEffortLabel: (model: { category: string }) => `${model.category[0]?.toUpperCase()}${model.category.slice(1)}`,
   useAvailableModelsQuery: vi.fn(),
 }));
 
-// Mock AlertDialog since it might use portals or complex UI
-vi.mock('@null-ai/design-tokens/ui', async (importOriginal) => {
-  const actual = await importOriginal() as any;
-  return {
-    ...actual,
-    AlertDialog: ({ isOpen, title, onConfirm, onCancel }: any) => {
-      if (!isOpen) return null;
-      return (
-        <div role="alertdialog">
-          <h2>{title}</h2>
-          <button onClick={onConfirm}>Confirm Delete</button>
-          <button onClick={onCancel}>Cancel</button>
-        </div>
-      );
-    }
-  };
-});
-
 const mockUseAutomationsQuery = vi.mocked(useAutomationsQuery);
 const mockMutation = { mutate: vi.fn(), isPending: false } as any;
 const mockUseScope = vi.mocked(useScope);
-const mockUseAuth = vi.mocked(useAuth);
-const mockUseOrganizationMembersQuery = vi.mocked(useOrganizationMembersQuery);
 const mockUseRunsQuery = vi.mocked(useRunsQuery);
 const mockUseAvailableModelsQuery = vi.mocked(useAvailableModelsQuery);
 
@@ -80,8 +59,8 @@ describe('AutomationsPage', () => {
     vi.mocked(useCreateAutomationMutation).mockReturnValue(mockMutation);
     vi.mocked(useUpdateAutomationMutation).mockReturnValue(mockMutation);
 
-    mockUseAuth.mockReturnValue({ user: { id: 'user-1', role: 'admin' } } as any);
-    
+    permissions.has.mockReturnValue(true);
+
     mockUseAutomationsQuery.mockReturnValue({
       data: [
         {
@@ -109,7 +88,7 @@ describe('AutomationsPage', () => {
           complianceFrameworkKey: 'soc2',
           goal: 'Monitor staging continuously',
           triggerType: 'continuous',
-          triggerConfig: { type: 'continuous' },
+          triggerConfig: { type: 'continuous', intervalMinutes: 360 },
           isActive: true,
           nextRunAt: null,
           lastRunAt: new Date().toISOString(),
@@ -118,9 +97,6 @@ describe('AutomationsPage', () => {
       isLoading: false,
     } as any);
 
-    mockUseOrganizationMembersQuery.mockReturnValue({
-        data: [{ userId: 'user-1', role: 'admin' }]
-      } as any);
     mockUseRunsQuery.mockReturnValue({
       data: [],
       isLoading: false,
@@ -149,8 +125,7 @@ describe('AutomationsPage', () => {
 
     expect(await screen.findByPlaceholderText(/search automations/i)).toBeTruthy();
     expect(screen.getByText('Daily Scan')).toBeTruthy();
-    expect(screen.getByText('Production')).toBeTruthy();
-    expect(screen.getByText('scheduled')).toBeTruthy();
+    expect(screen.getByText(/^Pentest · Every day at 12:00.AM \(UTC\)$/)).toBeTruthy();
     expect(screen.queryByText('Nightly Staging')).not.toBeInTheDocument();
   });
 
@@ -180,90 +155,50 @@ describe('AutomationsPage', () => {
     expect(screen.queryByText('Daily Scan')).not.toBeInTheDocument();
   });
 
-  it('renders actions for admin user', async () => {
-    mockUseOrganizationMembersQuery.mockReturnValue({
-      data: [{ userId: 'user-1', role: 'admin' }]
-    } as any);
-
+  it('offers nothing that changes an automation to someone who may only look', async () => {
+    permissions.has.mockReturnValue(false);
     render(
       <MemoryRouter>
         <AutomationsPage />
       </MemoryRouter>
     );
 
-    expect(await screen.findByPlaceholderText(/search automations/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /new automation/i })).toBeInTheDocument();
-    // Edit icon/button should be present (simplified check for presence in document logic)
-    // We can assume if New Automation is there, and we verified logic, it's correct.
-    // Better to check for multiple buttons in the row
-  });
-
-  it('hides actions for non-admin user', async () => {
-    mockUseOrganizationMembersQuery.mockReturnValue({
-      data: [{ userId: 'user-1', role: 'viewer' }]
-    } as any);
-    mockUseAuth.mockReturnValue({ user: { id: 'user-1', role: 'viewer' } } as any);
-
-    render(
-      <MemoryRouter>
-        <AutomationsPage />
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByPlaceholderText(/search automations/i)).toBeTruthy();
+    expect(await screen.findByText('Daily Scan')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /new automation/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Run Daily Scan now/ })).toBeNull();
+    expect(permissions.has).toHaveBeenCalledWith('org.automation.manage');
   });
 
-  it('opens delete confirmation dialog', async () => {
-     mockUseOrganizationMembersQuery.mockReturnValue({
-      data: [{ userId: 'user-1', role: 'admin' }]
-    } as any);
-
+  it('deletes only after a yes', async () => {
+    const remove = { ...mockMutation, mutate: vi.fn() };
+    vi.mocked(useDeleteAutomationMutation).mockReturnValue(remove);
     render(
       <MemoryRouter>
         <AutomationsPage />
       </MemoryRouter>
     );
 
-    // Click the delete button. It has the Trash2 icon and text-destructive class.
-    // We can find it by looking for the button that renders the Trash2 icon.
-    // Or simpler, since it's a test, we can assume it's the 4th button in the actions cell.
-    // But better: Select by class since we used specific classes.
-    
-    // Automation row actions are in the last column.
-    // Let's find all buttons and click the one with 'text-destructive'.
-    
-    fireEvent.click(screen.getByTitle('Decommission'));
+    vi.mocked(confirmAction).mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Daily Scan' }));
+    await waitFor(() => expect(confirmAction).toHaveBeenCalledOnce());
+    expect(remove.mutate).not.toHaveBeenCalled();
 
-    // Check if AlertDialog content appears
-    // We mocked it to render a div with role="alertdialog" and title in h2
-    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText('DECOMMISSION AUTOMATION')).toBeInTheDocument();
+    vi.mocked(confirmAction).mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Daily Scan' }));
+    await waitFor(() => expect(remove.mutate).toHaveBeenCalledWith('auto-1', expect.anything()));
   });
 
-  it('never gates automation creation on the plan', async () => {
+  it('marks an automation that could not start, and cannot start one twice', () => {
+    const [daily] = mockUseAutomationsQuery().data!;
+    mockUseAutomationsQuery.mockReturnValue({ data: [{ ...daily, deferredReason: 'No model is connected.' }] } as any);
+    vi.mocked(useRunAutomationNowMutation).mockReturnValue({ ...mockMutation, isPending: true, variables: 'auto-1' });
     render(
       <MemoryRouter>
         <AutomationsPage />
       </MemoryRouter>
     );
 
-    expect(screen.queryByText(/automations unavailable/i)).toBeNull();
-    expect(await screen.findByRole('button', { name: /new automation/i })).toBeEnabled();
-  });
-
-  it('uses organization membership to show creation for leads even when auth role is absent', async () => {
-    mockUseAuth.mockReturnValue({ user: { id: 'user-1' } } as any);
-    mockUseOrganizationMembersQuery.mockReturnValue({
-      data: [{ userId: 'user-1', role: 'lead' }],
-    } as any);
-
-    render(
-      <MemoryRouter>
-        <AutomationsPage />
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByRole('button', { name: /new automation/i })).toBeInTheDocument();
+    expect(screen.getAllByText('Could not start').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Run Daily Scan now' })).toBeDisabled();
   });
 });

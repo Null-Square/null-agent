@@ -59,6 +59,7 @@ export class ExecService {
       env,
       timeoutMs,
       signal,
+      sessionId: session.id,
       onStdout: callbacks.onStdout,
       onStderr: callbacks.onStderr,
     });

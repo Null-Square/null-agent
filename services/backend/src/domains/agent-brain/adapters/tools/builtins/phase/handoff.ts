@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 
 import { applyTerminal, checkSessionTerminal } from '@/domains/agent-brain/application/terminal/TerminalActionLayer';
 import type { ToolImpl } from '@/domains/agent-brain/application/tools/runtime/Tool';

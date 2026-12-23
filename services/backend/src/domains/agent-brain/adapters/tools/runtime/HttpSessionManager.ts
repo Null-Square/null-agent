@@ -9,7 +9,7 @@
  */
 
 import path from 'path';
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import { logger } from '@/shared/logger';
 
 /** Headers that should automatically persist across requests */

@@ -91,9 +91,6 @@ describe('resolveCapabilityProfile', () => {
       resolveCapabilityProfile(undefined, { sandbox: {} } as any, resolver),
     ).rejects.toThrow('policy.default_missing');
   });
-
-  // REMOVED Dec 2025: 'selects env-specific defaults (stage/prod)' test
-  // stageProfile/prodProfile feature removed - single defaultProfile now used for all environments
 });
 
 

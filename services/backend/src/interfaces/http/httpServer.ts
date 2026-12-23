@@ -1,12 +1,13 @@
 import express, { type Application } from 'express';
-import cors from 'cors';
 import { createLocalHostOnly } from '@/interfaces/http/middleware/localHostOnly';
+import { apiHeaders, docsHeaders } from '@/interfaces/http/middleware/securityHeaders';
 import { ensurePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
 import { appUrl, loadOrCreateOwnerKey } from '@/shared/auth/ownerKey';
 import path from 'path';
 import { createAgentRouter } from './controllers/ai-agent/AgentRouter';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 import { requestIdMiddleware } from '@/shared/middleware/requestId';
+import { auditOwnerLinkUsed } from './controllers/auditRequest';
 import { createAuthRouter } from './controllers/auth';
 import { createProfileRouter } from './controllers/profile';
 import { createNotificationsRouter } from '@/interfaces/http/controllers/notifications.router';
@@ -24,12 +25,9 @@ import { CVE_VERIFICATION_TOOL_POLICY } from '@/domains/security-ops/runs/StartR
 import { createDashboardRouter } from '@/interfaces/http/controllers/dashboard.router';
 import { createComplianceRouter } from '@/interfaces/http/controllers/compliance.router';
 import { createChatRouter } from '@/interfaces/http/controllers/chat.router';
-import { createRunnersRouter } from '@/interfaces/http/controllers/runners.router';
-import { createRunnerAgentRouter } from '@/interfaces/http/controllers/runner-agent.router';
 import { createAutomationsRouter } from '@/interfaces/http/controllers/automations.router';
 import { createAttentionRouter } from '@/interfaces/http/controllers/attention.router';
 import { createAuditLogsRouter } from '@/interfaces/http/controllers/audit-logs.router';
-import { createContextSetupRouter } from '@/interfaces/http/controllers/context-setup.router';
 import {
   securityOpsAuditService,
   securityOpsOrganizationService,
@@ -50,10 +48,7 @@ import { createPlatformKernel } from '@/app/platform/kernel';
 export const createHttpApp = (appContext: AppContext): Application => {
   const app: Application = express();
 
-  // Trust the first hop reverse proxy (Caddy in production).
-  // Without this, Express ignores X-Forwarded-Proto / X-Forwarded-For and
-  // req.protocol is always 'http' even when the client used HTTPS, causing
-  // the runner HTTPS guard to fire with a 400 in production.
+  // Trust the first hop: the web app's own web server passes every request on, and says who asked and how.
   app.set('trust proxy', 1);
 
   const config = appContext.config;
@@ -91,126 +86,11 @@ export const createHttpApp = (appContext: AppContext): Application => {
     return value !== 'error';
   };
 
-  const allowedOrigins = [...config.network.corsAllowedOrigins];
-  const normalizeOrigin = (value: string): string => {
-    if (value === '*') {
-      return value;
-    }
-    return value.replace(/\/+$/, '');
-  };
-
-  const normalizedOrigins: string[] = allowedOrigins
-    .map((origin: string) => origin.trim())
-    .map((origin: string) => normalizeOrigin(origin))
-    .filter((origin: string) => origin.length > 0);
-
-  const normalizeHostPattern = (value: string): string => value.trim().toLowerCase();
-  const toHostname = (origin: string): string | null => {
-    try {
-      return new URL(origin).hostname.toLowerCase();
-    } catch {
-      return null;
-    }
-  };
-
-  const allowAllOrigins = normalizedOrigins.includes('*');
-  const hasConfiguredOrigins = normalizedOrigins.length > 0;
-  const originPatterns = normalizedOrigins.filter((origin) => origin === '*' || origin.includes('://'));
-  const hostPatterns = normalizedOrigins.filter((origin) => origin !== '*' && !origin.includes('://'));
-
-  const exactOrigins = new Set(originPatterns.filter((origin) => origin !== '*' && !origin.includes('*')));
-
-  const wildcardRegexes = originPatterns
-    .filter((origin) => origin.includes('*') && origin !== '*')
-    .map((origin: string) => {
-      const escaped = origin
-        .split('*')
-        .map((segment: string) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-      return new RegExp(`^${escaped}$`);
-    });
-
-  const exactHosts = new Set(
-    hostPatterns.filter((pattern) => !pattern.includes('*')).map((pattern) => normalizeHostPattern(pattern)),
-  );
-
-  const wildcardHostMatchers = hostPatterns
-    .filter((pattern) => pattern.includes('*'))
-    .map((pattern) => {
-      const normalizedPattern = normalizeHostPattern(pattern);
-      if (normalizedPattern.startsWith('*.') && !normalizedPattern.slice(2).includes('*')) {
-        const base = normalizedPattern.slice(2);
-        return (hostname: string) => hostname === base || hostname.endsWith(`.${base}`);
-      }
-      const escaped = normalizedPattern
-        .split('*')
-        .map((segment: string) => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-      const regex = new RegExp(`^${escaped}$`);
-      return (hostname: string) => regex.test(hostname);
-    });
-
-  const credentialsEnabled = true;
-
-  const matchesAllowedOrigin = (origin: string): boolean => {
-    const normalizedOrigin = normalizeOrigin(origin);
-
-    if (exactOrigins.has(normalizedOrigin)) {
-      return true;
-    }
-
-    if (wildcardRegexes.some((regex) => regex.test(normalizedOrigin))) {
-      return true;
-    }
-
-    const hostname = toHostname(normalizedOrigin);
-    if (hostname) {
-      if (exactHosts.has(hostname)) {
-        return true;
-      }
-      if (wildcardHostMatchers.some((matcher) => matcher(hostname))) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-
-  const corsOptions: cors.CorsOptions = {
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      if (!origin) {
-        return callback(null, true);
-      }
-
-      if (!hasConfiguredOrigins) {
-        return callback(null, true);
-      }
-
-      if (!credentialsEnabled && allowAllOrigins) {
-        return callback(null, true);
-      }
-
-      if (matchesAllowedOrigin(origin)) {
-        return callback(null, true);
-      }
-
-      logger.warn({ origin }, 'CORS blocked origin');
-      return callback(new Error('Not allowed by CORS'));
-    },
-    credentials: credentialsEnabled,
-  };
-
-  // tighten CORS: warn and block wildcard with credentials
-  if (allowAllOrigins && credentialsEnabled) {
-    logger.warn('Wildcard origins are not allowed with credentials. Blocking by default.');
-  }
-
-  // No sign-in, so the first door is the host: only requests addressed to this computer (localHostOnly).
+  // No sign-in, so the first door is where a request goes and comes from: only this computer, only the
+  // app's own pages (localHostOnly). There is no CORS: no other page may read an answer.
+  app.use(apiHeaders);
   app.use(createLocalHostOnly());
   app.use(requestIdMiddleware({ config }));
-
-  app.use(cors(corsOptions));
-  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -254,7 +134,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
   // without re-introducing that. Guarded by the "exactly once" cases in
   // tests/integration/api-gateway/rate-limit.contract.test.ts.
   app.use('/api/auth', trafficLimits.auth);
-  app.use('/api/auth', createAuthRouter());
+  app.use('/api/auth', createAuthRouter({ onOwnerLinkUsed: auditOwnerLinkUsed }));
   // Not under /api: ChatGPT's redirect is a browser navigation that carries no owner key; the
   // attempt's one-time state admits it (model.router.ts).
   app.use('/auth/callback', trafficLimits.auth, createChatGptCallbackRouter(chatGptSignIn));
@@ -277,9 +157,6 @@ export const createHttpApp = (appContext: AppContext): Application => {
   // normal application budget per user. Nested routers retain their auth
   // middleware for standalone composition, but authMiddleware short-circuits
   // once this boundary has populated req.user.
-  // A private runner proves itself with its own runner token (runnerTokenAuth), not the owner key,
-  // so its routes answer before the owner's /api/app boundary.
-  app.use('/api/app/runner-agent', createRunnerAgentRouter());
   app.use(
     '/api/app',
     trafficLimits.authenticatedIngress,
@@ -299,13 +176,12 @@ export const createHttpApp = (appContext: AppContext): Application => {
       appUrl: appUrl(),
     }),
   );
-  app.use('/api/app/scopes', authMiddleware, createScopesRouter());
+  app.use('/api/app/scopes', authMiddleware, createScopesRouter({ services: appContext.agentServices }));
 
   // Mounted at the /api/app root: one endpoint the sidebar calls on every page.
   app.use('/api/app', createAttentionRouter({ orgService: securityOpsOrganizationService }));
 
   // SecurityOps app routes (Phase 2)
-  app.use('/api/app/context-setup', authMiddleware, createContextSetupRouter({ config }));
   app.use(
     '/api/app/runs',
     authMiddleware,
@@ -370,7 +246,6 @@ export const createHttpApp = (appContext: AppContext): Application => {
       enableWorkers: appContext.enableWorkers,
     }),
   );
-  app.use('/api/app/runners', authMiddleware, createRunnersRouter());
   app.use(
     '/api/app/automations',
     authMiddleware,
@@ -434,13 +309,11 @@ export const createHttpApp = (appContext: AppContext): Application => {
   });
   app.use(
     '/api/docs',
+    docsHeaders,
     swaggerUi.serve,
     swaggerUi.setup(openApiSpec, {
       customSiteTitle: 'Null AI API Docs',
       customCss: '.swagger-ui .topbar { display: none }',
-      swaggerOptions: {
-        persistAuthorization: true,
-      },
     }),
   );
 
@@ -518,7 +391,7 @@ export const createHttpApp = (appContext: AppContext): Application => {
     res.status(hasFailures ? 503 : 200).json(status);
   });
 
-  app.get('/health/extended', async (_req, res) => {
+  app.get('/health/extended', authMiddleware, async (_req, res) => {
     const appRole = appContext.appRole ?? 'api';
     const workersEnabled = appContext.enableWorkers ?? false;
     const status: Record<string, unknown> = {

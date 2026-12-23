@@ -25,8 +25,9 @@ vi.mock('@modules/security-ops/api', () => ({
   useRiskSummaryQuery: vi.fn().mockReturnValue({ data: null }),
   useAssetsQuery: vi.fn().mockReturnValue({ data: [] }),
   useComplianceReadinessQuery: vi.fn().mockReturnValue({ data: null }),
-  useStartComplianceReportMutation: vi.fn().mockReturnValue({ mutate: vi.fn(), isPending: false }),
 }));
+
+vi.mock('@modules/model/api', () => ({ useModelMissing: () => false }));
 
 vi.mock('@shared/contexts/ScopeContext', () => ({
   useScope: vi.fn(),
@@ -56,6 +57,7 @@ const successResult = <T,>(data: T) =>
     isLoading: false,
     isError: false,
     error: null,
+    refetch: vi.fn(),
   } as unknown);
 
 const dashboardOverview = (overrides: Partial<DashboardOverviewV2> = {}): DashboardOverviewV2 => ({
@@ -89,7 +91,6 @@ const dashboardOverview = (overrides: Partial<DashboardOverviewV2> = {}): Dashbo
   categories: { owasp: [] },
   readiness: {
     targetState: 'verified',
-    runnerState: 'not_required',
     accessMaterialsCount: 0,
     connectedRepoCount: 0,
     whiteboxEnabled: false,
@@ -198,7 +199,6 @@ describe('DashboardPage', () => {
       id: 'x1',
       recordKind: 'exposure',
       title: 'CVE-2026-1111 in openssl 3.0.1',
-      subtitle: null,
       severity: 'critical',
       state: 'potential',
       assetValue: 'api.example.com',
@@ -227,6 +227,27 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Potential')).toBeTruthy();
     expect(screen.getByText('KEV listed')).toBeTruthy();
     expect(screen.getByText('CVE-2026-1111 in openssl 3.0.1')).toBeTruthy();
+  });
+
+  it('lists the first five open risks in the order of the server', () => {
+    const risk = (title: string, state: string, cvssScore: number | null) =>
+      ({ key: title, id: title, recordKind: 'finding', title, severity: 'high', state, cvssScore });
+    mockUseRisksQuery.mockReturnValue(successResult([
+      risk('Known to be exploited', 'confirmed', 7.5),
+      risk('Not rated', 'potential', null),
+      risk('Fixed', 'resolved', 9.9),
+      risk('Highest score', 'confirmed', 9.8),
+      risk('Fourth', 'verifying', 5),
+      risk('Fifth', 'not_reproduced', 5),
+      risk('Sixth', 'confirmed', 5),
+    ]) as unknown as ReturnType<typeof useRisksQuery>);
+    render(<DashboardPage />, { wrapper: Wrapper });
+
+    const all = ['Known to be exploited', 'Not rated', 'Fixed', 'Highest score', 'Fourth', 'Fifth', 'Sixth'];
+    const shown = all.filter((title) => screen.queryByText(title));
+    expect(shown).toEqual(['Known to be exploited', 'Not rated', 'Highest score', 'Fourth', 'Fifth']);
+    const text = document.body.textContent!;
+    expect(shown.map((title) => text.indexOf(title))).toEqual(shown.map((title) => text.indexOf(title)).sort((a, b) => a - b));
   });
 
   it('hides the advisory-risk counter entirely when there are none', async () => {
@@ -396,29 +417,62 @@ describe('DashboardPage', () => {
 
       expect(screen.getByText(/verification required/i)).toBeTruthy();
       expect(screen.getByText('example.com')).toBeTruthy();
-      // The reason anyone edits a DNS record is what happens next.
-      expect(screen.getByText(/the first assessment starts on its own/i)).toBeTruthy();
+      // The reason anyone edits a DNS record is what they can do next, and nothing starts by itself.
+      expect(screen.getByText(/then you can start the first assessment/i)).toBeTruthy();
       expect(screen.getByRole('button', { name: /verify target example.com/i })).toBeTruthy();
       expect(screen.queryByText('Vulnerability trajectory')).toBeNull();
     });
 
-    it('explains the running discovery once the domain is verified', () => {
+    it('offers the first assessment once the target is verified, without claiming one is running', () => {
       withNoData();
       target(true);
       render(<DashboardPage />, { wrapper: Wrapper });
 
-      expect(screen.getByRole('heading', { name: /mapping your surface/i })).toBeTruthy();
-      expect(screen.getByText(/check back in a few minutes/i)).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /nothing tested yet/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /start the first assessment/i })).toBeTruthy();
+      expect(screen.queryByText(/mapping your surface/i)).toBeNull();
       expect(screen.queryByRole('button', { name: /verify target example.com/i })).toBeNull();
     });
 
-    it('asks for a domain first when the scope has no target at all', () => {
+    it('says an assessment is running only while one is, and links to it', () => {
+      withNoData();
+      target(true);
+      mockUseDashboardOverviewV2.mockReturnValue(successResult(dashboardOverview({
+        posture: {
+          criticalOpen: 0, highOpen: 0, activeBacklog: 0, resolvedInWindow: 0,
+          mttrHours: null, runsInWindow: 1, trajectory: 'stable',
+        },
+        recentRuns: [{ id: 'run-7', displayId: 7, title: 'First look', goal: null, status: 'running' }],
+      } as never)) as ReturnType<typeof useDashboardOverviewV2>);
+      render(<DashboardPage />, { wrapper: Wrapper });
+
+      expect(screen.getByRole('heading', { name: /mapping your surface/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /watch it work/i })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /start the first assessment/i })).toBeNull();
+    });
+
+    it('says the figures could not be read instead of drawing an empty board', () => {
+      withNoData();
+      target(true);
+      const refetch = vi.fn();
+      mockUseDashboardOverviewV2.mockReturnValue({
+        data: undefined, isLoading: false, error: new Error('boom'), refetch,
+      } as unknown as ReturnType<typeof useDashboardOverviewV2>);
+      render(<DashboardPage />, { wrapper: Wrapper });
+
+      expect(screen.getByText('Could not load your dashboard.')).toBeTruthy();
+      expect(screen.queryByText(/nothing tested yet/i)).toBeNull();
+      screen.getByRole('button', { name: /try again/i }).click();
+      expect(refetch).toHaveBeenCalled();
+    });
+
+    it('asks for a target first when the scope has none at all', () => {
       withNoData();
       mockUseScopeTargetsQuery.mockReturnValue(successResult([]) as ReturnType<typeof useScopeTargetsQuery>);
       render(<DashboardPage />, { wrapper: Wrapper });
 
-      expect(screen.getByRole('heading', { name: /name what we may test/i })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /add a domain/i })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /say what may be tested/i })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Add a target' })).toHaveAttribute('href', '/scopes/scope-1');
     });
 
     it('draws the board as soon as anything has landed', () => {

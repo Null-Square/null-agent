@@ -22,7 +22,6 @@ The backend's full test suite (`npm test`) includes integration tests that requi
 ```sh
 npm run test:unit -w services/backend
 npm run test:frontend
-npm test -w services/shell-server
 ```
 
 Where things live:
@@ -30,11 +29,14 @@ Where things live:
 - `services/backend`: the API, the agent orchestration kernel, skill catalog, sandbox control, and persistence (PostgreSQL with Drizzle).
 - `services/frontend`: the web application.
 - `services/sandbox`: the reproducible 55-tool image the agent's tools run in, plus its smoke test suite.
-- `services/shell-server`: the private-runner WebSocket bridge embedded in the sandbox image.
 - `packages/contracts`: shared domain types.
 - `packages/design-tokens`: shared UI components, brand assets, and styles.
 
 Keep fixtures synthetic and credentials out of the tree, and never commit a `.env` file.
+
+## The license of your contribution
+
+Null AI is under the [Functional Source License](LICENSE) (FSL-1.1-ALv2). By sending a contribution you put it under the same license, and you allow NullSquare, Inc. to offer it under other terms too, as part of Null AI. Send only work you may pass on this way. If it contains material of others, say so in the pull request, so that it can be named in [NOTICE](NOTICE).
 
 ## Releasing
 

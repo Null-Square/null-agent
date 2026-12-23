@@ -85,13 +85,5 @@ export const coreRuntimeGroup: PhaseSmokeGroup = {
       ].join(' '),
       expect: 'NULLAI_NUCLEI_TEMPLATES_OK',
     },
-    {
-      name: 'private runner bridge files are present',
-      command: [
-        'test -f /app/src/index.js',
-        'node -e "require(\'ws\'); console.log(\'NULLAI_RUNNER_BRIDGE_OK\')"',
-      ].join(' && '),
-      expect: 'NULLAI_RUNNER_BRIDGE_OK',
-    },
   ],
 };

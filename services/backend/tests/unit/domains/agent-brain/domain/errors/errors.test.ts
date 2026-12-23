@@ -22,7 +22,7 @@ describe('ErrorCode', () => {
 
             expect(metadata.httpStatus).toBe(429);
             expect(metadata.retryable).toBe(true);
-            expect(metadata.userMessage).toContain('rate limit');
+            expect(metadata.userMessage).toContain('limiting requests');
         });
 
         it('should return internal error metadata for unknown code', () => {
@@ -151,7 +151,7 @@ describe('AppError', () => {
             const response = error.toUserResponse();
 
             expect(response.code).toBe(ERROR_CODES.INTERNAL_UNEXPECTED);
-            expect(response.userMessage).toBe('An unexpected error occurred. Please try again.');
+            expect(response.userMessage).toBe(getErrorMetadata(ERROR_CODES.INTERNAL_UNEXPECTED).userMessage);
             expect(response).not.toHaveProperty('context');
             expect(response).not.toHaveProperty('message');
         });

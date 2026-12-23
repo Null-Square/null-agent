@@ -1,20 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
-# Null-AI Execution Image — unified image for cloud and private runners.
+# Null AI sandbox: the image every agent works in, with the whole toolbox inside.
 #
-# Dual-mode startup:
-#   Private runner (default CMD):
-#     docker run -d -e TOKEN=... -e API_URL=... null-ai-sandbox:local
-#     → starts the Node.js WebSocket bridge, connects to Null-AI cloud
-#
-#   Cloud runner (backend overrides CMD per-session):
-#     docker run --rm --user root <image> sh -c "nmap ..."
-#     → runs the tool command directly, container exits when done
-#
-# To build locally for testing (no GHCR needed):
+# The backend starts one container of it per assessment, keeps it alive with its own command and runs
+# the agent's work through `docker exec`. `docker compose up` builds it; by hand, from the repo root:
 #   docker build -f services/sandbox/Dockerfile -t null-ai-sandbox:local .
-#
-# Build context must be the repo root (to access services/shell-server/src).
 
 # ── go-builder ───────────────────────────────────────────────────────────────
 FROM golang:1.26.7-alpine3.24@sha256:28d89ee9cc0ff9fec75c82ca201e6bf7fdf9a679d4b7b24dfa04f2bb766bb468 AS go-builder
@@ -90,9 +80,9 @@ RUN curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb
 
-LABEL org.opencontainers.image.title="Null-AI Execution Image"
-LABEL org.opencontainers.image.description="Unified cloud + private runner image with full pentest toolchain"
-LABEL org.opencontainers.image.source="https://github.com/null-square/null-ai"
+LABEL org.opencontainers.image.title="Null AI sandbox"
+LABEL org.opencontainers.image.description="The pentest toolbox every Null AI agent works in"
+LABEL org.opencontainers.image.source="https://github.com/Null-Square/null-agent"
 
 USER root
 
@@ -264,10 +254,12 @@ RUN mkdir -p /usr/share/wordlists/nullai && \
     printf '%s\n' 'http://localhost/admin'; \
   } > /usr/share/wordlists/nullai/ssrf-payloads.txt
 
-# Pre-download nuclei templates as root.
+# The nuclei templates, straight from their repository. `nuclei -update-templates` asks GitHub's API, which
+# limits requests per address, and it reports success even when it got nothing.
 RUN set -eu; \
   for attempt in 1 2 3; do \
-    if nuclei -update-templates -silent; then \
+    rm -rf /root/nuclei-templates; \
+    if git clone -q --depth 1 https://github.com/projectdiscovery/nuclei-templates.git /root/nuclei-templates; then \
       break; \
     fi; \
     if [ "$attempt" = "3" ]; then \
@@ -275,7 +267,7 @@ RUN set -eu; \
     fi; \
     sleep 5; \
   done; \
-  test -d /root/nuclei-templates; \
+  rm -rf /root/nuclei-templates/.git; \
   test "$(find /root/nuclei-templates -mindepth 1 -maxdepth 1 | wc -l)" -gt 10
 
 COPY services/sandbox/proxy/mitm_capture.py /opt/nullai/mitm_capture.py
@@ -283,22 +275,11 @@ COPY services/sandbox/tools-manifest.json /opt/nullai/tools-manifest.json
 COPY services/sandbox/tool-versions.lock.json /opt/nullai/tool-versions.lock.json
 COPY services/sandbox/test /opt/nullai/test
 
-# ── WebSocket bridge (private runner mode) ────────────────────────────────────
-WORKDIR /app
-
-COPY services/shell-server/package.json /app/package.json
-RUN npm install --omit=dev
-
-COPY services/shell-server/src /app/src
-
 # ── workspace ─────────────────────────────────────────────────────────────────
 RUN mkdir -p /workspace
+WORKDIR /workspace
 ENV WORKSPACE_ROOT=/workspace
 
-# Clear the entrypoint inherited from projectdiscovery/nuclei:latest.
-# Without this, CMD arguments are passed to nuclei instead of being run directly.
+# The nuclei image underneath starts nuclei. This one starts nothing until it is told to.
 ENTRYPOINT []
-
-# Default: start the WebSocket bridge (private runner mode).
-# Cloud runner: backend overrides CMD and ENTRYPOINT per-session.
-CMD ["node", "/app/src/index.js"]
+CMD ["sleep", "infinity"]

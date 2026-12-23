@@ -5,20 +5,19 @@ import { CellIcon, type CellIconName } from '@null-ai/design-tokens/ui';
 /**
  * DashboardGate — the page, when the page cannot be the page yet.
  *
- * Three situations produce a dashboard with nothing on it: no domain, an
- * unverified domain, and a verified domain whose first assessment is still
- * running. A board of eight empty widgets is the wrong answer to all three —
+ * Four situations produce a dashboard with nothing on it: no target, an
+ * unverified target, a verified one nobody has tested yet, and a first
+ * assessment still running. A board of eight empty widgets is the wrong answer to all of them —
  * it shows someone eight broken things and no way to fix any of them — so the
  * page becomes the one thing that is true, at the size of the page.
  *
- * They share this shape so the sequence reads as one story told in three
+ * They share this shape so the sequence reads as one story told in
  * frames: same icon size, same kicker, same measure, same verb position. Only
  * the words and the mark change.
  *
  * The `live` kicker blinks, and nothing else on the page moves. That is the
  * brand's one animation and it means exactly one thing — something is
- * happening right now — so it belongs to the "already running" frame and to no
- * other.
+ * happening right now — so it belongs to the running frame and to no other.
  */
 
 export interface DashboardGateProps {

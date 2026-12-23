@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchArtifactContent,
   downloadArtifactUrl,
   downloadArtifactBlob,
   fetchArtifacts,
@@ -8,10 +7,7 @@ import {
 import { authenticatedFetch } from '@shared/api';
 import { validateArtifacts } from '@shared/lib/validators';
 
-vi.mock('@shared/api', () => ({
-  authenticatedFetch: vi.fn(),
-  fetchApiBaseUrl: 'http://api.test',
-}));
+vi.mock('@shared/api', () => ({ authenticatedFetch: vi.fn() }));
 
 vi.mock('@shared/lib/validators', () => ({
   validateArtifacts: vi.fn((items) => items),
@@ -24,19 +20,10 @@ describe('artifacts API', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
-  it('fetches artifact content', async () => {
-    mockAuthenticatedFetch.mockResolvedValue({ content: 'data' });
-
-    const content = await fetchArtifactContent('s1', 'a1');
-    expect(content).toBe('data');
-    expect(mockAuthenticatedFetch).toHaveBeenCalledWith(
-      'http://api.test/api/ai-agent/sessions/s1/artifacts/a1/content',
-    );
-  });
 
   it('builds download URLs', () => {
     expect(downloadArtifactUrl('s1', 'a1')).toBe(
-      'http://api.test/api/ai-agent/sessions/s1/artifacts/a1/download',
+      '/api/ai-agent/sessions/s1/artifacts/a1/download',
     );
   });
 
@@ -52,22 +39,23 @@ describe('artifacts API', () => {
 
     const data = await downloadArtifactBlob('s1', 'a1');
     expect(data).toBe(blob);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://api.test/api/ai-agent/sessions/s1/artifacts/a1/download',
-    );
+    expect(fetchMock.mock.calls).toEqual([
+      ['/api/ai-agent/sessions/s1/artifacts/a1/download', undefined],
+    ]);
   });
 
   it('throws on blob download failures', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
-      status: 500,
-      statusText: 'Server Error',
+      status: 404,
+      json: async () => ({ code: 'resource.not_found', message: 'Artifact not found' }),
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
 
-    await expect(downloadArtifactBlob('s1', 'a1')).rejects.toThrow(
-      'Failed to download artifact: 500 Server Error',
-    );
+    await expect(downloadArtifactBlob('s1', 'a1')).rejects.toMatchObject({
+      status: 404,
+      userMessage: 'Artifact not found',
+    });
   });
 
   it('fetches artifact metadata via the API client', async () => {

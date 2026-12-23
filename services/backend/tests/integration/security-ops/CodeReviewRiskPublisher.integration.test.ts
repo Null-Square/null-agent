@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   codeReviewFindings,
+  findingEvents,
   findings,
   organizations,
   runs,
@@ -88,7 +89,6 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
       id: scopeId,
       organizationId,
       name: 'Repository scope',
-      executionNetwork: 'external',
       status: 'active',
     });
 
@@ -145,6 +145,7 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
     const publisher = new CodeReviewRiskPublisher(database);
     await expect(publisher.publish({
       organizationId,
+      userId,
       scopeId,
       context: reviewContext({ repositoryId, commitSha: firstCommit }),
       reportCompleteness: 'complete',
@@ -203,6 +204,7 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
 
     await expect(publisher.publish({
       organizationId,
+      userId,
       scopeId,
       context: reviewContext({
         repositoryId,
@@ -221,6 +223,7 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
 
     await expect(publisher.publish({
       organizationId,
+      userId,
       scopeId,
       context: reviewContext({ repositoryId, commitSha: '1'.repeat(40) }),
       reportCompleteness: 'complete',
@@ -232,5 +235,15 @@ maybeDescribe('Code Review canonical Risk publication (integration)', () => {
       .from(findings)
       .where(eq(findings.id, risk.id));
     expect(afterFullReview.state).toBe('resolved');
+
+    const history = await database
+      .select({ type: findingEvents.type, from: findingEvents.fromState, to: findingEvents.toState, userId: findingEvents.userId })
+      .from(findingEvents)
+      .where(eq(findingEvents.findingId, risk.id))
+      .orderBy(asc(findingEvents.createdAt));
+    expect(history).toEqual([
+      { type: 'created', from: null, to: null, userId },
+      { type: 'state_changed', from: 'confirmed', to: 'resolved', userId },
+    ]);
   });
 });

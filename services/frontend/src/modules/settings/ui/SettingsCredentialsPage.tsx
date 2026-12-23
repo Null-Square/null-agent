@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, ListEmptyState, ListSkeleton, SectionPanel } from '@null-ai/design-tokens/ui';
 
 import SettingsLayout from './SettingsLayout';
-import { useAuth } from '@/modules/auth';
-import {
-  useOrganizationMembersQuery,
-  useScopeAccessMaterialsQuery,
-} from '@/modules/security-ops/api';
+import { useOrgPermissions } from '@/modules/permissions';
+import { useScopeAccessMaterialsQuery } from '@/modules/security-ops/api';
 import type { AccessMaterialKind, ScopeAccessMaterial } from '@/modules/security-ops/types';
 import { AccessMaterialEditorModal } from '@/modules/scopes/ui/components/AccessMaterialEditorModal';
 import { AccessMaterialList } from '@/modules/scopes/ui/components/AccessMaterialList';
+import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useScope } from '@shared/contexts/ScopeContext';
+import { LoadError } from '@shared/ui/LoadState';
 
 type EditorState = {
   kind: AccessMaterialKind;
@@ -18,22 +18,22 @@ type EditorState = {
 } | null;
 
 export default function SettingsCredentialsPage() {
-  const { user } = useAuth();
   const { activeScopeId, scopes, isLoading: scopesLoading } = useScope();
-  const { data: members } = useOrganizationMembersQuery({
-    enabled: true,
-  });
+  const paths = useAppPaths();
   const [editorState, setEditorState] = useState<EditorState>(null);
-
-  const currentMember = members?.find((member) => member.userId === user?.id);
-  const canManage = ['admin', 'lead'].includes(currentMember?.role ?? 'viewer');
+  const canManage = useOrgPermissions().has('org.credentials.write');
 
   const activeScope = useMemo(
     () => scopes?.find((s) => s.id === activeScopeId) ?? null,
     [scopes, activeScopeId],
   );
 
-  const { data: materials, isLoading: materialsLoading } = useScopeAccessMaterialsQuery(activeScopeId ?? '');
+  const {
+    data: materials,
+    isLoading: materialsLoading,
+    error,
+    refetch,
+  } = useScopeAccessMaterialsQuery(activeScopeId ?? '');
 
   const visibleMaterials = materials ?? [];
   const credentialMaterials = visibleMaterials.filter((m) => m.kind === 'login_credential');
@@ -42,20 +42,31 @@ export default function SettingsCredentialsPage() {
   return (
     <SettingsLayout
       title="Credentials"
-      description="Manage encrypted credentials and custom headers for the active scope."
+      description={
+        activeScope
+          ? `Test accounts and headers that assessments of ${activeScope.name} sign in with. They are stored encrypted.`
+          : 'Test accounts and headers that assessments sign in with. They are stored encrypted.'
+      }
     >
       {!activeScope && !scopesLoading ? (
         <ListEmptyState
           icon="scope"
-        title="No scope selected"
-          description="Select a scope from the sidebar to manage its credentials and headers."
+          title="No scope yet"
+          description="Credentials belong to a scope, so that they are only used where you allow it. Add a scope first."
+          action={
+            <Button asChild>
+              <Link to={paths.scopesList}>Add a scope</Link>
+            </Button>
+          }
         />
+      ) : error && !materials ? (
+        <LoadError subject="your credentials" error={error} onRetry={() => void refetch()} />
       ) : (
         <div className="space-y-6">
           <CredentialSection
-            title="Authentication credentials"
-            description="Add login credentials so agents can test authenticated areas."
-            actionLabel="Add credential"
+            title="Sign-ins"
+            description="Accounts the agent may use to test the parts behind a login. Use test accounts, not real people's."
+            actionLabel="Add sign-in"
             materials={credentialMaterials}
             scopeId={activeScopeId ?? ''}
             isLoading={materialsLoading}
@@ -66,7 +77,7 @@ export default function SettingsCredentialsPage() {
 
           <CredentialSection
             title="Custom headers"
-            description="JWTs, API keys, WAF bypass tokens, or session cookies to include with requests."
+            description="Sent with every request to this scope: a token, an API key, a session cookie or a firewall bypass."
             actionLabel="Add header"
             materials={headerMaterials}
             scopeId={activeScopeId ?? ''}
@@ -80,7 +91,6 @@ export default function SettingsCredentialsPage() {
 
       {activeScopeId && editorState ? (
         <AccessMaterialEditorModal
-          isOpen={true}
           onClose={() => setEditorState(null)}
           scopeId={activeScopeId}
           material={editorState.material}

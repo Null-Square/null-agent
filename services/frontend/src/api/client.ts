@@ -6,23 +6,15 @@
  * 2. Generate types: npm run generate:api
  * 3. Import and use:
  * 
- * import { api } from '@/api/client';
- * const { data } = await api.GET('/api/ai-agent/sessions');
+ * import { api } from '@shared/api';
+ * import { unwrap } from '@shared/lib/apiError';
+ * const { sessions } = await unwrap(api.GET('/api/ai-agent/sessions'));
  */
 
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
-import { toastService } from '@shared/services/toastService';
+import { serverFetch } from '@shared/lib/serverReachability';
 import { metrics } from '@shared/lib/metrics';
-
-const getBaseUrl = () => {
-    // The app's own address: the dev server and nginx pass /api to the backend, so the owner
-    // cookie rides along on every call.
-    return import.meta.env.VITE_API_BASE_URL || '';
-};
-
-// Export base URL for SSE and other non-fetch use cases
-export const apiBaseUrl = getBaseUrl().replace(/\/+$/, '');
 
 // 429 is deliberately absent. The server is healthy and asking us to slow
 // down, so retrying spends the next window's budget and makes the limit
@@ -65,44 +57,20 @@ const fetchWithRetry = async (requestFactory: () => Promise<Response>): Promise<
 const buildRequest = (input: RequestInfo | URL, init: RequestInit | undefined) =>
     input instanceof Request ? input : new Request(input, init);
 
-// Custom fetch wrapper that retries and handles errors
-const appFetch: typeof fetch = async (input, init) => {
+const appFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = buildRequest(input, init);
 
-    const response = await fetchWithRetry(() => fetch(request));
-    await handleErrorResponse(response);
-    return response;
-};
-
-// Handle 403/429 errors with toast notifications
-const handleErrorResponse = async (response: Response) => {
-    const status = response.status;
-    if (status === 403 || status === 429) {
-        try {
-            const clonedResponse = response.clone();
-            const data = await clonedResponse.json();
-            const code = typeof data.code === 'string' ? data.code : undefined;
-            const message =
-                typeof data.message === 'string'
-                    ? data.message
-                    : typeof data.error === 'string'
-                        ? data.error
-                        : status === 403
-                            ? 'This action is not allowed.'
-                            : 'Rate limited. Please wait a moment.';
-            toastService.warning(code ? `${code}` : status === 403 ? 'Not allowed' : 'Rate limited', message);
-        } catch {
-            // JSON parsing failed, show generic message
-            toastService.warning('Request failed', 'An error occurred');
-        }
-    }
+    // Reads only. A write may have happened before the error came back, and a request whose body
+    // was already sent cannot be sent again: the browser throws, and that hides the server's answer.
+    const isRead = request.method === 'GET' || request.method === 'HEAD';
+    return isRead ? fetchWithRetry(() => serverFetch(request)) : serverFetch(request);
 };
 
 /**
- * Typed API client - all endpoints and responses are type-checked
+ * Typed API client: all endpoints and responses are type-checked. It calls the app's own address; the
+ * dev server and nginx pass /api on to the backend, which answers no page of another address.
  */
 export const api = createClient<paths>({
-    baseUrl: getBaseUrl(),
     headers: {
         'Content-Type': 'application/json',
     },

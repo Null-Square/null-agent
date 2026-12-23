@@ -616,73 +616,6 @@ describe('ArtifactService', () => {
     });
 
     describe('explicit artifact collection', () => {
-        it('syncs remote artifacts into workspace for internal sessions before collecting', async () => {
-            const sessionStore = createMockSessionStore();
-            const sessionDir = path.join(TEST_STORAGE_ROOT, 'remote-sync-session');
-            fs.mkdirSync(sessionDir, { recursive: true });
-
-            const session = createTestSession({
-                id: 'remote-sync-session',
-                workspaceDir: sessionDir,
-                flags: {
-                    securityops: {
-                        executionTarget: 'scope_runner',
-                        runnerId: 'runner-123',
-                    },
-                },
-            });
-            sessionStore._setSession('remote-sync-session', session);
-
-            const fetchArtifacts = vi
-                .fn()
-                .mockResolvedValueOnce(
-                    new Map<string, Buffer>([
-                        ['summary.md', Buffer.from('# Remote Summary')],
-                        ['report.md', Buffer.from('# Remote Report')],
-                        ['.artifacts/publish.json', Buffer.from(JSON.stringify({ include: ['extra.txt'] }))],
-                    ]),
-                )
-                .mockResolvedValueOnce(
-                    new Map<string, Buffer>([['extra.txt', Buffer.from('extra remote content')]]),
-                );
-
-            const service = new ArtifactService(
-                sessionStore as unknown as SessionStore,
-                undefined,
-                TEST_STORAGE_ROOT,
-                undefined,
-                undefined,
-                { fetchArtifacts } as any,
-            );
-
-            await service.saveArtifacts(session);
-
-            expect(fetchArtifacts).toHaveBeenCalledTimes(2);
-            expect(fetchArtifacts).toHaveBeenNthCalledWith(
-                1,
-                expect.objectContaining({
-                    runnerId: 'runner-123',
-                    sessionId: 'remote-sync-session',
-                    paths: expect.arrayContaining(['summary.md', 'report.md', '.artifacts']),
-                }),
-            );
-            expect(fetchArtifacts).toHaveBeenNthCalledWith(
-                2,
-                expect.objectContaining({
-                    runnerId: 'runner-123',
-                    sessionId: 'remote-sync-session',
-                    paths: ['extra.txt'],
-                }),
-            );
-
-            const persistedSession = (sessionStore.set as Mock).mock.calls
-                .find((call: any[]) => call[0] === 'remote-sync-session')?.[1] as SessionState | undefined;
-            expect(persistedSession?.artifacts?.some((artifact) => artifact.originalName === 'summary.md')).toBe(true);
-            expect(persistedSession?.artifacts?.some((artifact) => artifact.originalName === 'report.md')).toBe(true);
-            expect(persistedSession?.artifacts?.some((artifact) => artifact.originalName === 'extra.txt')).toBe(true);
-            expect(fs.readFileSync(path.join(sessionDir, 'report.md'), 'utf-8')).toBe('# Remote Report');
-        });
-
         it('collects files listed in publish.json', async () => {
             const sessionStore = createMockSessionStore();
             const sessionDir = path.join(TEST_STORAGE_ROOT, 'publish-session');
@@ -757,6 +690,63 @@ describe('ArtifactService', () => {
             expect(names).not.toContain('.artifacts/proxy/mitmproxy.pid');
             expect(names).not.toContain('.artifacts/vuln/empty.log');
             expect(names).not.toContain('.mitmproxy/mitmproxy-ca-cert.pem');
+        });
+
+        describe('in a workspace that a sandbox can write to', () => {
+            const root = path.join(TEST_STORAGE_ROOT, 'escape');
+            const workspaceDir = path.join(root, 'ns-agent-1');
+            const storageRoot = path.join(root, 'storage');
+            const hostFolder = path.join(root, 'host');
+
+            const publish = async (): Promise<SessionState> => {
+                const session = createTestSession({ id: 'session-1', workspaceDir });
+                const service = new ArtifactService(
+                    createMockSessionStore() as unknown as SessionStore,
+                    undefined,
+                    storageRoot,
+                );
+                await service.saveArtifacts(session);
+                return session;
+            };
+            const published = (session: SessionState) =>
+                (session.artifacts ?? []).map((artifact) => artifact.originalName).sort();
+
+            beforeEach(() => {
+                fs.mkdirSync(path.join(workspaceDir, '.artifacts'), { recursive: true });
+                fs.mkdirSync(hostFolder, { recursive: true });
+                fs.writeFileSync(path.join(hostFolder, 'id'), 'a key of this computer');
+                fs.writeFileSync(path.join(workspaceDir, 'summary.md'), '# Summary');
+            });
+
+            it('publishes nothing that a link leads to', async () => {
+                fs.symlinkSync(path.join(hostFolder, 'id'), path.join(workspaceDir, 'report.md'));
+                fs.symlinkSync(hostFolder, path.join(workspaceDir, '.artifacts', 'evidence'));
+                fs.symlinkSync(path.join(hostFolder, 'id'), path.join(workspaceDir, '.artifacts', 'id.txt'));
+                fs.symlinkSync(path.join(hostFolder, 'id'), path.join(workspaceDir, 'extra.txt'));
+                fs.writeFileSync(
+                    path.join(workspaceDir, '.artifacts', 'publish.json'),
+                    JSON.stringify({ include: ['extra.txt'] }),
+                );
+
+                expect(published(await publish())).toEqual(['summary.md']);
+            });
+
+            it('publishes nothing from outside that the manifest names', async () => {
+                fs.writeFileSync(path.join(workspaceDir, 'notes.txt'), 'mine');
+                fs.writeFileSync(
+                    path.join(workspaceDir, '.artifacts', 'publish.json'),
+                    JSON.stringify({
+                        include: ['../host/id', 'a/../../host/id', path.join(hostFolder, 'id'), './notes.txt', 7, null, '..', ''],
+                    }),
+                );
+
+                expect(published(await publish())).toEqual(['notes.txt', 'summary.md']);
+                expect(fs.readdirSync(path.join(storageRoot, 'session-1')).sort()).toEqual(['notes.txt', 'summary.md']);
+            });
+
+            it('keeps the text of the summary with the session', async () => {
+                expect((await publish()).summary).toBe('# Summary');
+            });
         });
 
         it('ignores invalid publish.json manifests without crashing', async () => {

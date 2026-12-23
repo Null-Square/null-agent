@@ -1,5 +1,6 @@
 import { DetailSection, SectionPanel } from '@null-ai/design-tokens/ui';
 import type { CanonicalRiskDetail } from '@/modules/security-ops/types';
+import { formatDay } from '@shared/lib/formatDay';
 
 /**
  * The source half of a Risk.
@@ -9,34 +10,20 @@ import type { CanonicalRiskDetail } from '@/modules/security-ops/types';
  * at the line, and a verified advisory proves it by matching a component and
  * then confirming it. The state ladder above these panels is identical; what
  * differs is the evidence, so that is the only thing that branches.
- *
- * `sourceDetailsRestricted` is a plan gate, not an error — the Risk is real
- * and the customer can see it, they just cannot open the source behind it.
- * That reads as locked, which the brand keeps legible, rather than absent.
  */
 
-const LockedNote = ({ what }: { what: string }) => (
-  <p className="text-sm text-muted-foreground">
-    {what} is available on plans that include this source. The Risk itself,
-    its severity and its state are unaffected.
-  </p>
+/** The risk outlives what it was found in: a review or an advisory can be deleted after it. */
+const NoSource = ({ what }: { what: string }) => (
+  <p className="text-sm text-muted-foreground">{what} is no longer stored. The risk itself is not affected.</p>
 );
-
-const formatDate = (value: string | null): string => {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '—'
-    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-};
 
 export function CodeSourcePanel({ risk }: { risk: CanonicalRiskDetail }) {
   if (risk.sourceKind !== 'code_review') return null;
 
-  if (risk.sourceDetailsRestricted || !risk.codeOccurrence) {
+  if (!risk.codeOccurrence) {
     return (
       <SectionPanel title="Code occurrence">
-        <LockedNote what="The commit, the affected lines and the fix assessment" />
+        <NoSource what="The place in the code" />
       </SectionPanel>
     );
   }
@@ -108,10 +95,10 @@ export function CodeSourcePanel({ risk }: { risk: CanonicalRiskDetail }) {
 export function ExposureSourcePanel({ risk }: { risk: CanonicalRiskDetail }) {
   if (risk.sourceKind !== 'advisory_verification') return null;
 
-  if (risk.sourceDetailsRestricted || !risk.exposureSource) {
+  if (!risk.exposureSource) {
     return (
       <SectionPanel title="Advisory">
-        <LockedNote what="The advisory, the affected component and its verification history" />
+        <NoSource what="The advisory behind this risk" />
       </SectionPanel>
     );
   }
@@ -130,7 +117,7 @@ export function ExposureSourcePanel({ risk }: { risk: CanonicalRiskDetail }) {
             {source.componentVersion ? `@${source.componentVersion}` : ''}
           </span>
         </DetailSection>
-        <DetailSection label="Verified">{formatDate(source.verifiedAt)}</DetailSection>
+        <DetailSection label="Verified">{source.verifiedAt ? formatDay(source.verifiedAt) : '—'}</DetailSection>
       </div>
     </SectionPanel>
   );

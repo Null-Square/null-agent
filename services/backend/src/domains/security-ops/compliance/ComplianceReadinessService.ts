@@ -43,6 +43,7 @@ import {
   type ComplianceReportHistoryItem,
   type ComplianceServiceFact,
 } from './ComplianceReadinessModel';
+import { notFound } from '@/shared/errors';
 
 export * from './ComplianceReadinessModel';
 export class ComplianceReadinessService {
@@ -143,7 +144,7 @@ export class ComplianceReadinessService {
       .limit(1);
 
     if (!run) {
-      throw new Error('Run not found');
+      throw notFound('Run');
     }
 
     const { scopeComplianceFrameworks } = await this.loadContext({

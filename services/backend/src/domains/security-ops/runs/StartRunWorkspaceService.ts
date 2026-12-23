@@ -1,7 +1,6 @@
 import type { RunRow } from '@/db/schema';
 import type { AgentApiServices } from '@/app/services/agent/types';
 import type { SessionState } from '@/domains/agent-brain/domain/types';
-import { resolveRunnerSessionBinding } from '@/domains/security-ops/runners/runnerSession';
 import type { ScopeAccessMaterialService } from '@/domains/security-ops/scopes/ScopeAccessMaterialService';
 import {
   createSandboxWorkspaceTarget,
@@ -14,7 +13,7 @@ import type {
 import { isTransientArtifactSubtreePath } from '@/shared/utils/artifact-path-filters';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import type { RunService } from './RunService';
@@ -403,8 +402,7 @@ export class StartRunWorkspaceService {
       });
   }
 
-  async writeAndSyncScopeCredentialsIfAvailable(params: {
-    sessionId: string;
+  async writeScopeCredentialsIfAvailable(params: {
     workspaceDir: string;
     orgId: string;
     scopeId: string;
@@ -420,7 +418,6 @@ export class StartRunWorkspaceService {
       scopeId: params.scopeId,
       service: this.deps.scopeAccessMaterialService,
     });
-    await this.syncWorkspaceFileToRunner(params.sessionId, params.workspaceDir, '.credentials');
   }
 
   async importSourceRunArtifacts(
@@ -464,69 +461,5 @@ export class StartRunWorkspaceService {
     };
 
     await copyRecursive(sourceRoot, targetRoot);
-  }
-
-  async syncWorkspaceFileToRunner(
-    sessionId: string,
-    workspaceDir: string,
-    relativePath: string,
-  ): Promise<void> {
-    const session = this.deps.agentServices.sessionStore.get(sessionId);
-    if (!session || !resolveRunnerSessionBinding(session).runnerId) {
-      return;
-    }
-
-    const normalizedPath = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-    const absolutePath = path.resolve(workspaceDir, normalizedPath);
-    let content: Buffer;
-    try {
-      content = await fs.readFile(absolutePath);
-    } catch {
-      return;
-    }
-
-    await this.deps.agentServices.sandbox.writeFile(session, normalizedPath, content);
-  }
-
-  async syncWorkspaceSubtreeToRunner(
-    sessionId: string,
-    workspaceDir: string,
-    relativeRoot: string,
-  ): Promise<void> {
-    const session = this.deps.agentServices.sessionStore.get(sessionId);
-    if (!session || !resolveRunnerSessionBinding(session).runnerId) {
-      return;
-    }
-
-    const normalizedRoot = relativeRoot.replace(/\\/g, '/').replace(/^\/+/, '');
-    const absoluteRoot = path.resolve(workspaceDir, normalizedRoot);
-    const stat = await fs.stat(absoluteRoot).catch(() => null);
-    if (!stat?.isDirectory()) {
-      return;
-    }
-
-    const walk = async (currentDir: string): Promise<void> => {
-      const entries = await fs.readdir(currentDir, { withFileTypes: true });
-      for (const entry of entries) {
-        const absoluteEntry = path.join(currentDir, entry.name);
-        const relativePath = path.relative(workspaceDir, absoluteEntry).replace(/\\/g, '/');
-        if (isTransientArtifactSubtreePath(relativePath)) {
-          continue;
-        }
-
-        if (entry.isDirectory()) {
-          await walk(absoluteEntry);
-          continue;
-        }
-        if (!entry.isFile()) {
-          continue;
-        }
-
-        const content = await fs.readFile(absoluteEntry);
-        await this.deps.agentServices.sandbox.writeFile(session, relativePath, content);
-      }
-    };
-
-    await walk(absoluteRoot);
   }
 }

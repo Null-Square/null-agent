@@ -95,7 +95,7 @@ export const FacetSelect: React.FC<FacetSelectProps> = ({
       {open ? (
         <div
           role="listbox"
-          className="absolute left-[-1px] right-[-1px] top-[calc(100%+5px)] z-20 border border-foreground/20 bg-ns-elevated py-1.5"
+          className="absolute left-[-1px] right-[-1px] top-[calc(100%+5px)] z-20 border border-foreground/20 bg-elevated py-1.5"
         >
           {options.map((option) => {
             const active = option.value === value;

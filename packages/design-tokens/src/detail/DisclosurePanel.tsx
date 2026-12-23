@@ -69,7 +69,7 @@ export const DisclosurePanel: React.FC<DisclosurePanelProps> = ({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={toggle}
-        className="flex w-full items-center justify-between gap-6 px-6 py-5 text-left transition-colors hover:bg-elevated/40"
+        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 px-6 py-5 text-left transition-colors hover:bg-elevated/40 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
       >
         <span className="min-w-0">
           <span className="block text-[15px] font-semibold tracking-tight text-foreground">{title}</span>
@@ -77,10 +77,12 @@ export const DisclosurePanel: React.FC<DisclosurePanelProps> = ({
             <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
           ) : null}
         </span>
-        <span className="flex flex-none items-center gap-5 text-muted-foreground">
-          {state}
+        <span className="text-muted-foreground sm:order-last">
           <Chevron open={open} />
         </span>
+        {/* Under the words on a phone: beside them, a longer state left the
+            title a column one word wide. */}
+        {state ? <span className="col-span-2 text-muted-foreground sm:col-span-1">{state}</span> : null}
       </button>
 
       {open ? (

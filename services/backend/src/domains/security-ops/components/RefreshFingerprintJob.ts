@@ -1,17 +1,20 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, notInArray, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '@/db/client';
-import { assets, inventoryComponents } from '@/db/schema';
+import { assets, inventoryComponents, scopes } from '@/db/schema';
 import { collectHttp } from '@/domains/security-ops/components/fingerprint/http';
 import { TargetRequestBudget } from '@/domains/security-ops/components/fingerprint/TargetRequestBudget';
 import { splitProductVersion } from '@/domains/security-ops/tools/ingestion/ScannerRuntimeHelpers';
 import { logger } from '@/shared/logger';
 import { confirmedAssetClause } from '@/domains/security-ops/assets/assetConfirmation';
+import { assetInScopeClause } from '@/domains/security-ops/assets/assetScopeFilter';
+import type { ScopeService } from '@/domains/security-ops/scopes/ScopeService';
 
 import type { ComponentInventoryService } from './ComponentInventoryService';
 
 export type RefreshResult = {
   assetsConsidered: number;
+  assetsNotAllowed: number;
   assetsRefreshed: number;
   assetsUnreachable: number;
   observationsRecorded: number;
@@ -29,14 +32,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * using the same passive collectors the anonymous scan already uses: no agent,
  * no sandbox, no LLM.
  *
+ * It asks for nothing the scope does not allow: only hosts under a verified
+ * target of a scope in use, and never an excluded one.
+ *
  * It deliberately does not try to *discover*. Discovery is the agent's job with
  * proper tooling; this only refreshes `last_confirmed_at` on what is already
  * known, plus whatever a passive look can see for free.
  */
 export class RefreshFingerprintJob {
+  /** When each asset was last asked. One that never answers must not be first in line for ever. */
+  private readonly askedAt = new Map<string, number>();
+
   constructor(
     private readonly db: DatabaseClient,
     private readonly componentInventory: Pick<ComponentInventoryService, 'recordObservation'>,
+    private readonly scopeRules: Pick<ScopeService, 'isAssetInScope'>,
     private readonly deps: {
       collect?: typeof collectHttp;
       createBudget?: (hostname: string) => TargetRequestBudget;
@@ -58,8 +68,13 @@ export class RefreshFingerprintJob {
     const olderThanDays = params.olderThanDays ?? 7;
     const cutoff = new Date(this.now().getTime() - olderThanDays * DAY_MS);
 
+    for (const [assetId, askedAt] of this.askedAt) {
+      if (askedAt < cutoff.getTime()) this.askedAt.delete(assetId);
+    }
+
     const result: RefreshResult = {
       assetsConsidered: 0,
+      assetsNotAllowed: 0,
       assetsRefreshed: 0,
       assetsUnreachable: 0,
       observationsRecorded: 0,
@@ -70,10 +85,12 @@ export class RefreshFingerprintJob {
         assetId: inventoryComponents.assetId,
         organizationId: inventoryComponents.organizationId,
         assetValue: assets.value,
+        scopeIds: sql<string[]>`array_agg(distinct ${scopes.id}::text)`,
         oldestConfirmedAt: sql<Date>`min(${inventoryComponents.lastConfirmedAt})`,
       })
       .from(inventoryComponents)
       .innerJoin(assets, eq(assets.id, inventoryComponents.assetId))
+      .innerJoin(scopes, and(assetInScopeClause(scopes.id), ne(scopes.status, 'archived')))
       .where(
         and(
           // Only assets we can reach passively. An IP or a repository has no
@@ -81,6 +98,7 @@ export class RefreshFingerprintJob {
           eq(assets.kind, 'domain'),
           confirmedAssetClause(),
           sql`${inventoryComponents.lastConfirmedAt} < ${cutoff}`,
+          this.askedAt.size > 0 ? notInArray(assets.id, [...this.askedAt.keys()]) : undefined,
         ),
       )
       .groupBy(inventoryComponents.assetId, inventoryComponents.organizationId, assets.value)
@@ -90,6 +108,12 @@ export class RefreshFingerprintJob {
     result.assetsConsidered = stale.length;
 
     for (const asset of stale) {
+      this.askedAt.set(asset.assetId, this.now().getTime());
+      if (!await this.isAllowed(asset.scopeIds, asset.assetValue)) {
+        result.assetsNotAllowed += 1;
+        continue;
+      }
+
       const observations = await this.observeAsset(asset.assetValue);
       if (observations === null) {
         result.assetsUnreachable += 1;
@@ -114,6 +138,13 @@ export class RefreshFingerprintJob {
     logger.info(result, '[threat-watch] Fingerprint refresh complete');
 
     return result;
+  }
+
+  private async isAllowed(scopeIds: readonly string[], hostname: string): Promise<boolean> {
+    for (const scopeId of scopeIds) {
+      if (await this.scopeRules.isAssetInScope(scopeId, 'domain', hostname)) return true;
+    }
+    return false;
   }
 
   /**

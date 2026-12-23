@@ -62,7 +62,6 @@ maybeDescribe('FindingDispositionVerificationService integration', () => {
       id: scopeId,
       organizationId,
       name: 'Disposition scope',
-      executionNetwork: 'external',
       status: 'active',
     });
     await harness.db.insert(scopeTargets).values({

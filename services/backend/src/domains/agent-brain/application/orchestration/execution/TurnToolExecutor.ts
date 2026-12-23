@@ -731,8 +731,7 @@ export class TurnToolExecutor {
       return result;
     };
 
-    // BEST PRACTICE (Dec 2025): Create fresh detector per run
-    // Matches Codex/Anthropic pattern - impossible to have cross-turn state bleed
+    // A fresh detector for each run, so nothing carries over from one turn to the next.
     const deadlockDetector = new DeadlockDetector(DEADLOCK_LIMIT);
     this.log.debug(
       { sessionId, toolCallsCount: toolCalls.length },
@@ -782,7 +781,6 @@ export class TurnToolExecutor {
 
       if (deadlockDetector.isDeadlocked(toolCall.function.name, toolCall.function.arguments)) {
         // Repetition is a recoverable control signal, not a session stop.
-        // P2 FIX (Dec 2025): Deadlock → structured stop, NOT assistant message
         // Preserve the tool-call contract without freezing the run: return a
         // skipped tool result so the model can change strategy or hand off.
         this.log.warn(

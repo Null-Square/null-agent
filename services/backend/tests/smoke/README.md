@@ -50,9 +50,9 @@ sandbox, and checks the toolchain by group:
   JSON artifact interop across Python/JQ/Node, and headless Chromium against the
   local fixture.
 - `core-runtime`: shell runtime, workspace mount, canonical scanner artifact
-  layout under `.artifacts/scans/`, wordlists, Chromium, mitmproxy, and
-  private-runner bridge files. It also verifies local artifact helpers such as
-  ripgrep, fd, and yq against the sandbox workspace.
+  layout under `.artifacts/scans/`, wordlists, Chromium and mitmproxy. It also
+  verifies local artifact helpers such as ripgrep, fd, and yq against the sandbox
+  workspace.
 - `recon`: passive DNS, DNS resolution, port/service probing, HTTP probing, and
   WAF/TLS fingerprinting tools.
 - `enumeration`: crawlers, content/API discovery, JS endpoint extraction, and

@@ -509,12 +509,16 @@ export class RunReportRenderer {
     durableEvidenceFindingIds: Set<string>;
     finalized: boolean;
     runPhaseRows?: ReportRendererRunPhaseRow[];
+    /** Asked before the report is written: its own phase cannot be settled yet, and must not count as open work. */
+    reportUnderWay?: boolean;
   }): ReportRendererRunCompletion {
     const canonicalPhaseRows = params.runPhaseRows ?? [];
     const incompletePlanSteps =
       canonicalPhaseRows.length > 0
         ? canonicalPhaseRows
-            .filter((phase) => !FINALIZER_SETTLED_PHASE_STATUSES.has(phase.status))
+            .filter((phase) =>
+              !FINALIZER_SETTLED_PHASE_STATUSES.has(phase.status) &&
+              !(params.reportUnderWay && phase.phaseKey === 'reporting'))
             .map((phase) => ({
               id: phase.id,
               title: `${phase.phaseKey} phase`,

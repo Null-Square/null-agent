@@ -80,8 +80,6 @@ describe('dashboard.router integration', () => {
       [{ count: 3 }],
       [{ count: 1 }],
       [{ count: 0 }],
-      [{ count: 1 }],
-      [{ count: 1 }],
       [{ count: 0 }],
       [{ nextRunAt: null }],
       [],
@@ -107,8 +105,6 @@ describe('dashboard.router integration', () => {
       [{ count: 3 }],
       [{ count: 1 }],
       [{ count: 0 }],
-      [{ count: 1 }],
-      [{ count: 1 }],
       [{ count: 1 }],
       [{ nextRunAt: new Date('2026-04-04T08:00:00.000Z') }],
       [],
@@ -150,8 +146,6 @@ describe('dashboard.router integration', () => {
       [{ count: 1 }],
       [{ count: 1 }],
       [{ count: 0 }],
-      [{ count: 1 }],
-      [{ count: 1 }],
       [{ count: 0 }],
       [{ nextRunAt: null }],
       [],
@@ -242,7 +236,6 @@ describe('dashboard.router integration', () => {
       [{ count: 1 }],
       [{ count: 1 }],
       [{ count: 2 }],
-      [{ status: 'online' }],
       [
         {
           id: 'run-1',
@@ -304,7 +297,6 @@ describe('dashboard.router integration', () => {
     });
     expect(response.body.readiness).toEqual({
       targetState: 'verified',
-      runnerState: 'ready',
       accessMaterialsCount: 1,
       connectedRepoCount: 1,
       whiteboxEnabled: true,
@@ -334,12 +326,11 @@ describe('dashboard.router integration', () => {
 
   it('returns scope readiness metrics for internal scopes', async () => {
     mockSelectSequence([
-      [{ id: scopeId, executionNetwork: 'internal' }],
+      [{ id: scopeId }],
       [{ total: 4, verified: 3 }],
       [{ count: 2 }],
       [{ count: 1 }],
       [{ count: 3 }],
-      [{ status: 'online' }, { status: 'busy' }, { status: 'offline' }],
     ]);
 
     const response = await request(buildApp()).get('/api/app/dashboard/readiness').query({ scopeId });
@@ -350,10 +341,6 @@ describe('dashboard.router integration', () => {
       targetState: 'verified',
       targetCount: 4,
       verifiedTargetCount: 3,
-      scopeExecutionNetwork: 'external',
-      runnerState: 'ready',
-      assignedRunnerCount: 3,
-      onlineRunnerCount: 2,
       accessMaterialsCount: 1,
       connectedRepoCount: 2,
       whiteboxEnabled: true,

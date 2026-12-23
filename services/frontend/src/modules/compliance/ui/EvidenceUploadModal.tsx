@@ -105,7 +105,7 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
       size="md"
     >
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-        <ModalContent className="space-y-4 p-6">
+        <ModalContent className="space-y-4">
           <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
             {targetItem
               ? `Control ${targetItem.controlId}`
@@ -121,7 +121,7 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
               onDragLeave={() => setDragOver(false)}
               onDrop={onDrop}
               className={`flex cursor-pointer flex-col items-center justify-center border border-dashed p-8 text-center transition-colors ${
-                dragOver ? 'border-primary bg-primary/10' : 'border-border/70 bg-surface-1/30 hover:bg-surface-1/50'
+                dragOver ? 'border-primary bg-primary/10' : 'border-border/70 bg-background/30 hover:bg-background/50'
               }`}
             >
               <input
@@ -144,11 +144,11 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
             </div>
 
             {previewFile ? (
-              <div className="space-y-2" data-tour="evidence-upload-preview">
+              <div className="space-y-2">
                 <p className="ml-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
                   1 file ready
                 </p>
-                <div className="flex items-center gap-3 border border-border/70 bg-surface-1/30 px-3 py-2">
+                <div className="flex items-center gap-3 border border-border/70 bg-background/30 px-3 py-2">
                   <FileText className="h-4 w-4 shrink-0 text-primary" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-foreground">{previewFile.name}</p>
@@ -165,7 +165,7 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
                   {files.map((file, index) => (
                     <div
                       key={`${file.name}-${index}`}
-                      className="flex items-center gap-3 border border-border/70 bg-surface-1/30 px-3 py-2"
+                      className="flex items-center gap-3 border border-border/70 bg-background/30 px-3 py-2"
                     >
                       <FileText className="h-4 w-4 shrink-0 text-primary" />
                       <div className="min-w-0 flex-1">
@@ -176,7 +176,7 @@ export function EvidenceUploadModal({ isOpen, onClose, scopeId, targetItem, onUp
                         type="button"
                         onClick={() => removeFile(index)}
                         disabled={uploading}
-                        className="p-1 text-muted-foreground transition-colors hover:bg-surface-1/60 hover:text-foreground disabled:opacity-50"
+                        className="p-1 text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground disabled:opacity-50"
                         aria-label={`Remove ${file.name}`}
                       >
                         <X className="h-4 w-4" />

@@ -25,6 +25,11 @@ export const updateMessageStatus = (
   payload: { id, status },
 });
 
+export const removeMessage = (id: string): MessageAction => ({
+  type: 'messages/remove',
+  payload: { id },
+});
+
 export const appendMessageContent = (id: string, content: string): MessageAction => ({
   type: 'messages/appendContent',
   payload: { id, content },
@@ -42,8 +47,4 @@ export const mergeMessage = (
 export const setMessages = (messages: AIChatMessage[]): MessageAction => ({
   type: 'messages/set',
   payload: messages,
-});
-
-export const clearMessages = (): MessageAction => ({
-  type: 'messages/clear',
 });

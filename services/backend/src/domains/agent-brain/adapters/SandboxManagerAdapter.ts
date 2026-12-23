@@ -25,6 +25,10 @@ export class SandboxManagerAdapter
     await this.manager.destroy(session);
   }
 
+  async removeRunSandboxes(runId: string): Promise<void> {
+    await this.manager.removeRunSandboxes(runId);
+  }
+
   async getPolicy(sessionId: string) {
     return this.manager.getAppliedPolicy(sessionId);
   }

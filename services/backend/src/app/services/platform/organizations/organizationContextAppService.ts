@@ -7,7 +7,6 @@ import {
   complianceEvidenceItems,
   findings,
   organizationMembers,
-  runners,
   scopes,
 } from '@/db/schema';
 
@@ -61,15 +60,6 @@ const findFindingOrganizationId = async (id: string): Promise<string | null> => 
   return row?.organizationId ?? null;
 };
 
-const findRunnerOrganizationId = async (id: string): Promise<string | null> => {
-  const [row] = await db
-    .select({ organizationId: runners.organizationId })
-    .from(runners)
-    .where(eq(runners.id, id))
-    .limit(1);
-  return row?.organizationId ?? null;
-};
-
 const findScopeOrganizationId = async (id: string): Promise<string | null> => {
   const [row] = await db
     .select({ organizationId: scopes.organizationId })
@@ -85,6 +75,5 @@ export const organizationContextAppService = {
   findAutomationOrganizationId,
   findComplianceEvidenceOrganizationId,
   findFindingOrganizationId,
-  findRunnerOrganizationId,
   findScopeOrganizationId,
 };

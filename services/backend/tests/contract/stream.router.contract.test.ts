@@ -146,6 +146,40 @@ describe('stream.router contract', () => {
     }
   }, 2000);
 
+  it('starts with what the page needs to show how the session stands', async () => {
+    const { services, sessionStore } = buildServices();
+    const pendingApproval = { actionId: 'action-1', tool: 'add_scope_target', args: {} };
+    const blockedMeta = { code: 'awaiting_user', userMessage: 'The model provider does not know this model.' };
+    sessionStore.get.mockReturnValue({
+      id: 's1', userId: 'u1', pendingApproval, blockedReason: 'awaiting_user', blockedMeta,
+      flags: { securityops: { scopeId: 'scope-1', runId: 'run-1' } },
+    });
+    const server = buildApp(services, 'u1').listen(0);
+    try {
+      const { port } = server.address() as { port: number };
+      const first = await new Promise<string>((resolve, reject) => {
+        let body = '';
+        const req = http.get(`http://127.0.0.1:${port}/sessions/s1/stream`, (res) => {
+          res.on('data', (chunk) => {
+            body += chunk.toString();
+            const event = body.match(/^event: session\.bootstrap\ndata: (.*)\n\n/)?.[1];
+            if (event) {
+              res.destroy();
+              resolve(event);
+            }
+          });
+        });
+        req.on('error', reject);
+      });
+
+      expect(JSON.parse(first)).toMatchObject({
+        id: 's1', scopeId: 'scope-1', runId: 'run-1', pendingApproval, blocked_reason: 'awaiting_user', blocked_meta: blockedMeta,
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 2000);
+
   it('bootstrap snapshot reports lastTurnInputTokens from usage history instead of cumulative prompt totals', async () => {
     const { services, sessionStore } = buildServices();
     sessionStore.get.mockReturnValue({
@@ -163,7 +197,9 @@ describe('stream.router contract', () => {
         token_usage_history: {
           entries: [
             {
-              promptTokens: 120,
+              promptTokens: 20,
+              cachedPromptTokens: 90,
+              cacheWriteTokens: 10,
               completionTokens: 20,
               totalTokens: 140,
             },

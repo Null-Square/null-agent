@@ -22,7 +22,6 @@ const auditServiceMocks = vi.hoisted(() => ({
 
 const startRunServiceMocks = vi.hoisted(() => ({
   startPlannerRun: vi.fn(),
-  usesQueuedCloudAdmission: vi.fn(),
 }));
 
 const runServiceMocks = vi.hoisted(() => ({
@@ -80,10 +79,6 @@ vi.mock('@/app/adapters/portFactories', () => ({
 
 vi.mock('@/domains/security-ops/scopes/ScopeService', () => ({
   ScopeService: vi.fn(() => scopeServiceMocks),
-}));
-
-vi.mock('@/domains/security-ops/runners/RunnerService', () => ({
-  RunnerService: vi.fn(() => ({})),
 }));
 
 vi.mock('@/domains/security-ops/audit/AuditService', () => ({
@@ -166,8 +161,6 @@ describe('findings.router integration', () => {
     organizationContextMocks.findMembershipRole.mockResolvedValue('admin');
     scopeServiceMocks.getScopeContext.mockResolvedValue({
       name: 'Scope One',
-      executionNetwork: 'external',
-      attachedRunner: null,
       targets: [{ type: 'domain', value: 'app.example.com', verified: true }],
       mission: null,
       stealthPosture: 'coordinated',
@@ -185,7 +178,6 @@ describe('findings.router integration', () => {
     });
     auditServiceMocks.log.mockResolvedValue(undefined);
     runServiceMocks.countPlanConcurrentRuns.mockResolvedValue(0);
-    startRunServiceMocks.usesQueuedCloudAdmission.mockReturnValue(true);
     accessControlMocks.enforceRunCreation.mockResolvedValue({
       plan: { slug: 'control', limits: { maxConcurrentRuns: 2 } },
     });
@@ -193,16 +185,13 @@ describe('findings.router integration', () => {
       run: {
         id: 'run-1',
         displayId: 14,
-        status: 'queued',
+        status: 'running',
         goal: 'Validate finding: Unauthenticated admin surface',
-        executionTarget: 'cloud',
-        sessionId: null,
-        queuedAt: new Date('2026-08-01T12:00:00.000Z'),
+        sessionId: 'session-1',
       },
-      sessionId: null,
-      policySlug: 'default',
-      runner: null,
-      runnerName: null,
+      sessionId: 'session-1',
+      warnings: [],
+      idempotentReplay: false,
     });
     dispositionServiceMocks.getHistory.mockResolvedValue({
       active: null,
@@ -476,7 +465,7 @@ describe('findings.router integration', () => {
       .post(`/api/app/findings/${findingId}/validate`)
       .send({});
 
-    expect(response.status, JSON.stringify(response.body)).toBe(202);
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
     expect(startRunServiceMocks.startPlannerRun).toHaveBeenCalledWith(
       expect.objectContaining({
         goal: 'Validate finding: Unauthenticated admin surface',

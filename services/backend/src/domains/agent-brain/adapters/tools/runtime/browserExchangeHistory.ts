@@ -1,4 +1,4 @@
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 export const BROWSER_EXCHANGE_REFERENCE_PREFIX = 'browser-network:';

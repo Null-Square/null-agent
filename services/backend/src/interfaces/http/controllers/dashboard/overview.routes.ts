@@ -9,14 +9,11 @@ import {
   findingEvents,
   findings,
   runs,
-  runnerScopeAssignments,
-  runners,
   scopeAccessMaterials,
   scopes,
   scopeTargets,
 } from '@/db/schema';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 
 import {
   TERMINAL_RUN_STATUSES,
@@ -119,7 +116,7 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
             and(
               eq(runs.organizationId, orgId),
               scopeId ? eq(runs.scopeId, scopeId) : undefined,
-              inArray(runs.status, ['queued', 'running']),
+              eq(runs.status, 'running'),
             ),
           ),
         db
@@ -322,7 +319,6 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
 
       let readiness = {
         targetState: 'missing' as 'missing' | 'pending' | 'verified',
-        runnerState: 'not_required' as 'not_required' | 'missing' | 'offline' | 'ready',
         accessMaterialsCount: 0,
         connectedRepoCount: 0,
         whiteboxEnabled: false,
@@ -343,7 +339,7 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
           });
         }
 
-        const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows, runnerRows] = await Promise.all([
+        const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows] = await Promise.all([
           db
             .select({
               total: count(),
@@ -363,11 +359,6 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
             .select({ count: count() })
             .from(automations)
             .where(and(eq(automations.organizationId, orgId), eq(automations.scopeId, scopeId), eq(automations.isActive, true))),
-          db
-            .select({ status: runners.status })
-            .from(runnerScopeAssignments)
-            .innerJoin(runners, eq(runners.id, runnerScopeAssignments.runnerId))
-            .where(and(eq(runnerScopeAssignments.scopeId, scopeId), eq(runners.organizationId, orgId))),
         ]);
 
         const targetCount = Number(targetCountsRows[0]?.total ?? 0);
@@ -376,17 +367,9 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
         const connectedRepoCount = Number(repoCountRows[0]?.count ?? 0);
         const accessMaterialsCount = Number(accessMaterialCountRows[0]?.count ?? 0);
         const activeAutomations = Number(automationCountRows[0]?.count ?? 0);
-        const assignedRunnerCount = runnerRows.length;
-        const onlineRunnerCount = runnerRows.filter((runner) => ['online', 'busy'].includes(normalizeString(runner.status))).length;
 
         readiness = {
           targetState: targetCount === 0 ? 'missing' : verifiedTargetCount > 0 ? 'verified' : 'pending',
-          runnerState:
-            assignedRunnerCount === 0
-              ? 'not_required'
-              : onlineRunnerCount === 0
-                ? 'offline'
-                : 'ready',
           accessMaterialsCount,
           connectedRepoCount,
           whiteboxEnabled: connectedRepoCount > 0,
@@ -500,9 +483,7 @@ export function registerDashboardOverviewRoutes(router: Router, context: Dashboa
           : null,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get overview-v2');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get dashboard overview' });
+      sendRouteError(res, error, 'Failed to get overview-v2');
     }
   });
 }

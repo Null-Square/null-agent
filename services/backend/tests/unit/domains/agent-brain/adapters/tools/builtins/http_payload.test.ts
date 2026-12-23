@@ -85,16 +85,11 @@ describe('HttpPayload', () => {
     });
   });
 
-  it('blocks private network URLs in SecurityOps cloud sessions', async () => {
+  it('blocks private network URLs', async () => {
     const session = {
       id: 'session-1',
       turn: 1,
       workspaceDir,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = { exec: vi.fn() } as any;
     const ctx = makeContext({
@@ -107,7 +102,7 @@ describe('HttpPayload', () => {
     expect(result.ok).toBe(false);
     expect(result.data).toMatchObject({
       success: false,
-      error: expect.stringContaining('private runner'),
+      error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
     });
     expect(sandbox.exec).not.toHaveBeenCalled();
   });
@@ -117,11 +112,6 @@ describe('HttpPayload', () => {
       id: 'session-1',
       turn: 1,
       workspaceDir,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const stdout = 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nOK';
     const sandbox = {
@@ -149,16 +139,11 @@ describe('HttpPayload', () => {
     expect(sandbox.exec).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks alternate localhost URL host encodings in SecurityOps cloud sessions', async () => {
+  it('blocks localhost URLs written in another form', async () => {
     const session = {
       id: 'session-1',
       turn: 1,
       workspaceDir,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = { exec: vi.fn() } as any;
     const ctx = makeContext({

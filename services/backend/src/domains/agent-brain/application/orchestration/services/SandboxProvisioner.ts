@@ -54,6 +54,10 @@ export class SandboxProvisioner {
         await this.deps.provision.destroy(session);
     }
 
+    async removeRunSandboxes(runId: string): Promise<void> {
+        await this.deps.provision.removeRunSandboxes(runId);
+    }
+
     async getPolicy(sessionId: string): Promise<SandboxPolicySummary | undefined> {
         return this.deps.provision.getPolicy(sessionId);
     }

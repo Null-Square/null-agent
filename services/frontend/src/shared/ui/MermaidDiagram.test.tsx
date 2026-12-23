@@ -62,9 +62,24 @@ describe('MermaidDiagram', () => {
       expect.objectContaining({
         startOnLoad: false,
         suppressErrorRendering: true,
+        // A diagram can quote what a target answered.
+        securityLevel: 'strict',
       }),
     );
     expect(setParseErrorHandler).toHaveBeenCalledWith(expect.any(Function));
+  });
+
+  it('draws a diagram once, however often it is shown', async () => {
+    const renderMock = vi.fn().mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
+    const { MermaidDiagram } = await setupMermaid(renderMock);
+
+    const first = render(<MermaidDiagram chart="graph TD; A-->B;" />);
+    await screen.findByTestId('diagram');
+    first.unmount();
+    render(<MermaidDiagram chart="graph TD; A-->B;" />);
+
+    expect(screen.getByTestId('diagram')).toBeInTheDocument();
+    expect(renderMock).toHaveBeenCalledTimes(1);
   });
 
   it('does not call render when Mermaid syntax validation fails', async () => {

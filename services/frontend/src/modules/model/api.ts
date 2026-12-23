@@ -29,6 +29,9 @@ export const fetchModelOverview = async (): Promise<ModelOverview> =>
 export const useModelConnectionQuery = () =>
   useQuery({ queryKey: modelConnectionQueryKey, queryFn: fetchModelOverview });
 
+/** Whether it is known that no model is connected. Nothing starts until one is. */
+export const useModelMissing = (): boolean => useModelConnectionQuery().data?.connection === null;
+
 const useSettleConnection = () => {
   const queryClient = useQueryClient();
   return (connection: ModelConnection | null) => {

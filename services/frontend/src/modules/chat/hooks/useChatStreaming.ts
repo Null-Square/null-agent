@@ -31,13 +31,10 @@ import { messageActions, sessionActions } from '@modules/chat/store/actions';
 import type { Coalescer } from '@modules/chat/store/coalesce';
 import { decodeSseChunk } from '@modules/chat/store/streamUtils';
 import { useQueryClient } from '@tanstack/react-query';
-import { toApiError } from '@/shared/lib/apiError';
 import { shouldPreferSessionSnapshot } from '@modules/chat/lib/sessionSnapshot';
-import { logWorkbenchDebug, summarizeSessionSnapshot } from '@shared/lib/workbenchDebug';
 
 const swallowError = (): void => {};
 export interface UseChatStreamingOptions {
-  apiBase: string;
   addMessage: (message: AIChatMessageInput) => string;
   dispatch: Dispatch;
   dispatchMany: (actions: RootAction[]) => void;
@@ -128,7 +125,6 @@ const mergeSnapshotTimelineEntry = (
 };
 
 export const useChatStreaming = ({
-  apiBase,
   addMessage,
   dispatch,
   dispatchMany,
@@ -225,8 +221,7 @@ export const useChatStreaming = ({
             eventSourceRef.current = null;
           }
 
-          const url = `${apiBase}/api/ai-agent/sessions/${encodeURIComponent(session)}/stream`;
-          const source = new EventSource(url);
+          const source = new EventSource(`/api/ai-agent/sessions/${encodeURIComponent(session)}/stream`);
           eventSourceRef.current = source;
           isConnectingRef.current = true;
           const markStreamActivity = (kind: 'event' | 'ping' = 'event') => {
@@ -253,7 +248,6 @@ export const useChatStreaming = ({
             }
             dispatch(sessionActions.setStreamConnected(true));
             markStreamActivity('ping');
-            logWorkbenchDebug('stream.open', { sessionId: session });
             // Refresh session state directly instead of blindly setting idle
             // This ensures we respect paused or other server-side states
             if (session) {
@@ -262,7 +256,6 @@ export const useChatStreaming = ({
                 exact: true,
                 type: 'active',
               }).catch(swallowError);
-              logWorkbenchDebug('stream.open.refetch', { sessionId: session });
             }
           };
 
@@ -325,7 +318,7 @@ export const useChatStreaming = ({
             }
             dispatch(sessionActions.setLoading(true));
             
-            // SSE â†’ Query Cache: patch running status
+            // The stream says it runs: so does the cached session.
             // PAUSE PROTECTION: Block if paused/awaiting states are set
             // This prevents SSE from overwriting paused states
           });
@@ -355,7 +348,7 @@ export const useChatStreaming = ({
               }
               dispatch(sessionActions.setLoading(true));
               
-              // SSE â†’ Query Cache: patch running status
+              // The stream says it runs: so does the cached session.
               // PAUSE PROTECTION: Block if paused/awaiting states are set
             }
           });
@@ -444,21 +437,12 @@ export const useChatStreaming = ({
             if (!snapshot || !session) {
               return;
             }
-            logWorkbenchDebug('stream.bootstrap.received', summarizeSessionSnapshot(snapshot));
             queryClient.setQueryData<ChatSessionSnapshot | undefined>(
               ['ai-agent-session', session],
               (previous) => {
-                const nextSnapshot = shouldPreferSessionSnapshot(previous, snapshot)
-                  ? snapshot
-                  : previous ?? snapshot;
-                logWorkbenchDebug(
-                  nextSnapshot === snapshot ? 'stream.bootstrap.applied' : 'stream.bootstrap.ignored',
-                  {
-                    sessionId: session,
-                    previous: summarizeSessionSnapshot(previous),
-                    incoming: summarizeSessionSnapshot(snapshot),
-                  },
-                );
+                const isNewer = shouldPreferSessionSnapshot(previous, snapshot);
+                // The stream leaves out what takes time to collect, such as the report. What is known of it stays.
+                const nextSnapshot = isNewer ? { ...previous, ...snapshot } : previous ?? snapshot;
                 return nextSnapshot;
               },
             );
@@ -782,8 +766,7 @@ export const useChatStreaming = ({
 
           addTrackedListener('ping', () => {}, { activityKind: 'ping' });
         } catch (error: unknown) {
-          const apiError = toApiError(error);
-          console.error('Failed to connect to session stream', apiError.message);
+          console.error('Failed to connect to session stream', error);
           scheduleReconnect();
         }
       };
@@ -792,7 +775,6 @@ export const useChatStreaming = ({
     },
     [
       addMessage,
-      apiBase,
       dispatch,
       dispatchMany,
       flushCoalescedUpdates,

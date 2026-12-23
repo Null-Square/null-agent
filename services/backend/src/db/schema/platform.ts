@@ -33,6 +33,8 @@ export const users = pgTable("users", {
       language?: string;
       onboardingWelcomeSeenAt?: string;
       onboardingCompletedAt?: string;
+      /** Setup was put off: every page opens without it, and /setup still goes on where it stopped. */
+      onboardingPostponedAt?: string;
       /**
        * When this person last opened each nav destination, keyed by
        * `NavItem.id`. Drives the "something new here" mark: a destination is
@@ -50,7 +52,6 @@ export const users = pgTable("users", {
         formData: Record<string, unknown>;
         scopeId: string | null;
         targetId: string | null;
-        targetSnapshot: string;
         updatedAt: string;
       };
       communicationPreferences?: Record<string, {
@@ -180,7 +181,7 @@ export const notifications = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    type: text("type").notNull(), // 'task_completed' | 'credits_low' | 'session_error' | 'action_required' | 'system'
+    type: text("type").notNull(), // 'task_completed' | 'session_error' | 'action_required' | 'system'
     title: text("title").notNull(),
     message: text("message").notNull(),
     link: text("link"), // Optional deep link to related resource

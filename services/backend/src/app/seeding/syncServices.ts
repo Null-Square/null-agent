@@ -20,7 +20,6 @@ import {
     TraceSettingsSeedSchema,
     AutomationSettingsSeedSchema,
     ThreatWatchSettingsSeedSchema,
-    NetworkSettingsSeedSchema,
     HttpSettingsSeedSchema,
     WebSearchSettingsSeedSchema,
     TokenGuardSettingsSeedSchema,
@@ -259,7 +258,6 @@ async function loadSettingsSeed<T>(filePath: string, schema: z.ZodType<T>): Prom
  */
 export async function syncSettings(): Promise<void> {
     // Import settings services
-    const { setNetworkSettings } = await import('@/domains/platform/settings/networkSettings');
     const { setSandboxSettings } = await import('@/domains/platform/settings/sandboxSettings');
     const { setRuntimeSettings } = await import('@/domains/platform/settings/runtimeSettings');
     const { setTraceSettings } = await import('@/domains/platform/settings/traceSettings');
@@ -273,7 +271,7 @@ export async function syncSettings(): Promise<void> {
     const hasSettingsRow = async (key: string) => Boolean(await settingsRepo.get(key));
 
     // Remove legacy settings rows that no longer have runtime consumers.
-    for (const obsoleteKey of ['guardrails', 'platform', 'billing', 'email', 'urls', 'code_review']) {
+    for (const obsoleteKey of ['guardrails', 'platform', 'billing', 'email', 'urls', 'code_review', 'network']) {
         try {
             if (await hasSettingsRow(obsoleteKey)) {
                 await settingsRepo.delete(obsoleteKey);
@@ -359,18 +357,6 @@ export async function syncSettings(): Promise<void> {
           }
       } catch (err) {
           logger.warn({ err }, '[syncSettings] Failed to sync threat watch settings');
-      }
-
-      // Sync network settings
-      try {
-          const seedPath = path.join(SEEDS_DIR, 'settings', 'network-settings.seed.json');
-          const seedData = await loadSettingsSeed(seedPath, NetworkSettingsSeedSchema);
-          if (seedData) {
-              await setNetworkSettings(seedData);
-              logger.info('[syncSettings] Network settings seeded/updated from file');
-          }
-      } catch (err) {
-          logger.warn({ err }, '[syncSettings] Failed to sync network settings');
       }
 
       // Sync http settings

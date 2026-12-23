@@ -1,10 +1,6 @@
 /**
  * SessionRetentionReaper - Simple DB-driven session cleanup
  *
- * REFACTORED (Jan 2026): Now uses SessionRetentionPort via dependency injection
- * instead of direct database access. This follows hexagonal architecture
- * principles - core domain logic is infrastructure-agnostic.
- *
  * Gemini-style retention: delete old sessions without complex lifecycle states.
  *
  * Safety rules:

@@ -38,7 +38,6 @@ maybeDescribe('Tool idempotency e2e (DB)', () => {
     sessionId = uuidv4();
     await harness!.db.insert(agentSessions).values({
       id: sessionId,
-      // REMOVED: status field (Dec 2025 - status column removed)
       mode: 'automated',
       workspaceDir: `/tmp/${sessionId}`,
       metadata: {},

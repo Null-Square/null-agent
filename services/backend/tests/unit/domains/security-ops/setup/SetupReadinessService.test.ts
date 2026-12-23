@@ -27,7 +27,6 @@ const scopeDetail = (overrides?: {
     id: 'scope-1',
     organizationId: 'org-1',
     name: 'Prod',
-    executionNetwork: 'external',
     mission: overrides?.mission ?? null,
     impactTolerance: 'poc',
     complianceFrameworks: overrides?.complianceFrameworks ?? [],
@@ -39,7 +38,6 @@ const scopeDetail = (overrides?: {
     accessMaterialCount: overrides?.accessMaterialCount ?? 0,
     targetCount: overrides?.targetCount ?? 0,
     verifiedTargetCount: overrides?.verifiedTargetCount ?? 0,
-    attachedRunner: null,
   },
   targets: [],
 } as unknown as ScopeDetail);

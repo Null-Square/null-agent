@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import {
     type AgentCheckpointRow,
     type AgentSessionRow,
@@ -109,11 +109,12 @@ export class SessionPersistenceService {
         try {
             const rows = await this.deps.sessions.listAll();
             // Initial application hydration restores only live runtime sessions.
-            // Completed rows remain available through hydrateSession() for history
+            // Completed and cancelled rows remain available through hydrateSession() for history
             // and trace/report reads, but must not be reactivated on every boot.
             const activeRows = rows.filter((row) => {
                 const metadata = (row.metadata ?? {}) as PersistedSessionMetadata;
                 return row.completed !== true
+                    && row.blockedReason !== 'aborted_by_user'
                     && !getSessionCompletionFlag({ flags: metadata.flags ?? {} });
             });
             // Prefer most recently active sessions first to cap load.
@@ -150,10 +151,7 @@ export class SessionPersistenceService {
                     this.limitByCount(checkpointRows, options.maxCheckpoints),
                 );
 
-                // Ensure workspace exists
-                if (!fs.existsSync(session.workspaceDir)) {
-                    fs.mkdirSync(session.workspaceDir, { recursive: true });
-                }
+                await fs.mkdir(session.workspaceDir, { recursive: true });
 
                 sessions.push(session);
             }
@@ -189,9 +187,7 @@ export class SessionPersistenceService {
                 this.limitByCount(artifactRows, options.maxArtifacts),
                 this.limitByCount(checkpointRows, options.maxCheckpoints),
             );
-            if (!fs.existsSync(session.workspaceDir)) {
-                fs.mkdirSync(session.workspaceDir, { recursive: true });
-            }
+            await fs.mkdir(session.workspaceDir, { recursive: true });
             return session;
         } catch (error) {
             this.log.error({ err: error, sessionId }, '[SessionPersistence] Unable to hydrate session');

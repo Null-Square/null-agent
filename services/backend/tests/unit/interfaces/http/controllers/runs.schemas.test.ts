@@ -24,6 +24,15 @@ describe('run creation API schema', () => {
 
     expect(parsed).not.toHaveProperty('autoApproveOnPlanning');
   });
+
+  it.each([
+    [RunCreateBodySchema, { scopeId: 'scope-1', goal: 'Assess the target' }],
+    [CodeReviewCreateBodySchema, { scopeId: '11111111-1111-4111-8111-111111111111' }],
+    [ComplianceAssessmentCreateBodySchema, { scopeId: 'scope-1', framework: 'soc2' }],
+  ])('lets the caller ask to approve the plan first', (schema, body) => {
+    expect(schema.parse(body)).not.toHaveProperty('approvePlan', true);
+    expect(schema.parse({ ...body, approvePlan: true })).toHaveProperty('approvePlan', true);
+  });
 });
 
 describe('Code Review run API schema', () => {
@@ -34,7 +43,7 @@ describe('Code Review run API schema', () => {
       sessionId: '33333333-3333-4333-8333-333333333333',
       goal: 'Review the selected immutable revision.',
       workflowDiscipline: 'code_review',
-      status: 'queued',
+      status: 'running',
       trigger: 'manual',
       displayId: 'RUN-001',
       scopeName: 'Repository review',

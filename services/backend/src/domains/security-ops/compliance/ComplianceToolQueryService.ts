@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { promises as fs } from 'fs';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import { inArray } from 'drizzle-orm';

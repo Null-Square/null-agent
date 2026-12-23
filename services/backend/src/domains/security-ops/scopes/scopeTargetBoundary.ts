@@ -104,5 +104,5 @@ export const findScopeDomainBoundaryConflict = (
 export const buildScopeDomainBoundaryConflictMessage = (
   conflict: ScopeDomainBoundaryConflict,
 ): string =>
-  `A scope can only contain one domain boundary (${conflict.expected.boundary}). ` +
-  `Create a separate scope for ${conflict.received.value}.`;
+  `A scope holds one domain and the names under it. This one holds ${conflict.expected.boundary}, ` +
+  `so give ${conflict.received.value} a scope of its own.`;

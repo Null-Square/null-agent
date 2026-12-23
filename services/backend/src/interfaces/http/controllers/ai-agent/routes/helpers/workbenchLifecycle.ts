@@ -64,8 +64,8 @@ export const buildStalePhaseSessionResponse = (
     interrupted: false,
     status: 'stale_phase_session',
     message: active?.sessionId
-      ? 'This phase session is stale. Open the active phase session for this run phase.'
-      : 'This phase session is stale and no active replacement session is attached yet.',
+      ? 'This attempt at the phase is over. Write to the agent that works on it now.'
+      : 'This attempt at the phase is over, and no agent has taken it over yet.',
     runId: current?.runId ?? active?.runId ?? null,
     phaseId: current?.id ?? null,
     phaseKey: current?.phaseKey ?? active?.phaseKey ?? null,

@@ -1,20 +1,21 @@
 #!/usr/bin/env node
-// Copies the repository's docker-compose.yml into the package before `npm pack` / `npm publish`
-// (prepack), so the CLI starts exactly the stack the repository defines, and removes the copy
-// afterwards (postpack, `--clean`), so a clone always runs the repository's own file.
+// Copies the repository's docker-compose.yml, LICENSE and NOTICE into the package before `npm pack` /
+// `npm publish` (prepack), so the CLI starts exactly the stack the repository defines and carries its
+// license, and removes the copies afterwards (postpack, `--clean`), so a clone always runs the
+// repository's own file.
 const fs = require('fs');
 const path = require('path');
 
-const source = path.resolve(__dirname, '..', '..', '..', 'docker-compose.yml');
-const target = path.resolve(__dirname, '..', 'compose', 'docker-compose.yml');
+const root = path.resolve(__dirname, '..', '..', '..');
+const cli = path.resolve(__dirname, '..');
+const copies = [
+  ['docker-compose.yml', path.join('compose', 'docker-compose.yml')],
+  ['LICENSE', 'LICENSE'],
+  ['NOTICE', 'NOTICE'],
+];
 
-if (process.argv.includes('--clean')) {
-  fs.rmSync(target, { force: true });
-  process.exit(0);
+for (const [from, to] of copies) {
+  const target = path.join(cli, to);
+  if (process.argv.includes('--clean')) fs.rmSync(target, { force: true });
+  else fs.copyFileSync(path.join(root, from), target);
 }
-if (!fs.existsSync(source)) {
-  console.error(`bundle-compose: ${source} not found`);
-  process.exit(1);
-}
-fs.copyFileSync(source, target);
-console.log(`bundle-compose: ${path.relative(process.cwd(), target)}`);

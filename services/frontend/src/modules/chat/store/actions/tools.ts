@@ -26,7 +26,3 @@ export const completeToolStream = (
   type: 'tools/complete',
   payload: { tool, status, result },
 });
-
-export const clearToolStreams = (): ToolAction => ({
-  type: 'tools/clear',
-});

@@ -20,10 +20,6 @@ import {
   recordLLMRequest,
   recordSandboxLifecycle,
   recordAPIError,
-  recordCreditMissingOrganization,
-  recordCloudRunAdmission,
-  recordCloudRunRecovery,
-  recordCloudCapacitySnapshot,
 } from '@/shared/metrics/prometheusMetrics';
 
 describe('Prometheus Metrics', () => {
@@ -146,61 +142,6 @@ describe('Prometheus Metrics', () => {
       expect(metrics).toContain('provider="openai"');
       expect(metrics).toContain('category="timeout"');
       expect(metrics).toContain('provider="qwen"');
-    });
-  });
-
-  describe('cloud Run scheduling metrics', () => {
-    it('exports only bounded queue, admission, capacity, and recovery labels', async () => {
-      recordCloudRunAdmission('pro', 'started', 125);
-      recordCloudRunRecovery('requeued', 2);
-      recordCloudCapacitySnapshot({
-        automaticAdmission: true,
-        starvationThresholdMs: 900_000,
-        queue: {
-          depth: 2,
-          oldestWaitMs: 30_000,
-          byClass: { free: 1, paid: 1, pro: 0, internal: 0 },
-        },
-        runners: [{
-          name: 'cloud-primary',
-          schedulingMode: 'accepting',
-          heartbeatStale: false,
-          automaticCapacityReady: true,
-          lastHeartbeatAt: new Date().toISOString(),
-          detectedMemoryMb: 2048,
-          admissionMemoryMb: 2048,
-          leasedMemoryMb: 1024,
-          detectedContainerSlots: 2,
-          leasedContainerSlots: 1,
-          derivedActiveRuns: 1,
-          leasedActiveRuns: 1,
-          cleanupDisagreements: 0,
-        }],
-      });
-
-      const output = await registry.metrics();
-      expect(output).toContain('cloud_run_admission_total{scheduling_class="pro",result="started"');
-      expect(output).toContain('cloud_run_recovery_total{result="requeued"');
-      expect(output).toMatch(/cloud_run_queue_depth\{scheduling_class="free"[^}]*\} 1/);
-      expect(output).toMatch(/cloud_run_capacity\{runner="cloud-primary",resource="active_runs",kind="limit"[^}]*\} 1/);
-      expect(output).toMatch(/cloud_run_runner_ready\{runner="cloud-primary"[^}]*\} 1/);
-      expect(output).toMatch(/cloud_run_ready_runners(?:\{[^}]*\})? 1/);
-      expect(output).toMatch(/cloud_run_automatic_admission(?:\{[^}]*\})? 1/);
-      expect(output).not.toContain('run_id=');
-      expect(output).not.toContain('organization_id=');
-    });
-  });
-
-  describe('recordCreditMissingOrganization', () => {
-    it('records missing organization credit scope by source', async () => {
-      recordCreditMissingOrganization('credit_gate');
-      recordCreditMissingOrganization('usage_recorder');
-
-      const metrics = await registry.metrics();
-
-      expect(metrics).toContain('credit_missing_organization_total');
-      expect(metrics).toContain('source="credit_gate"');
-      expect(metrics).toContain('source="usage_recorder"');
     });
   });
 

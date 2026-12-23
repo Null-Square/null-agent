@@ -13,10 +13,8 @@ import { cn } from './cn';
  *
  * Pure SVG: no canvas, no effects, SSR-safe, crisp at any size.
  *
- * The set is specified in docs/brand/icons.html and generated from the same
- * matrices, so the two cannot drift. Three of the original icons carry more
- * than one signal cell (runs, workbench, automations) — that is a known
- * exception awaiting a decision, not a licence to add more.
+ * Three of the icons carry more than one signal cell (runs, workbench,
+ * automations). They are the exception, not a licence to add more.
  *
  * An icon names a place or a thing. Affordances — chevron, close, check,
  * arrows — stay 1.6px stroke glyphs: the lattice cannot resolve below 18px.
@@ -41,7 +39,6 @@ export type CellIconName =
   | 'website-watch'
   | 'code-review'
   | 'workbench'
-  | 'runner'
   | 'automations'
   // Records
   | 'reports'
@@ -59,7 +56,6 @@ export type CellIconName =
   | 'email'
   | 'schedule'
   | 'remediation'
-  | 'support'
   // The account
   | 'orgs'
   | 'members'
@@ -93,7 +89,6 @@ const ICONS: Record<CellIconName, readonly string[]> = {
   'website-watch': ['...........', '.#########.', '.#......Y#.', '.#.#####.#.', '.#.......#.', '.#.###...#.', '.#.......#.', '.#########.', '....#.#....', '...#####...', '...........'],
   'code-review': ['...........', '...........', '###########', '#.........#', '#.####....#', '#Y######..#', '#.####....#', '#.##......#', '###########', '...........', '...........'],
   workbench: ['...........', '...........', '.#########.', '.#.......#.', '.#.#.....#.', '.#..#....#.', '.#.#.YY..#.', '.#.......#.', '.#########.', '...........', '...........'],
-  runner: ['...........', '.....Y.....', '.....#.....', '.#########.', '.#.......#.', '.#..###..#.', '.#..###..#.', '.#..###..#.', '.#.......#.', '.#########.', '...........'],
   automations: ['...........', '...#####...', '..#.....#..', '.#...#...#.', '.#...#...#.', '.#...#YY.#.', '.#.......#.', '..#.....#..', '...#####...', '...........', '...........'],
   // ── Records ──
   reports: ['..#######..', '..#.....#..', '..#.###.#..', '..#.....#..', '..#.###.#..', '..#.....#..', '..#.###.#..', '..#.....#..', '..#..Y..#..', '..#.....#..', '..#######..'],
@@ -127,7 +122,6 @@ const ICONS: Record<CellIconName, readonly string[]> = {
   email: ['...........', '...........', '.#########.', '.##.....##.', '.#.#...#.#.', '.#..#.#..#.', '.#...Y...#.', '.#.......#.', '.#########.', '...........', '...........'],
   schedule: ['...........', '...#...#...', '.#########.', '.#########.', '.#.......#.', '.#.#.#.#.#.', '.#.......#.', '.#.#.Y.#.#.', '.#.......#.', '.#########.', '...........'],
   remediation: ['...........', '...........', '.#########.', '.#########.', '.####Y####.', '.#########.', '.#########.', '...........', '...........', '...........', '...........'],
-  support: ['...........', '...........', '...#####...', '..##...##..', '..##...##..', '.......##..', '.....###...', '.....##....', '.....##....', '...........', '.....Y.....'],
   // ── The account ──
   orgs: ['...........', '....###....', '..#######..', '..#.....#..', '..#.#.#.#..', '..#.....#..', '..#.#Y#.#..', '..#.....#..', '..#.###.#..', '..#.#.#.#..', '..#######..'],
   members: ['...........', '....###..Y.', '....###....', '...........', '..#######..', '.#.......#.', '.#.......#.', '.#.......#.', '...........', '...........', '...........'],
@@ -172,8 +166,6 @@ const CELLS: Record<CellIconName, Cell[]> = Object.fromEntries(
     return [name, cells];
   }),
 ) as Record<CellIconName, Cell[]>;
-
-export const CELL_ICON_NAMES = Object.keys(ICONS) as CellIconName[];
 
 export interface CellIconProps extends Omit<React.SVGProps<SVGSVGElement>, 'name'> {
   name: CellIconName;

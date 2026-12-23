@@ -3,14 +3,39 @@ import {
   isIpv4InCidr,
   isValidIpv4Cidr,
   parseIpv4Address,
-} from './networkTargetPolicy';
+  proofCoversSubdomains,
+} from '@null-ai/contracts';
 
 export type ScopeRuleType = 'domain' | 'cidr';
 
 export interface ScopeNamespaceRule {
   type: ScopeRuleType;
   value: string;
+  /** This host and its `www.` form only: what proved it says nothing about the names under it. */
+  exact?: true;
 }
+
+/** The rule a verified target makes: a name reaches as far as its proof does. */
+export const scopeRootOf = (target: {
+  type: string;
+  value: string;
+  verificationMethod?: string | null;
+}): ScopeNamespaceRule =>
+  target.type === 'cidr'
+    ? { type: 'cidr', value: target.value }
+    : {
+        type: 'domain',
+        value: target.value,
+        ...(proofCoversSubdomains(target.verificationMethod) ? {} : { exact: true as const }),
+      };
+
+/** The same rule in words, for a prompt or a file the agent reads. */
+export const describeTargetReach = (target: Parameters<typeof scopeRootOf>[0]): string =>
+  target.type !== 'domain'
+    ? target.type
+    : proofCoversSubdomains(target.verificationMethod)
+      ? 'domain, with every subdomain'
+      : 'domain, this host only: its subdomains are not authorized';
 
 export interface ScopeNamespaceDecision {
   allowed: boolean;
@@ -44,11 +69,12 @@ export const normalizeScopeRule = (rule: ScopeNamespaceRule): ScopeNamespaceRule
   if (!value || parseIpv4Address(value) !== null) {
     return undefined;
   }
-  return { type: 'domain', value };
+  return { type: 'domain', value, ...(rule.exact ? { exact: true as const } : {}) };
 };
 
-const domainContains = (container: string, candidate: string): boolean =>
-  candidate === container || candidate.endsWith(`.${container}`);
+const domainContains = (rule: ScopeNamespaceRule, candidate: string): boolean =>
+  candidate === rule.value
+  || (rule.exact ? candidate === `www.${rule.value}` : candidate.endsWith(`.${rule.value}`));
 
 export const scopeRuleContains = (
   containerRule: ScopeNamespaceRule,
@@ -60,7 +86,7 @@ export const scopeRuleContains = (
     return false;
   }
   return container.type === 'domain'
-    ? domainContains(container.value, candidate.value)
+    ? domainContains(container, candidate.value)
     : isIpv4CidrContainedIn(candidate.value, container.value);
 };
 
@@ -90,7 +116,7 @@ export const decideScopeNamespace = (input: {
 
   const matchedExclusion = normalizedExclusions.find((rule) =>
     input.kind === 'domain'
-      ? rule.type === 'domain' && domainContains(rule.value, normalizedValue)
+      ? rule.type === 'domain' && domainContains(rule, normalizedValue)
       : rule.type === 'cidr' && isIpv4InCidr(normalizedValue, rule.value),
   );
   if (matchedExclusion) {
@@ -105,7 +131,7 @@ export const decideScopeNamespace = (input: {
 
   const matchedRoot = normalizedRoots.find((rule) =>
     input.kind === 'domain'
-      ? rule.type === 'domain' && domainContains(rule.value, normalizedValue)
+      ? rule.type === 'domain' && domainContains(rule, normalizedValue)
       : rule.type === 'cidr' && isIpv4InCidr(normalizedValue, rule.value),
   );
   return matchedRoot

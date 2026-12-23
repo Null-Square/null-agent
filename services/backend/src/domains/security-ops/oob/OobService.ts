@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 import { and, desc, eq, gt, gte } from 'drizzle-orm';
 

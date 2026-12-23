@@ -4,10 +4,7 @@ import path from 'path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import {
-  resolvePdfReportCoverMetadata,
-  sessionsRouter,
-} from '@/interfaces/http/controllers/ai-agent/routes/sessions.router';
+import { sessionsRouter } from '@/interfaces/http/controllers/ai-agent/routes/sessions.router';
 import { streamRouter } from '@/interfaces/http/controllers/ai-agent/routes/stream.router';
 import { approvalsRouter } from '@/interfaces/http/controllers/ai-agent/routes/approvals.router';
 import { errorHandler } from '@/interfaces/http/controllers/ai-agent/middleware/errors';
@@ -35,10 +32,8 @@ const mockStateMachine = (processing: boolean) => {
 
 
 const fsMocks = vi.hoisted(() => ({
-  existsSync: vi.fn(() => true),
-  promises: {
-    readFile: vi.fn(),
-  },
+  stat: vi.fn(),
+  readFile: vi.fn(),
 }));
 
 const sessionServiceMocks = vi.hoisted(() => ({
@@ -57,6 +52,8 @@ const pdfMocks = vi.hoisted(() => ({
   generateReport: vi.fn(),
 }));
 
+const runMocks = vi.hoisted(() => ({ findReportRun: vi.fn() }));
+
 const persistenceMocks = vi.hoisted(() => ({
   listByUser: vi.fn(),
   findById: vi.fn(),
@@ -71,11 +68,10 @@ const persistenceMocks = vi.hoisted(() => ({
   clearBlockedReason: vi.fn(),
 }));
 
-vi.mock('fs', () => ({
-  existsSync: fsMocks.existsSync,
-  promises: {
-    readFile: fsMocks.promises.readFile,
-  },
+vi.mock('@/shared/fs/workspaceFs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/fs/workspaceFs')>()),
+  stat: fsMocks.stat,
+  readFile: fsMocks.readFile,
 }));
 
 vi.mock('@/config/bootstrapConfig', () => ({
@@ -99,6 +95,18 @@ vi.mock('@/domains/agent-brain/application/services/SessionSummaryService', () =
     generateSummary = summaryMocks.generateSummary;
   },
 }));
+
+vi.mock('@/domains/security-ops/organization/OrganizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/domains/security-ops/organization/OrganizationService')>();
+  return {
+    ...original,
+    OrganizationService: class extends original.OrganizationService {
+      override getForUser = vi.fn().mockResolvedValue({ id: 'org-1', name: 'Acme Security' });
+    },
+  };
+});
+
+vi.mock('@/domains/security-ops/runs/findReportRun', () => ({ findReportRun: runMocks.findReportRun }));
 
 vi.mock('@/shared/pdf', () => ({
   getPdfReportService: () => ({
@@ -286,12 +294,11 @@ describe('sessions.router contract', () => {
       warning: false,
     });
     pdfMocks.generateReport.mockResolvedValue(Buffer.from('pdf'));
-    fsMocks.existsSync.mockReturnValue(true);
-    fsMocks.promises.readFile.mockImplementation(async (filePath: any) => {
-      const value = String(filePath);
-      if (value.includes('summary.md')) return 'summary content';
-      if (value.includes('report.md')) return 'report content';
-      return 'artifact content';
+    fsMocks.stat.mockResolvedValue({ isFile: () => true });
+    fsMocks.readFile.mockImplementation(async (filePath: string) => {
+      if (filePath.includes('summary.md')) return Buffer.from('summary content');
+      if (filePath.includes('report.md')) return Buffer.from('report content');
+      return Buffer.from('artifact content');
     });
   });
 
@@ -538,13 +545,7 @@ describe('sessions.router contract', () => {
       lastActive: Date.now(),
       turn: 2,
       stateMachine: mockStateMachine(false),
-      flags: {
-        securityops: {
-          executionTarget: 'scope_runner',
-          runnerId: 'runner-1',
-          runnerName: 'Private Runner',
-        },
-      },
+      flags: {},
       messages: [
         {
           id: 'm-internal',
@@ -580,9 +581,6 @@ describe('sessions.router contract', () => {
     expect(res.body.session.pause_reason).toBe('credits');
     expect(res.body.session.interaction_type).toBe('none');
     expect(res.body.session.blocked_reason).toBe('credits_exhausted');
-    expect(res.body.session.executionTarget).toBe('scope_runner');
-    expect(res.body.session.runnerId).toBe('runner-1');
-    expect(res.body.session.runnerName).toBe('Private Runner');
     expect(res.body.session.artifacts).toEqual([]);
     expect(res.body.session.messages[0].id).toBe('m1');
     expect(res.body.session.messages).toHaveLength(1);
@@ -701,7 +699,7 @@ describe('sessions.router contract', () => {
     expect(second.status).toBe(200);
     expect(first.body.session.report).toBe('report content');
     expect(second.body.session.report).toBe('report content');
-    expect(fsMocks.promises.readFile).toHaveBeenCalledTimes(1);
+    expect(fsMocks.readFile).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to database session when live session is missing', async () => {
@@ -1408,7 +1406,6 @@ describe('sessions.router contract', () => {
       flags: {},
       artifacts,
     };
-    fsMocks.promises.readFile.mockResolvedValueOnce('artifact data');
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1493,7 +1490,6 @@ describe('sessions.router contract', () => {
         },
       ],
     };
-    fsMocks.existsSync.mockReturnValueOnce(false);
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1620,7 +1616,7 @@ describe('sessions.router contract', () => {
         },
       ],
     };
-    fsMocks.existsSync.mockReturnValueOnce(false);
+    fsMocks.stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
     const { services } = buildServices(session);
     const app = buildApp(services, 'user-1');
 
@@ -1720,7 +1716,7 @@ describe('sessions.router contract', () => {
       title: 'My Report',
       artifacts,
     };
-    fsMocks.promises.readFile.mockResolvedValueOnce('report markdown');
+    fsMocks.readFile.mockResolvedValueOnce(Buffer.from('report markdown'));
     pdfMocks.generateReport.mockResolvedValueOnce(Buffer.from('PDF'));
     persistenceMocks.findById.mockResolvedValue({ id: 's-pdf', createdAt: new Date('2024-01-01T00:00:00Z') });
     const { services } = buildServices(session);
@@ -1734,39 +1730,30 @@ describe('sessions.router contract', () => {
     expect(pdfMocks.generateReport).toHaveBeenCalledWith(
       expect.objectContaining({
         markdown: 'report markdown',
-        sessionId: 's-pdf',
-        title: 'My Report',
+        cover: expect.objectContaining({ title: 'My Report', issuer: 'Acme Security', reference: 'S-PDF' }),
       }),
     );
   });
 
-  it('prefers linked run metadata over executor resume titles for report PDFs', () => {
-    const cover = resolvePdfReportCoverMetadata({
-      session: {
-        id: 'session-1',
-        title: 'Continue the reporting phase from the saved checkpoint',
-        profileKey: 'phase:reporting',
-        flags: {},
-      } as any,
-      dbSession: {
-        title: 'Continue working',
-        createdAt: new Date('2026-06-01T00:00:00.000Z'),
-      },
-      runRow: {
-        runTitle: 'NIST CSF 2.0 Readiness Assessment - infert.co Production Scope',
-        runGoal: 'Assess NIST CSF readiness for infert.co after a credit-exhausted resume.',
-        scopeName: 'production',
-        orgName: 'INFERT',
-      },
+  it('prints what a code review concluded, which is no file of its session', async () => {
+    persistenceMocks.listBySession.mockResolvedValue([]);
+    persistenceMocks.findById.mockResolvedValue({ id: 's-review', createdAt: new Date('2024-01-01T00:00:00Z') });
+    runMocks.findReportRun.mockResolvedValueOnce({
+      id: 'run-1', title: 'Review of the shop', goal: 'Review it', scopeName: 'Web shop', organizationName: 'Acme',
+      codeReviewReport: { markdown: '# Code Review Report', writtenAt: new Date('2026-03-04T00:00:00Z') },
+    });
+    const { services } = buildServices({
+      id: 's-review', userId: 'user-1', createdAt: Date.now(), lastActive: Date.now(), mode: 'automated',
+      messages: [], plan: [], flags: {}, title: 'Executor', artifacts: [],
     });
 
-    expect(cover).toMatchObject({
-      title: 'NIST CSF 2.0 Readiness Assessment - infert.co Production Scope',
-      taskName: 'production',
-      clientOrgName: 'INFERT',
-    });
-    expect(cover.title).not.toContain('Continue');
-    expect(cover.taskName).not.toContain('phase:reporting');
+    const res = await request(buildApp(services, 'user-1')).get('/sessions/s-review/report/pdf');
+
+    expect(res.status).toBe(200);
+    expect(pdfMocks.generateReport).toHaveBeenCalledWith(expect.objectContaining({
+      markdown: '# Code Review Report',
+      cover: expect.objectContaining({ title: 'Review of the shop', date: new Date('2026-03-04T00:00:00Z') }),
+    }));
   });
 
   it('passes browser screenshot artifacts as inline image assets for report PDF generation', async () => {
@@ -1791,16 +1778,10 @@ describe('sessions.router contract', () => {
       },
     ];
     persistenceMocks.listBySession.mockResolvedValue(artifacts);
-    fsMocks.promises.readFile.mockImplementation(async (filePath: any) => {
-      const value = String(filePath);
-      if (value.includes('report.md')) {
-        return '![Browser screenshot](.artifacts/browser/screenshots/login.png)';
-      }
-      if (value.includes('login.png')) {
-        return Buffer.from([0x01, 0x02, 0x03]);
-      }
-      return 'artifact content';
-    });
+    fsMocks.readFile.mockImplementation(async (filePath: string) =>
+      filePath.includes('report.md')
+        ? Buffer.from('![Browser screenshot](.artifacts/browser/screenshots/login.png)')
+        : Buffer.from([0x01, 0x02, 0x03]));
     pdfMocks.generateReport.mockResolvedValueOnce(Buffer.from('PDF'));
     persistenceMocks.findById.mockResolvedValue({ id: 's-pdf-image', createdAt: new Date('2024-01-01T00:00:00Z') });
     const { services } = buildServices({
@@ -1823,7 +1804,7 @@ describe('sessions.router contract', () => {
     expect(pdfMocks.generateReport).toHaveBeenCalledWith(
       expect.objectContaining({
         markdown: '![Browser screenshot](.artifacts/browser/screenshots/login.png)',
-        imageAssets: [
+        images: [
           expect.objectContaining({
             dataUrl: 'data:image/png;base64,AQID',
             sourcePaths: expect.arrayContaining([
@@ -1995,6 +1976,10 @@ describe('sessions.router contract', () => {
     expect(sessionStore.setAsync).toHaveBeenCalled();
     expect(sessionStore.abortCurrentTurnAsync).toHaveBeenCalledWith(
       's-stop-idle',
+      'Stopped by operator.',
+    );
+    expect(services.agentEngine.stopSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 's-stop-idle' }),
       'Stopped by operator.',
     );
   });

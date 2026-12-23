@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 /**
- * Proof Tests: Backend Reliability Features (Dec 2025)
+ * Proof Tests: Backend Reliability Features
  * 
  * These tests prove that Tasks 1-4 are truly implemented and working:
  * 1. Tool Idempotency - prevents duplicate execution

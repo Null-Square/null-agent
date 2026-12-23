@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@shared/api';
-import { parseApiError, shouldRetry } from '@shared/lib/apiError';
+import { shouldRetry, unwrap } from '@shared/lib/apiError';
 import {
   DEFAULT_MODEL_CATEGORY,
   isModelCategory,
@@ -19,8 +19,6 @@ export interface AvailableModelCategory {
   availableCount: number;
 }
 
-export type AvailableModel = AvailableModelCategory;
-
 const MODEL_EFFORT_LABELS: Record<ModelCategory, string> = {
   low: 'Low',
   medium: 'Medium',
@@ -35,9 +33,6 @@ export const getModelEffortLabel = (
   const category = resolveModelCategory(model);
   return category ? MODEL_EFFORT_LABELS[category] : MODEL_EFFORT_LABELS[DEFAULT_MODEL_CATEGORY];
 };
-
-export const getModelEffortOptionLabel = (model: Pick<AvailableModelCategory, 'category' | 'id' | 'displayName' | 'isDefault'>) =>
-  getModelEffortLabel(model);
 
 const resolveModelCategory = (model: { category?: unknown; id?: unknown } | null | undefined): ModelCategory | undefined => {
   if (!model) return undefined;
@@ -94,8 +89,7 @@ export const useAvailableModelsQuery = () =>
   useQuery<AvailableModelCategory[]>({
     queryKey: ['agent-models'],
     queryFn: async () => {
-      const { data, error } = await api.GET('/api/ai-agent/models');
-      if (error) throw parseApiError(error);
+      const data = await unwrap(api.GET('/api/ai-agent/models'));
       return normalizeAvailableModelCategories((data as { models?: unknown[] } | undefined)?.models);
     },
     staleTime: 60_000, // Categories don't change often

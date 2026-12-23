@@ -15,6 +15,7 @@ import {
   FRAMEWORK_REGISTRY,
   type ComplianceFrameworkKey,
 } from './frameworks';
+import { refusal, notFound } from '@/shared/errors';
 
 export interface ComplianceControlStateDto {
   id: string;
@@ -75,7 +76,7 @@ const assertFrameworkKey = (frameworkKey: string): ComplianceFrameworkKey => {
   if ((COMPLIANCE_FRAMEWORK_KEYS as readonly string[]).includes(frameworkKey)) {
     return frameworkKey as ComplianceFrameworkKey;
   }
-  throw new Error(`Unsupported compliance framework: ${frameworkKey}`);
+  throw refusal(`Unsupported compliance framework: ${frameworkKey}`);
 };
 
 const resolveControlId = (frameworkKey: ComplianceFrameworkKey, controlId: string): string => {
@@ -84,7 +85,7 @@ const resolveControlId = (frameworkKey: ComplianceFrameworkKey, controlId: strin
     (control) => control.id.toUpperCase() === normalized,
   );
   if (!match) {
-    throw new Error(`Unknown compliance control: ${frameworkKey}:${controlId}`);
+    throw refusal(`Unknown compliance control: ${frameworkKey}:${controlId}`);
   }
   return match.id;
 };
@@ -137,7 +138,7 @@ export class ComplianceControlStateService {
       ? input.exclusionReason?.trim() ?? ''
       : input.exclusionReason?.trim() || null;
     if (state === 'excluded' && (exclusionReason ?? '').length < 5) {
-      throw new Error('Exclusion reason is required when excluding a compliance control');
+      throw refusal('Exclusion reason is required when excluding a compliance control');
     }
     const assignedToUserId = input.assignedToUserId || null;
     const assignmentChanged = assignedToUserId !== null;
@@ -230,10 +231,10 @@ export class ComplianceControlStateService {
   async bulkUpsertState(input: BulkUpsertComplianceControlStateInput): Promise<ComplianceControlStateDto[]> {
     const uniqueControlIds = Array.from(new Set(input.controlIds.map((controlId) => controlId.trim()).filter(Boolean)));
     if (uniqueControlIds.length === 0) {
-      throw new Error('At least one compliance control is required');
+      throw refusal('At least one compliance control is required');
     }
     if (uniqueControlIds.length > 100) {
-      throw new Error('Cannot update more than 100 compliance controls at once');
+      throw refusal('Cannot update more than 100 compliance controls at once');
     }
     const states: ComplianceControlStateDto[] = [];
     for (const controlId of uniqueControlIds) {
@@ -257,7 +258,7 @@ export class ComplianceControlStateService {
       .where(and(eq(scopes.organizationId, organizationId), eq(scopes.id, scopeId)))
       .limit(1);
     if (!scope) {
-      throw new Error('Scope not found');
+      throw notFound('Scope');
     }
   }
 
@@ -268,7 +269,7 @@ export class ComplianceControlStateService {
       .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId)))
       .limit(1);
     if (!member) {
-      throw new Error('Assigned user is not a member of this organization');
+      throw refusal('Assigned user is not a member of this organization');
     }
   }
 }

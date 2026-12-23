@@ -33,7 +33,10 @@ import {
   Textarea,
   type StatusTone,
 } from '@null-ai/design-tokens/ui';
+import { describeError } from '@shared/lib/apiError';
+import { formatDay } from '@shared/lib/formatDay';
 import { toastService } from '@shared/services/toastService';
+import { LoadError } from '@shared/ui/LoadState';
 
 type EvidenceControlOption = {
   id: string;
@@ -105,19 +108,22 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
   const deleteEvidence = useDeleteComplianceEvidenceMutation();
   const updateEvidence = useUpdateComplianceEvidenceMutation();
 
-  const { data: evidence = [], isLoading } = useComplianceEvidenceQuery(
+  const { data, isLoading, error, refetch } = useComplianceEvidenceQuery(
     scopeId,
     frameworkKey,
     statusFilter === 'all' ? null : statusFilter,
     sourceFilter === 'all' ? null : sourceFilter,
   );
 
+  const evidence = data ?? [];
+  const isNarrowed = Boolean(search) || statusFilter !== 'all' || sourceFilter !== 'all';
+
   const filteredItems = useMemo(() => {
-    return evidence.filter((item) =>
+    return (data ?? []).filter((item) =>
       item.title.toLowerCase().includes(search.toLowerCase()) ||
       item.mappings.some((m) => m.controlId.toLowerCase().includes(search.toLowerCase())),
     );
-  }, [evidence, search]);
+  }, [data, search]);
 
   const confirmDelete = () => {
     if (!deleteTarget) return;
@@ -129,7 +135,7 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
         setDeleteTarget(null);
       },
       onError: (error) => {
-        toastService.error(error instanceof Error ? error.message : 'Failed to remove evidence.');
+        toastService.error('Could not delete the evidence', describeError(error));
       },
     });
   };
@@ -196,105 +202,113 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
         }
       />
 
-      <div data-tour="compliance-evidence-queue">
-        {isLoading ? (
-          <ListSkeleton label="Reading your evidence" rows={4} />
-        ) : filteredItems.length === 0 ? (
+      {isLoading ? (
+        <ListSkeleton label="Reading your evidence" rows={4} />
+      ) : error && !data ? (
+        <LoadError subject="your evidence" error={error} onRetry={() => void refetch()} />
+      ) : filteredItems.length === 0 ? (
+        isNarrowed ? (
           <ListEmptyState
             variant="filtered"
             icon="evidence"
             title="No evidence matches this query"
-            description="Widen the review status or source facet to bring items back."
+            description="Widen the review status or the source to bring items back."
           />
         ) : (
-          <RecordTable
-            rows={filteredItems}
-            getRowKey={(item) => item.id}
-            titleHeader="Title / source"
-            title={(item) => item.title}
-            subtitle={(item) => (
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em]">
-                {item.sourceType.replace('_', ' ')} · {item.evidenceType.replace('_', ' ')}
-              </span>
-            )}
-            columns={[
-              {
-                key: 'mappings',
-                header: 'Mappings',
-                width: 'minmax(0,1fr)',
-                render: (item) =>
-                  item.mappings.length === 0 ? (
-                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                      Unmapped
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-foreground">
-                      {item.mappings.slice(0, 4).map((mapping) => mapping.controlId).join(' · ')}
-                      {item.mappings.length > 4 ? ` +${item.mappings.length - 4}` : ''}
-                    </span>
-                  ),
-                showOnMobile: true,
-              },
-              {
-                key: 'status',
-                header: 'Status',
-                width: '190px',
-                render: (item) => {
-                  const view = evidenceStatusView(item);
-                  return (
-                    <span className="block" title={view.title}>
-                      <StatusPill tone={view.tone}>{view.label}</StatusPill>
-                      {item.agentReview ? (
-                        <span className="mt-1 block font-mono text-[10px] text-muted-foreground">
-                          {item.agentReview.controlId} · {new Date(item.agentReview.reviewedAt).toLocaleDateString()}
-                        </span>
-                      ) : null}
-                    </span>
-                  );
-                },
-              },
-              {
-                key: 'submitted',
-                header: 'Submitted',
-                width: '110px',
-                mono: true,
-                align: 'end',
-                render: (item) => new Date(item.createdAt).toLocaleDateString(),
-              },
-            ]}
-            actions={(item) => (
-              <>
-                {item.artifact?.fileName ? (
-                  <IconButton
-                    aria-label={`Download evidence ${item.title}`}
-                    onClick={() => {
-                      void downloadComplianceEvidenceFile(item.id, item.artifact.fileName!);
-                    }}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </IconButton>
-                ) : null}
-                <IconButton
-                  aria-label={`Edit evidence ${item.title}`}
-                  onClick={() => {
-                    setEditingItem(item);
-                  }}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </IconButton>
-                <IconButton
-                  aria-label={`Delete evidence ${item.title}`}
-                  onClick={() => {
-                    setDeleteTarget(item);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </IconButton>
-              </>
-            )}
+          <ListEmptyState
+            icon="evidence"
+            title="No evidence yet"
+            description="Upload a policy, an export or a screenshot, or let a compliance assessment collect what it can."
           />
-        )}
-      </div>
+        )
+      ) : (
+        <RecordTable
+          rows={filteredItems}
+          getRowKey={(item) => item.id}
+          titleHeader="Title / source"
+          title={(item) => item.title}
+          subtitle={(item) => (
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em]">
+              {item.sourceType.replace('_', ' ')} · {item.evidenceType.replace('_', ' ')}
+            </span>
+          )}
+          columns={[
+            {
+              key: 'mappings',
+              header: 'Mappings',
+              width: 'minmax(0,1fr)',
+              render: (item) =>
+                item.mappings.length === 0 ? (
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    Unmapped
+                  </span>
+                ) : (
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-foreground">
+                    {item.mappings.slice(0, 4).map((mapping) => mapping.controlId).join(' · ')}
+                    {item.mappings.length > 4 ? ` +${item.mappings.length - 4}` : ''}
+                  </span>
+                ),
+              showOnMobile: true,
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              width: '190px',
+              render: (item) => {
+                const view = evidenceStatusView(item);
+                return (
+                  <span className="block" title={view.title}>
+                    <StatusPill tone={view.tone}>{view.label}</StatusPill>
+                    {item.agentReview ? (
+                      <span className="mt-1 block font-mono text-[10px] text-muted-foreground">
+                        {item.agentReview.controlId} · {formatDay(item.agentReview.reviewedAt)}
+                      </span>
+                    ) : null}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'submitted',
+              header: 'Submitted',
+              width: '110px',
+              mono: true,
+              align: 'end',
+              render: (item) => formatDay(item.createdAt),
+            },
+          ]}
+          actions={(item) => (
+            <>
+              {item.artifact?.fileName ? (
+                <IconButton
+                  aria-label={`Download evidence ${item.title}`}
+                  onClick={() => {
+                    void downloadComplianceEvidenceFile(item.id, item.artifact.fileName!);
+                  }}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </IconButton>
+              ) : null}
+              <IconButton
+                aria-label={`Edit evidence ${item.title}`}
+                onClick={() => {
+                  setEditingItem(item);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </IconButton>
+              <IconButton
+                aria-label={`Delete evidence ${item.title}`}
+                onClick={() => {
+                  setDeleteTarget(item);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </IconButton>
+            </>
+          )}
+        />
+      )}
 
       {editingItem ? (
         <EvidenceEditModal
@@ -313,7 +327,7 @@ export function EvidenceLibrary({ scopeId, frameworkKey, availableControls = [],
                   setEditingItem(null);
                 },
                 onError: (error) => {
-                  toastService.error(error instanceof Error ? error.message : 'Failed to update evidence.');
+                  toastService.error('Could not save the evidence', describeError(error));
                 },
               },
             );

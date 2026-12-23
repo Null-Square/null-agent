@@ -49,8 +49,7 @@ const isAutomationEventType = (value: string): value is AutomationEventType =>
   value === 'finding_created' ||
   value === 'risk_state_changed' ||
   value === 'run_completed' ||
-  value === 'asset_discovered' ||
-  value === 'runner_offline';
+  value === 'asset_discovered';
 
 const truncateError = (errorMessage: string): string => errorMessage.slice(0, 4_000);
 
