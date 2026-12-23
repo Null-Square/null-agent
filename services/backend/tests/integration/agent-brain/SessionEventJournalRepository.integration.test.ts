@@ -72,6 +72,30 @@ maybeDescribe('SessionEventJournalRepository (integration)', () => {
     expect(await repository.lastSequence(sessionId)).toBe(2);
   });
 
+  itMaybe('keeps the plan of the session row as the journal knows it', async () => {
+    if (!harness) return;
+    const db = harness.db;
+    const sessionId = await insertAgentSession(db);
+    const repository = new SessionEventJournalRepository(db as never);
+    const planOf = async () =>
+      (await db.select({ plan: agentSessions.plan }).from(agentSessions).where(eq(agentSessions.id, sessionId)))[0]?.plan;
+    const step = (status: 'pending' | 'running' | 'completed') => ({ id: 'report-results', title: 'Write the report', status });
+    const change = (...states: Array<'pending' | 'running' | 'completed'>) =>
+      states.map((status) => ({ eventId: randomUUID(), eventType: 'plan.changed' as const, payload: { plan: [step(status)] } }));
+
+    await repository.append({ sessionId, expectedSequence: 0, events: change('pending') });
+    expect(await planOf()).toEqual([step('pending')]);
+    await repository.append({ sessionId, expectedSequence: 1, events: change('running', 'completed') });
+    expect(await planOf()).toEqual([step('completed')]);
+
+    await repository.append({
+      sessionId,
+      expectedSequence: 3,
+      events: [{ eventId: randomUUID(), eventType: 'input.accepted', payload: { message: { id: randomUUID(), role: 'user', content: 'Thanks', timestamp: 10 } } }],
+    });
+    expect(await planOf()).toEqual([step('completed')]);
+  });
+
   itMaybe('returns the committed batch when an acknowledgement-lost append is retried', async () => {
     if (!harness) return;
     const sessionId = await insertAgentSession(harness.db);
