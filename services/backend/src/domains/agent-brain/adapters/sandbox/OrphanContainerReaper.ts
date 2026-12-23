@@ -18,6 +18,7 @@
 import type { DockerDriver } from './DockerDriver';
 import type { SessionRepository } from '../persistence';
 import type { WorkspaceManager, WorkspaceOrphanCleanupResult, WorkspaceOwner } from '../../ports';
+import { workspaceFolderOwner } from '@/shared/fs/workspaceFs';
 import { logger } from '@/shared/logger';
 import { orphanContainerCleanupTotal, orphanContainerCleanupDuration } from '@/shared/metrics/prometheusMetrics';
 
@@ -25,6 +26,9 @@ const log = logger.child({ scope: 'OrphanContainerReaper' });
 
 /** Label key used to identify NullAI sandbox containers */
 export const SANDBOX_LABEL = 'nullai.sandbox';
+
+/** A volume is made just before its container, so a young one without a container may be about to get it. */
+const UNUSED_VOLUME_MIN_AGE_MS = 10 * 60 * 1000;
 
 /** Default cleanup interval: 5 minutes */
 export const DEFAULT_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -196,6 +200,9 @@ export class OrphanContainerReaper {
         }
       }
 
+      await this.docker.removeUnusedFolderVolumes(UNUSED_VOLUME_MIN_AGE_MS).catch((error: unknown) => {
+        log.warn({ err: error }, 'Failed to remove the volumes of removed containers');
+      });
       await this.reapWorkspaceOrphans(result);
 
       log.info(
@@ -232,16 +239,8 @@ export class OrphanContainerReaper {
     const name = Array.isArray(containerName) ? containerName[0] : containerName;
     const cleanName = name?.replace(/^\//, ''); // Remove leading slash
 
-    const sessionPrefix = 'ns-agent-';
-    if (cleanName?.startsWith(sessionPrefix)) {
-      return { kind: 'session', id: cleanName.slice(sessionPrefix.length) };
-    }
-
-    const runPrefix = 'ns-run-';
-    if (cleanName?.startsWith(runPrefix)) {
-      return { kind: 'run', id: cleanName.slice(runPrefix.length) };
-    }
-    return undefined;
+    const owner = workspaceFolderOwner(cleanName ?? '');
+    return owner ? { kind: owner.kind === 'run' ? 'run' : 'session', id: owner.id } : undefined;
   }
 
   private async resolveContainerOwner(containerId: string, containerName: string): Promise<ContainerOwner | undefined> {

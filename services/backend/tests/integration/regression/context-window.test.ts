@@ -1,6 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 /**
- * Regression tests for Model Context Window wiring (Dec 2025)
+ * Regression tests for Model Context Window wiring
  * 
  * These tests lock in the dynamic context window functionality:
  * 1. Context limits read from model config, not hardcoded

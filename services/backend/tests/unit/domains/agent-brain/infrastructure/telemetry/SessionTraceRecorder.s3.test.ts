@@ -39,10 +39,9 @@ describe('SessionTraceRecorder S3 persistence', () => {
     const keys = (s3Client.uploadBuffer as any).mock.calls.map((call: any[]) => call[0]);
     expect(keys.filter((key: string) => key === 'sess-batched/trace.ndjson')).toHaveLength(1);
     expect(keys.filter((key: string) => key === 'sess-batched/trace.md')).toHaveLength(1);
-    expect(keys).toEqual(expect.arrayContaining([
-      'sess-batched/index.json',
-      'sess-batched/.retention',
-    ]));
+    expect(keys).toContain('sess-batched/index.json');
+    // Recordings are kept unless someone chose a number of days, so no expiry date is written.
+    expect(keys).not.toContain('sess-batched/.retention');
     const indexCall = (s3Client.uploadBuffer as any).mock.calls.find(
       (call: any[]) => call[0] === 'sess-batched/index.json',
     );
@@ -99,9 +98,12 @@ describe('SessionTraceRecorder S3 persistence', () => {
       ensureBucket: vi.fn().mockResolvedValue(undefined),
       uploadBuffer: vi.fn().mockResolvedValue(undefined),
     };
-    const traceIndexRepo = { upsert: vi.fn().mockResolvedValue(undefined) };
+    const traceIndexRepo = {
+      find: vi.fn().mockResolvedValue(undefined),
+      upsert: vi.fn().mockResolvedValue(undefined),
+    };
     const recorder = new SessionTraceRecorder(
-      { rootDir: path.join(os.tmpdir(), 'trace-s3'), keepLocalCopy: false },
+      { rootDir: path.join(os.tmpdir(), 'trace-s3'), keepLocalCopy: false, retentionDays: 14 },
       { client: s3Client as any, bucket: 'trace-bucket' },
       traceIndexRepo as any,
     );

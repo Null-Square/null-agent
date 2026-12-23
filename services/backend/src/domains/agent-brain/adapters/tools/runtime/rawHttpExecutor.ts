@@ -2,8 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import type { ToolResult } from '@/domains/agent-brain/application/tools/runtime/Tool';
-import { findCloudBlockedNetworkTargetInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
-import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
+import { describeOutOfReach, findOutOfReachHostInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 import { db } from '@/db/client';
 import { logger } from '@/shared/logger';
@@ -79,15 +78,6 @@ type HelperResult = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isSecurityOpsCloudSession = (
-  session: { flags?: Record<string, unknown> } | undefined,
-): boolean => {
-  if (!isRecord(session?.flags) || !isRecord(session.flags.securityops)) {
-    return false;
-  }
-  return resolveRunnerSessionBindingFromFlags(session.flags).executionTarget === 'cloud';
-};
 
 const sha256Buffer = (value: Buffer): string =>
   createHash('sha256').update(value).digest('hex');
@@ -494,19 +484,9 @@ export async function executeRawHttpSend(args: RawHttpSendArgs, ctx: ToolContext
     return { ok: false, data: { success: false, error: `Session ${ctx.sessionId} not found` } };
   }
 
-  if (isSecurityOpsCloudSession(session)) {
-    const blockedTarget = findCloudBlockedNetworkTargetInUrl(target.url.toString());
-    if (blockedTarget) {
-      return {
-        ok: false,
-        data: {
-          success: false,
-          error:
-            `Cloud execution cannot target private or reserved network addresses (${blockedTarget}). ` +
-            'Select an attached private runner for internal CIDR assessment.',
-        },
-      };
-    }
+  const outOfReach = findOutOfReachHostInUrl(target.url.toString());
+  if (outOfReach) {
+    return { ok: false, data: { success: false, error: describeOutOfReach([outOfReach]) } };
   }
 
   const exchangeId = randomUUID();

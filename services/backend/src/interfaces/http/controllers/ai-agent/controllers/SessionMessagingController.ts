@@ -16,6 +16,7 @@ import {
   type AuthenticatedRequest,
 } from './types';
 import { ensureSessionAccess, ensureSessionExists } from '../routes/helpers/sessionAccess';
+import { sessionUsage } from '../routes/helpers/sessionFacts';
 import {
   STALE_PHASE_SESSION_STATUSES,
   buildStalePhaseSessionResponse,
@@ -24,6 +25,7 @@ import {
 import { scopeVerificationMessage } from '@/domains/security-ops/scopes/scopeVerificationGate';
 import { scopeVerificationGate } from '@/domains/security-ops/scopes/securityOpsScopeVerificationGate';
 import { ErrorFactory, isAppError, getErrorMessage } from '@/shared/errors';
+import { auditOwnRequest } from '../../auditRequest';
 import {
   resolveSessionPresentation,
   type SessionExecutionReadModel,
@@ -187,19 +189,12 @@ export class SessionMessagingController extends BaseSessionController {
         blockedReason,
         completed,
       });
-      const executionIsActive = derivedState.status === 'running';
-      const awaitingStructuredResponse = derivedState.interactionType !== 'none';
-
-      if (executionIsActive || awaitingStructuredResponse) {
-        const message = awaitingStructuredResponse
-          ? 'This session is waiting for a structured response. Use the response form to continue.'
-          : 'Stop the run before sending a workbench message.';
-
+      if (derivedState.status === 'running') {
         res.status(409).json({
           accepted: false,
           ...(await this.executionMutationResponse(sessionId)),
           version: session.version ?? 0,
-          message,
+          message: 'The agent is working. Stop it first, then write to it.',
         });
         return;
       }
@@ -211,6 +206,7 @@ export class SessionMessagingController extends BaseSessionController {
         authedReq.user?.id,
       ) ?? false;
       if (scheduled) {
+        await this.ctx.workerStartStopPolicy.startChildWorkers(sessionId, blockedReason);
         await writeWorkbenchActionTrace({
           traceRecorder: this.services.traceRecorder,
           session,
@@ -221,6 +217,12 @@ export class SessionMessagingController extends BaseSessionController {
           runId,
           reason: 'message',
           result: 'accepted',
+        });
+        await auditOwnRequest(req, {
+          action: 'session.started',
+          resourceType: 'session',
+          resourceId: sessionId,
+          changes: { before: { stoppedBecause: blockedReason }, after: { startedBy: 'message' } },
         });
         res.status(202).json({
           accepted: true,
@@ -331,7 +333,7 @@ export class SessionMessagingController extends BaseSessionController {
         warning: checkResult.warning,
         message: checkResult.message,
       },
-      usage: this.responseBuilder.resolveUsage(session),
+      usage: sessionUsage(session),
     });
   }
 }

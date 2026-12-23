@@ -553,6 +553,8 @@ export class FindingReportService {
         : undefined;
     const normalizedAssetValue = this.options.normalizeAssetValue(parsed.assetRef.kind, parsed.assetRef.value);
     let createdFindingPayload: {
+      runId?: string;
+      scopeId?: string;
       findingId: string;
       severity: string;
       assetId: string;
@@ -968,7 +970,7 @@ export class FindingReportService {
             type: 'state_changed',
             fromState: previousState,
             toState: nextState,
-            note: 'Auto-reopened on re-detection',
+            note: 'It was found again.',
             createdAt: now,
           });
         }
@@ -979,9 +981,7 @@ export class FindingReportService {
             userId: params.userId,
             findingId: existing.id,
             type: 'dedup_merged',
-            note: params.context.runId
-              ? `Re-reported by run ${params.context.runId}; evidence merged via ${dedupeMatchSource}.`
-              : `Re-reported by a later run; evidence merged via ${dedupeMatchSource}.`,
+            note: 'What was seen this time was added to its evidence.',
             createdAt: now,
           });
         }
@@ -1102,6 +1102,8 @@ export class FindingReportService {
 
       await this.options.incrementRunCounter(params.context.runId, 'findingsCount', tx);
       createdFindingPayload = {
+        runId: params.context.runId,
+        scopeId: params.context.scopeId,
         findingId: row.id,
         severity: effectiveSeverity,
         assetId,

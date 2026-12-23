@@ -7,7 +7,7 @@ import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 import type { PolicyResolver } from '../../domain/policy';
 import { type PolicyEngine } from '../../application/services/PolicyEngine';
-import { buildAdmissionRuntimeLabels, readCloudAdmissionRuntimeOwnership } from './runtimeOwnership';
+import { sandboxLabels } from './runtimeOwnership';
 
 // summarizeForNote imported from @/shared/utils/text
 
@@ -38,13 +38,6 @@ export class SidecarManager {
         if (!session.containerId) {
             throw new Error(`Session ${session.id} does not have a primary container.`);
         }
-        const admission = readCloudAdmissionRuntimeOwnership(session);
-        if (admission.runId && admission.admissionEpoch) {
-            // The current minimum-progress bundle accounts for the primary plus
-            // one worker, not an unbounded extra Docker sidecar. Keep this
-            // dormant path fail-closed until sidecars acquire their own lease.
-            throw new Error('cloud_sidecar_capacity_not_reserved');
-        }
 
         const sidecarName = options.name ?? this.buildSidecarName(session.id);
         const resolvedProfile = await (async () => {
@@ -74,7 +67,7 @@ export class SidecarManager {
                 toolpack: options.toolpack,
                 capabilityProfile: options.capabilityProfile,
                 labels: {
-                    ...buildAdmissionRuntimeLabels(session, 'sidecar'),
+                    ...sandboxLabels(session, 'sidecar'),
                     'nullai.container-scope': session.coordination?.role === 'worker' ? 'session' : 'run',
                     'nullai.created-at': Date.now().toString(),
                 },

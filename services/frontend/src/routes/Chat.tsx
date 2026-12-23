@@ -1,3 +1,3 @@
-import { AssistantChatRoute } from '@modules/chat';
+import { AssistantRoute } from '@modules/chat';
 
-export default AssistantChatRoute;
+export default AssistantRoute;

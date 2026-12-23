@@ -24,7 +24,7 @@ export interface IdentityBandStat {
 }
 
 export interface IdentityBandProps {
-  /** Brand glyph naming what this is — an organization, a scope, a runner. */
+  /** Brand glyph naming what this is — an organization, a scope, an asset. */
   glyph?: CellIconName;
   name: React.ReactNode;
   /** The identifier or one-line placement, rendered mono. */

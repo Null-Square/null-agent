@@ -1,26 +1,18 @@
-import type { ComplianceFrameworkKey, ImpactTolerance } from '@/modules/security-ops/types';
+import type { TargetProofMethod } from '@null-ai/contracts';
 
+/** What the person typed. Saved with the progress, so setup goes on where they left it. */
 export type SetupFormData = {
   orgName: string;
-  operationalContext: string;
-  scopeName: string;
-  mission: string;
-  impactTolerance: ImpactTolerance;
-  complianceFrameworks: ComplianceFrameworkKey[];
-  targetType: 'domain' | 'cidr';
+  /** The website as it was typed. */
   targetValue: string;
-  domainVerificationMethod: 'dns_txt' | 'http_well_known';
-  isTargetVerified: boolean;
+  domainVerificationMethod: TargetProofMethod;
 };
 
-export type OnboardingProgress = {
+export interface OnboardingProgress {
   version: 1;
   lastCompletedStep: number;
   formData: SetupFormData;
   scopeId: string | null;
   targetId: string | null;
-  targetSnapshot: string;
   updatedAt: string;
-};
-
-export type UpdateSetupFormData = (updates: Partial<SetupFormData>) => void;
+}

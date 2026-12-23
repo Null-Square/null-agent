@@ -1,5 +1,5 @@
 import CronExpressionParser from 'cron-parser';
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, lte, notExists, notInArray, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '@/db/client';
 import {
@@ -14,12 +14,13 @@ import {
   type TriggerConfig,
   type RunTrigger,
 } from '@/db/schema';
+import { AuditService } from '@/domains/security-ops/audit/AuditService';
+import { recordAudit } from '@/domains/security-ops/audit/recordAudit';
+import { NotificationType, notifyInApp } from '@/domains/platform/notifications/notificationService';
 import { isComplianceFrameworkKey } from '@/domains/security-ops/compliance/profile';
+import { RUN_REPLAN_BLOCKED_STATUSES } from '@/domains/security-ops/runs/lifecyclePredicates';
+import type { RunPrerequisiteWarning } from '@/domains/security-ops/runs/RunLifecycleHelpers';
 import { AppError, ERROR_CODES, toAppError } from '@/shared/errors';
-import {
-  normalizeExecutionTarget,
-  type ExecutionTarget,
-} from '@/domains/security-ops/runs/executionTargets';
 import type { ComplianceFrameworkKey, ModelCategory } from '@null-ai/contracts';
 import type { ExecutionSelection } from '@/domains/agent-brain/domain/runtime/ExecutionRuntimeRegistry';
 
@@ -44,7 +45,6 @@ export type AutomationRunExecutor = (params: {
   modelCategory?: ModelCategory | null;
   workflowDiscipline?: AutomationWorkflowDiscipline;
   complianceFrameworkKey?: ComplianceFrameworkKey | null;
-  executionTarget?: ExecutionTarget;
   trigger: RunTriggerType;
   vars?: Record<string, unknown>;
   executionSelection?: ExecutionSelection;
@@ -58,12 +58,17 @@ export type AutomationRunExecutor = (params: {
     createdAt: Date;
   };
   sessionId: string | null;
+  /** What the assessment leaves out, or may not find. */
+  warnings?: RunPrerequisiteWarning[];
 }>;
 
 type AutomationServiceDeps = {
   db: DatabaseClient;
   runExecutor?: AutomationRunExecutor;
+  notify?: typeof notifyInApp;
 };
+
+type AutomationStart = Awaited<ReturnType<AutomationRunExecutor>>;
 
 type AutomationScopeAssignment = {
   id: string;
@@ -87,7 +92,6 @@ export type AutomationListItem = {
   modelCategory: ModelCategory | null;
   workflowDiscipline: AutomationWorkflowDiscipline;
   complianceFrameworkKey: ComplianceFrameworkKey | null;
-  executionTarget: ExecutionTarget;
   goal: string;
   triggerType: AutomationTriggerType;
   triggerConfig: TriggerConfig;
@@ -277,7 +281,6 @@ const toEventType = (value: unknown): AutomationEventType => {
   if (value === 'risk_state_changed') return value;
   if (value === 'run_completed') return value;
   if (value === 'asset_discovered') return value;
-  if (value === 'runner_offline') return value;
   throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Invalid event type');
 };
 
@@ -353,19 +356,22 @@ const buildTriggerReason = (
   return `Automation (${triggerType})`;
 };
 
-const classifyDeferredRunnerReason = (error: AppError): string | null => {
-  if (error.code !== ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED) {
-    return null;
-  }
+/** Causes that pass without anyone doing something: too many assessments at once, a fault of ours. */
+const passesByItself = (error: AppError): boolean =>
+  error.code === ERROR_CODES.RESOURCE_LIMIT_REACHED || error.httpStatus >= 500;
 
-  const reason = typeof error.context?.reason === 'string' ? error.context.reason : null;
-  if (reason === 'RUNNER_OFFLINE' || reason === 'RUNNER_NOT_ASSIGNED' || reason === 'RUNNER_INCOMPATIBLE') {
-    return 'runner_unavailable';
-  }
-  return null;
-};
+const RETRY_SOON_MIN_MS = 5 * 60_000;
+const RETRY_SOON_SPREAD_MS = 5 * 60_000;
+const soonAfter = (now: Date): Date =>
+  new Date(now.getTime() + RETRY_SOON_MIN_MS + Math.random() * RETRY_SOON_SPREAD_MS);
+
+/** An internal error's own words stay in the server log. */
+const describeStartFailure = (error: AppError): string =>
+  error.httpStatus < 500 ? error.message : 'Something went wrong inside Null AI. The server log has the details.';
 
 export class AutomationService {
+  private readonly startingNow = new Map<string, Promise<AutomationStart>>();
+
   constructor(private readonly deps: AutomationServiceDeps) {}
 
   async countAutomations(orgId: string): Promise<number> {
@@ -388,7 +394,6 @@ export class AutomationService {
       modelCategory?: ModelCategory | null;
       workflowDiscipline?: AutomationWorkflowDiscipline;
       complianceFrameworkKey?: ComplianceFrameworkKey | null;
-      executionTarget?: ExecutionTarget;
       goal: string;
       triggerType: AutomationTriggerType;
       triggerConfig: unknown;
@@ -404,7 +409,8 @@ export class AutomationService {
       throw new AppError(ERROR_CODES.VALIDATION_MISSING_REQUIRED, 'goal is required');
     }
 
-    const scopeAssignment = await this.assertScopeOwned(orgId, params.scopeId);
+    const isActive = params.isActive ?? true;
+    const scopeAssignment = await this.assertScopeOwned(orgId, params.scopeId, isActive ? 'active' : undefined);
 
     const triggerType = toTriggerType(params.triggerType);
     const triggerConfig = parseTriggerConfig(triggerType, params.triggerConfig);
@@ -413,8 +419,6 @@ export class AutomationService {
       params.complianceFrameworkKey,
       scopeAssignment,
     );
-    const executionTarget = normalizeExecutionTarget(params.executionTarget);
-    const isActive = params.isActive ?? true;
     const now = new Date();
     const nextRunAt = isActive ? this.calculateNextRunAt(triggerConfig) : null;
 
@@ -429,7 +433,6 @@ export class AutomationService {
         modelCategory: params.modelCategory ?? null,
         workflowDiscipline: workflow.workflowDiscipline,
         complianceFrameworkKey: workflow.complianceFrameworkKey,
-        executionTarget,
         goal,
         triggerType,
         triggerConfig,
@@ -456,7 +459,6 @@ export class AutomationService {
       modelCategory: ModelCategory | null;
       workflowDiscipline: AutomationWorkflowDiscipline;
       complianceFrameworkKey: ComplianceFrameworkKey | null;
-      executionTarget: ExecutionTarget;
       goal: string;
       scopeId: string;
       isActive: boolean;
@@ -470,11 +472,12 @@ export class AutomationService {
       params.triggerConfig !== undefined
         ? parseTriggerConfig(triggerType, params.triggerConfig)
         : (existing.triggerConfig as TriggerConfig);
-    const executionTarget =
-      params.executionTarget !== undefined
-        ? normalizeExecutionTarget(params.executionTarget)
-        : normalizeExecutionTarget(existing.executionTarget);
-    const scopeAssignment = await this.assertScopeOwned(orgId, params.scopeId ?? existing.scopeId);
+    const isActive = params.isActive ?? existing.isActive;
+    const scopeAssignment = await this.assertScopeOwned(
+      orgId,
+      params.scopeId ?? existing.scopeId,
+      isActive ? 'active' : undefined,
+    );
     const workflow = resolveAutomationWorkflow(
       params.workflowDiscipline,
       params.complianceFrameworkKey,
@@ -485,7 +488,6 @@ export class AutomationService {
     if (params.goal !== undefined && params.goal.trim().length === 0) {
       throw new AppError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'goal cannot be empty');
     }
-    const isActive = params.isActive ?? existing.isActive;
     const shouldRecalcNextRun =
       params.triggerType !== undefined ||
       params.triggerConfig !== undefined ||
@@ -513,7 +515,6 @@ export class AutomationService {
               }
             : {}
         ),
-        ...(params.executionTarget !== undefined ? { executionTarget } : {}),
         ...(params.goal !== undefined ? { goal: params.goal.trim() } : {}),
         ...(params.triggerType !== undefined ? { triggerType } : {}),
         ...(params.triggerConfig !== undefined ? { triggerConfig } : {}),
@@ -595,6 +596,7 @@ export class AutomationService {
     const existing = await this.getAutomationRow(orgId, automationId);
     const triggerConfig = existing.triggerConfig as TriggerConfig;
     const nextIsActive = !existing.isActive;
+    if (nextIsActive) await this.assertScopeOwned(orgId, existing.scopeId, 'active');
     const now = new Date();
 
     await this.deps.db
@@ -609,21 +611,27 @@ export class AutomationService {
     return this.mapAutomationListItem(automationId, orgId);
   }
 
+  /** Two clicks are one start: a request that arrives during a start gets that start's assessment. */
   async triggerNow(
     orgId: string,
     automationId: string,
     executionSelection?: ExecutionSelection,
-  ): Promise<{
-    run: {
-      id: string;
-      displayId?: number | null;
-      status: string;
-      scopeId: string;
-      goal: string;
-      createdAt: Date;
-    };
-    sessionId: string | null;
-  }> {
+  ): Promise<AutomationStart> {
+    const key = `${orgId}:${automationId}`;
+    const starting = this.startingNow.get(key);
+    if (starting) return starting;
+
+    const start = this.startNow(orgId, automationId, executionSelection)
+      .finally(() => this.startingNow.delete(key));
+    this.startingNow.set(key, start);
+    return start;
+  }
+
+  private async startNow(
+    orgId: string,
+    automationId: string,
+    executionSelection?: ExecutionSelection,
+  ): Promise<AutomationStart> {
     if (!this.deps.runExecutor) {
       throw new AppError(ERROR_CODES.INTERNAL_CONFIGURATION, 'Automation execution is not available on this node');
     }
@@ -640,7 +648,6 @@ export class AutomationService {
       modelCategory: automation.modelCategory ?? null,
       workflowDiscipline: automation.workflowDiscipline,
       complianceFrameworkKey: automation.complianceFrameworkKey ?? null,
-      executionTarget: normalizeExecutionTarget(automation.executionTarget),
       trigger: 'manual',
       executionSelection,
     });
@@ -700,6 +707,10 @@ export class AutomationService {
     for (const automation of due) {
       try {
         const triggerConfig = automation.triggerConfig as TriggerConfig;
+        if (await this.hasUnfinishedRun(automation.id)) {
+          await this.skipTurn(automation, triggerConfig);
+          continue;
+        }
         const runTrigger: RunTriggerType = automation.triggerType === 'event' ? 'event' : 'scheduled';
         const result = await this.deps.runExecutor({
           orgId: automation.organizationId,
@@ -710,7 +721,6 @@ export class AutomationService {
           modelCategory: automation.modelCategory ?? null,
           workflowDiscipline: automation.workflowDiscipline,
           complianceFrameworkKey: automation.complianceFrameworkKey ?? null,
-          executionTarget: normalizeExecutionTarget(automation.executionTarget),
           trigger: runTrigger,
         });
 
@@ -739,39 +749,30 @@ export class AutomationService {
         });
 
         triggered += 1;
+        await recordAudit(new AuditService(this.deps.db), {
+          organizationId: automation.organizationId,
+          actorId: automation.id,
+          actorType: 'system',
+          action: 'run.created',
+          resourceType: 'run',
+          resourceId: result.run.id,
+          changes: {
+            after: {
+              scopeId: automation.scopeId,
+              goal: automation.goal,
+              trigger: runTrigger,
+              status: result.run.status,
+            },
+          },
+          metadata: { automationId: automation.id, automationName: automation.name },
+        });
       } catch (error) {
         const appErr = toAppError(error);
-        const deferredReason = classifyDeferredRunnerReason(appErr);
-        const message = appErr.message;
-        errors.push(`Automation ${automation.id}: ${message}`);
-
-        // Classify the failure and advance nextRunAt so the cron does not
-        // immediately retry. Permanent failures (credits, feature gate) use a
-        // 6-hour backoff; transient failures (concurrency cap) use 5–10 minutes.
-        const PERMANENT_CODES: string[] = [
-          ERROR_CODES.RESOURCE_CREDITS_EXHAUSTED,
-          ERROR_CODES.GATING_FEATURE_NOT_AVAILABLE,
-        ];
-        const isPermanent = PERMANENT_CODES.includes(appErr.code);
-        const backoffMs = isPermanent
-          ? 6 * 60 * 60 * 1000
-          : (5 + Math.floor(Math.random() * 6)) * 60 * 1000; // 5–10 min
-
-        const now = new Date();
-        const nextRunAt = new Date(now.getTime() + backoffMs);
+        errors.push(`Automation ${automation.id}: ${appErr.message}`);
         try {
-          await this.deps.db
-            .update(automations)
-            .set({
-              nextRunAt,
-              ...(deferredReason ? { deferredReason, deferredAt: now } : {}),
-              ...(!deferredReason ? { deferredReason: null, deferredAt: null } : {}),
-              updatedAt: now,
-            })
-            .where(eq(automations.id, automation.id));
-        } catch (dbErr) {
-          const dbAppErr = toAppError(dbErr);
-          errors.push(`Automation ${automation.id}: failed to set backoff nextRunAt: ${dbAppErr.message}`);
+          await this.recordFailedStart(automation, appErr);
+        } catch (recordError) {
+          errors.push(`Automation ${automation.id}: could not record the failed start: ${toAppError(recordError).message}`);
         }
       }
     }
@@ -779,7 +780,80 @@ export class AutomationService {
     return { triggered, errors };
   }
 
+  private async hasUnfinishedRun(automationId: string): Promise<boolean> {
+    const [unfinished] = await this.deps.db
+      .select({ id: runs.id })
+      .from(automationRuns)
+      .innerJoin(runs, eq(runs.id, automationRuns.runId))
+      .where(and(eq(automationRuns.automationId, automationId), notInArray(runs.status, [...RUN_REPLAN_BLOCKED_STATUSES])))
+      .limit(1);
+    return Boolean(unfinished);
+  }
+
+  /**
+   * One assessment at a time per automation. A schedule waits for its next turn, so that nothing starts
+   * at an hour nobody chose; an interval or an event is looked at again in a few minutes.
+   */
+  private async skipTurn(automation: AutomationRow, triggerConfig: TriggerConfig): Promise<void> {
+    const now = new Date();
+    await this.deps.db
+      .update(automations)
+      .set({
+        nextRunAt: triggerConfig.type === 'scheduled' ? this.calculateNextRunAt(triggerConfig, now) : soonAfter(now),
+        deferredReason: 'The assessment it started before is not finished yet.',
+        deferredAt: automation.deferredAt ?? now,
+        updatedAt: now,
+      })
+      .where(eq(automations.id, automation.id));
+  }
+
+  /**
+   * An assessment that did not start says why, on the automation and once in the inbox. What passes by
+   * itself is tried again in a few minutes; anything else needs a person, so it waits for its next turn.
+   */
+  private async recordFailedStart(automation: AutomationRow, error: AppError): Promise<void> {
+    const now = new Date();
+    const reason = describeStartFailure(error);
+    await this.deps.db
+      .update(automations)
+      .set({
+        nextRunAt: passesByItself(error)
+          ? soonAfter(now)
+          : this.calculateNextRunAt(automation.triggerConfig as TriggerConfig, now),
+        deferredReason: reason,
+        deferredAt: automation.deferredAt ?? now,
+        updatedAt: now,
+      })
+      .where(eq(automations.id, automation.id));
+
+    const alreadyTold = automation.deferredReason === reason;
+    if (alreadyTold || error.code === ERROR_CODES.RESOURCE_LIMIT_REACHED) return;
+    await (this.deps.notify ?? notifyInApp)({
+      userId: automation.createdBy,
+      type: NotificationType.ACTION_REQUIRED,
+      title: `${automation.name} did not start`,
+      message: reason,
+      link: `/automations/${automation.id}`,
+      data: { automationId: automation.id },
+    });
+  }
+
+  /**
+   * Marks the automations that answer to this event as due. An automation answers only for its own
+   * scope, and never to an assessment that an event started: two automations, or one and itself, would
+   * otherwise keep each other going for ever.
+   */
   async evaluateEvent(orgId: string, event: SecurityOpsEvent): Promise<{ triggered: number }> {
+    const sourceRun = await this.getSourceRun(orgId, event.payload.runId);
+    if (sourceRun?.trigger === 'event') {
+      return { triggered: 0 };
+    }
+    const eventScopeId = sourceRun?.scopeId ?? event.payload.scopeId;
+    const startedByItself = sourceRun && this.deps.db
+      .select({ id: automationRuns.id })
+      .from(automationRuns)
+      .where(and(eq(automationRuns.automationId, automations.id), eq(automationRuns.runId, sourceRun.id)));
+
     const now = new Date();
     const rows = await this.deps.db
       .select()
@@ -789,6 +863,8 @@ export class AutomationService {
           eq(automations.organizationId, orgId),
           eq(automations.isActive, true),
           eq(automations.triggerType, 'event'),
+          typeof eventScopeId === 'string' ? eq(automations.scopeId, eventScopeId) : undefined,
+          startedByItself && notExists(startedByItself),
         ),
       );
 
@@ -818,34 +894,27 @@ export class AutomationService {
         continue;
       }
 
-      const sourceScopeIdRaw =
-        triggerConfig.eventType === 'run_completed' && typeof event.payload.scopeId === 'string'
-          ? event.payload.scopeId
-          : null;
-      const sourceScopeId = sourceScopeIdRaw?.trim() || null;
-      if (sourceScopeId) {
-        const [scope] = await this.deps.db
-          .select({ id: scopes.id })
-          .from(scopes)
-          .where(and(eq(scopes.id, sourceScopeId), eq(scopes.organizationId, orgId)))
-          .limit(1);
-        if (!scope) {
-          continue;
-        }
-      }
-
       await this.deps.db
         .update(automations)
-        .set({
-          ...(sourceScopeId ? { scopeId: sourceScopeId } : {}),
-          nextRunAt: now,
-          updatedAt: now,
-        })
+        .set({ nextRunAt: now, updatedAt: now })
         .where(eq(automations.id, automation.id));
       triggered += 1;
     }
 
     return { triggered };
+  }
+
+  private async getSourceRun(
+    orgId: string,
+    runId: unknown,
+  ): Promise<{ id: string; scopeId: string; trigger: RunTrigger } | undefined> {
+    if (typeof runId !== 'string') return undefined;
+    const [run] = await this.deps.db
+      .select({ id: runs.id, scopeId: runs.scopeId, trigger: runs.trigger })
+      .from(runs)
+      .where(and(eq(runs.id, runId), eq(runs.organizationId, orgId)))
+      .limit(1);
+    return run;
   }
 
   private async getFindingConfidenceScore(orgId: string, findingId: string): Promise<number | null> {
@@ -891,15 +960,24 @@ export class AutomationService {
     return row;
   }
 
-  private async assertScopeOwned(orgId: string, scopeId: string): Promise<AutomationScopeAssignment> {
+  /** `active` asks for more: an automation may be edited while its scope is archived, not switched on. */
+  private async assertScopeOwned(
+    orgId: string,
+    scopeId: string,
+    requirement?: 'active',
+  ): Promise<AutomationScopeAssignment> {
     const [scope] = await this.deps.db
-      .select({ id: scopes.id, complianceFrameworks: scopes.complianceFrameworks })
+      .select({ id: scopes.id, status: scopes.status, complianceFrameworks: scopes.complianceFrameworks })
       .from(scopes)
       .where(and(eq(scopes.id, scopeId), eq(scopes.organizationId, orgId)))
       .limit(1);
 
     if (!scope) {
       throw new AppError(ERROR_CODES.RESOURCE_NOT_FOUND, 'Scope not found');
+    }
+    if (requirement === 'active' && scope.status === 'archived') {
+      const message = 'This automation\'s scope is archived. Restore the scope before you turn the automation on.';
+      throw new AppError(ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, message, { userMessage: message });
     }
 
     return {
@@ -938,7 +1016,6 @@ export class AutomationService {
       complianceFrameworkKey: row.automation.workflowDiscipline === 'compliance'
         ? parseComplianceFrameworkKey(row.automation.complianceFrameworkKey)
         : null,
-      executionTarget: normalizeExecutionTarget(row.automation.executionTarget),
       goal: row.automation.goal,
       triggerType: toTriggerType(row.automation.triggerType),
       triggerConfig: row.automation.triggerConfig as TriggerConfig,

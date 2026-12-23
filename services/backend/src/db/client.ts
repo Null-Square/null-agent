@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import '@/config/loadDotenv';
 import { loadAppConfig } from '@/config/configSchema';
 import { DB_HEALTH_CHECK_MS } from '@/config/timeouts';
+import { logger } from '@/shared/logger';
 import * as schema from './schema';
 
 const env = loadAppConfig(process.env);
@@ -10,6 +11,12 @@ const env = loadAppConfig(process.env);
 const pool = new Pool({
   connectionString: env.DATABASE_URL,
   max: Number(env.DB_POOL_MAX ?? 10),
+});
+
+// A restart of the database ends the idle connections. The pool opens new ones for the next query, so this is not
+// a reason to stop the server, which an 'error' event without a listener would do.
+pool.on('error', (error) => {
+  logger.warn({ err: error }, 'The database closed a connection');
 });
 
 export const db = drizzle(pool, { schema });

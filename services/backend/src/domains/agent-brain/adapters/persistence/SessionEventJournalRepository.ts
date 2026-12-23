@@ -114,6 +114,14 @@ export class SessionEventJournalRepository implements SessionEventJournalPort {
       }));
       const rows = await tx.insert(agentSessionEvents).values(values).returning();
       await this.projectTranscript(tx, input.sessionId, input.events);
+      // Whoever reads the session after a restart finds the plan in its row, so the row follows the journal.
+      const planChange = input.events.filter((event) => event.eventType === 'plan.changed').at(-1);
+      if (planChange) {
+        await tx
+          .update(agentSessions)
+          .set({ plan: (planChange.payload as { plan?: unknown }).plan ?? [] })
+          .where(eq(agentSessions.id, input.sessionId));
+      }
       if (input.coordination) {
         const completionProjection = input.coordination.completeSession
           ? {

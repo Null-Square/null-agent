@@ -44,7 +44,6 @@ const makeRun = (overrides: Partial<Run> = {}): Run =>
     interactionType: 'plan_approval',
     awaitingPlanApproval: true,
     trigger: 'manual',
-    runnerId: null,
     findingsCount: 0,
     highSeverityCount: 0,
     startedAt: '2026-05-03T00:00:00.000Z',
@@ -67,7 +66,6 @@ const createWrapper =
 describe('run list lifecycle polling', () => {
   it('polls cached active runs and stops after the backend reports a terminal state', () => {
     expect(getRunListRefetchInterval([makeRun({ status: 'running' })])).toBe(5_000);
-    expect(getRunListRefetchInterval([makeRun({ status: 'queued' })])).toBe(5_000);
     expect(getRunListRefetchInterval([makeRun({ status: 'paused' })])).toBe(5_000);
     expect(getRunListRefetchInterval([makeRun({ status: 'failed' })])).toBe(false);
     expect(getRunListRefetchInterval([makeRun({ status: 'completed' })])).toBe(false);
@@ -255,7 +253,6 @@ describe('useRisksQuery', () => {
       id: 'finding-1',
       recordKind: 'finding',
       title: 'Cross-tenant export',
-      subtitle: 'Production',
       severity: 'critical',
       state: 'confirmed',
       assetValue: 'jobs.example.com',

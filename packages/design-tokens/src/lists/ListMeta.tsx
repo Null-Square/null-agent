@@ -34,7 +34,7 @@ export const ListMeta: React.FC<ListMetaProps> = ({ items, className }) => {
     >
       {facts.map((fact, index) => (
         <span key={index} className="flex items-center gap-2">
-          {index > 0 ? <span aria-hidden className="text-muted-foreground/40">·</span> : null}
+          {index > 0 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
           <span>{fact}</span>
         </span>
       ))}

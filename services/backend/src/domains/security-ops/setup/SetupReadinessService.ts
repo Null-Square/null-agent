@@ -256,9 +256,9 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
     rawNextBestActions.push(action({
       id: 'add_target',
       title: 'Add first target',
-      description: 'Add the first authorized domain or CIDR range to this scope.',
+      description: 'Add a domain, a public address or a private network this scope may test.',
       status: 'required',
-      href: '/setup',
+      href: `/scopes/${scope.id}`,
       prompt: 'Help me choose the first authorized target for this scope and explain what information you need.',
     }));
   }
@@ -266,9 +266,9 @@ export const buildSetupReadiness = (params: BuildSetupReadinessParams): SetupRea
     rawNextBestActions.push(action({
       id: 'verify_target',
       title: 'Verify target ownership',
-      description: 'Finish provider, DNS, HTTP file, or manual review verification before assessment.',
+      description: 'Nothing is tested until a DNS record or a file shows that you control the target.',
       status: 'required',
-      href: '/setup',
+      href: `/scopes/${scope.id}`,
       prompt: 'Explain the fastest safe way to verify the current scope target before testing begins.',
     }));
   }

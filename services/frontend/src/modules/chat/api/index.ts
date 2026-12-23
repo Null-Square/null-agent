@@ -3,7 +3,6 @@ export { useChatStreaming } from '@modules/chat/hooks/useChatStreaming';
 export { useSessionActions } from '@modules/sessions';
 export { useSessionLifecycle } from '@modules/chat/hooks/useSessionLifecycle';
 export { useDerivedSessionTitle } from '@modules/chat/hooks/useDerivedSessionTitle';
-export { useStarterPrompt } from '@modules/chat/hooks/useStarterPrompt';
 export { useStreamCoalescer } from '@modules/chat/hooks/useStreamCoalescer';
 export {
   assistantChatSessionsQueryKey,
@@ -16,6 +15,7 @@ export {
   setupReadinessQueryKey,
   uploadScopeDocument,
   useDismissSetupRecommendationMutation,
+  useMissingTarget,
   useSetupReadinessQuery,
   type SetupRecommendationSurface,
   type SetupReadinessAction,

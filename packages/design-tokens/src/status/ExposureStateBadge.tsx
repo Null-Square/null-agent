@@ -38,7 +38,7 @@ export function ExposureStateBadge({ state }: { state: string | null | undefined
 
   // `verifying` is genuinely live, so it is the one state that blinks.
   return (
-    <StatusPill tone={config.tone} pulse={normalized === 'verifying'}>
+    <StatusPill tone={config.tone}>
       {config.label}
     </StatusPill>
   );

@@ -15,16 +15,15 @@ import App from './App.tsx';
 import './index.css';
 import { metrics } from '@shared/lib/metrics';
 import { purgeLegacyChatStorage } from '@modules/chat/lib/legacyChatStorage';
-import { claimOwnerKeyFromLink } from '@modules/auth/api/ownerLink';
+import { takeOwnerKeyFromLink } from '@modules/auth/api/ownerLink';
 
 // Reclaims the origin quota an earlier build's chat transcripts still hold.
 purgeLegacyChatStorage();
 
-// The printed link carries the owner key in its fragment: trade it for the cookie before the app asks
-// the backend anything.
-void claimOwnerKeyFromLink().finally(() => {
-  createRoot(document.getElementById('root')!).render(<App />);
-});
+// The printed link carries the owner key in its fragment: out of the address before anything renders.
+takeOwnerKeyFromLink();
+
+createRoot(document.getElementById('root')!).render(<App />);
 
 // Mark time-to-interactive after initial render
 metrics.trackTTI();

@@ -1,14 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { themeWipe } from '../themeWipe';
 
-/**
- * The theme: one component, beside the wipe it drives.
- *
- * Both selectors are stamped: `base.css` binds the light palette to
- * `[data-theme="light"], .light-mode`, so setting one and not the other leaves
- * half the rules unmatched depending on which the consumer happened to write.
- */
+/** Which theme the app is in, as `data-theme` on the root element. `base.css` has the colours of both. */
 
 export type Theme = 'dark' | 'light';
 
@@ -37,9 +31,9 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
   const isWiping = useRef(false);
 
-  useEffect(() => {
+  // Before the first paint, or a light page would flash black.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.body.classList.toggle('light-mode', theme === 'light');
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 

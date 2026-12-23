@@ -5,6 +5,7 @@ import { OrphanContainerReaper, SANDBOX_LABEL } from '@/domains/agent-brain/adap
 const createMockDocker = () => ({
   listByLabel: vi.fn(),
   destroy: vi.fn(),
+  removeUnusedFolderVolumes: vi.fn().mockResolvedValue(0),
 });
 
 // Mock SessionRepository
@@ -35,6 +36,16 @@ describe('OrphanContainerReaper', () => {
       expect(result.reaped).toBe(0);
       expect(mockDocker.listByLabel).toHaveBeenCalledWith(SANDBOX_LABEL, 'true');
       expect(mockDocker.destroy).not.toHaveBeenCalled();
+    });
+
+    it('removes the volumes of removed containers, and carries on when that fails', async () => {
+      mockDocker.listByLabel.mockResolvedValue([]);
+      mockDocker.removeUnusedFolderVolumes.mockRejectedValue(new Error('docker is busy'));
+
+      const result = await reaper.reapOrphans();
+
+      expect(mockDocker.removeUnusedFolderVolumes).toHaveBeenCalledWith(10 * 60 * 1000);
+      expect(result.errors).toBe(0);
     });
 
     it('should keep containers with active sessions', async () => {

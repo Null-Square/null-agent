@@ -4,15 +4,16 @@ import type { ToolImpl } from '@/domains/agent-brain/application/tools/runtime/T
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import type { ToolModuleDefinition } from '@/domains/agent-brain/application/tools/types';
 import type { SessionState } from '@/domains/agent-brain/domain/types';
-import * as fs from 'fs/promises';
 import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import { createHash } from 'crypto';
-import type { Locator, Page } from 'playwright-core';
+import type { BrowserContext, Locator, Page } from 'playwright-core';
 import {
   BrowserUnavailableError,
   browserSessionManager,
   redactHeaders,
   type BrowserConsoleEntry,
+  type BrowserLaunchOptions,
   type BrowserNetworkEntry,
   type BrowserSession,
 } from '../runtime/browserSessionManager';
@@ -27,14 +28,8 @@ import {
   type BrowserChallengeClassification,
 } from '../runtime/browserChallengeClassifier';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
-import {
-  isScopeRunnerBinding,
-  resolveRunnerSessionBinding,
-  resolveRunnerWorkspaceKey,
-} from '@/domains/security-ops/runners/runnerSession';
-import { remoteExecAdapter } from '@/domains/security-ops/runners/RemoteExecAdapter';
 import { registerToolContract } from '@/domains/agent-brain/application/tools/ToolContractRegistry';
-import { findCloudBlockedNetworkTargetInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
+import { describeOutOfReach, findOutOfReachHostInUrl } from '@/domains/security-ops/scopes/networkTargetPolicy';
 import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 import { db } from '@/db/client';
 
@@ -220,22 +215,11 @@ const ensureSandboxContainer = async (
   return { containerId, session: current };
 };
 
-const rejectBlockedCloudBrowserUrl = (
+const refuseOutOfReach = (
   url: string,
 ): { ok: false; data: { success: false; error: string } } | null => {
-  const blockedTarget = findCloudBlockedNetworkTargetInUrl(url);
-  if (!blockedTarget) {
-    return null;
-  }
-  return {
-    ok: false,
-    data: {
-      success: false,
-      error:
-        `Cloud execution cannot target private or reserved network addresses (${blockedTarget}). ` +
-        'Select an attached private runner for internal CIDR assessment.',
-    },
-  };
+  const outOfReach = findOutOfReachHostInUrl(url);
+  return outOfReach ? { ok: false, data: { success: false, error: describeOutOfReach([outOfReach]) } } : null;
 };
 
 type PageState = {
@@ -372,6 +356,27 @@ const buildBrowserArtifactPath = (input: {
   };
 };
 
+/**
+ * Every browser artifact is written here. Playwright's own `path` options are not used: they follow a
+ * link that the sandbox left in the workspace.
+ */
+const writeArtifactFile = async (absolutePath: string, content: string | Buffer): Promise<void> => {
+  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+  await fs.writeFile(absolutePath, content);
+};
+
+/** Playwright only hands a trace over as a file, so it goes through a folder of this process. */
+const stopTracing = async (context: BrowserContext): Promise<Buffer> => {
+  const folder = await fs.privateFolder('null-ai-trace');
+  try {
+    const file = path.join(folder, 'trace.zip');
+    await context.tracing.stop({ path: file });
+    return await fs.readFile(file);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+};
+
 const writeJsonArtifact = async (input: {
   workspaceDir: string;
   category: string;
@@ -393,8 +398,7 @@ const writeJsonArtifact = async (input: {
     extension: 'json',
   });
   const content = `${JSON.stringify(input.value, null, 2)}\n`;
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  await fs.writeFile(artifact.absolutePath, content, 'utf8');
+  await writeArtifactFile(artifact.absolutePath, content);
   return {
     artifact_path: artifact.workspacePath,
     relative_path: artifact.relativePath,
@@ -657,13 +661,12 @@ const captureScreenshotArtifact = async (input: {
     fallbackLabel: 'screenshot',
     extension: 'png',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
   const maskedSensitive = input.maskSensitive !== false;
   const buffer = await input.page.screenshot({
-    path: artifact.absolutePath,
     fullPage: input.fullPage === true,
     ...(maskedSensitive ? { mask: [input.page.locator(SENSITIVE_FIELD_SELECTOR)] } : {}),
   });
+  await writeArtifactFile(artifact.absolutePath, buffer);
   const dimensions = parsePngDimensions(buffer);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
@@ -774,9 +777,9 @@ const saveStorageStateArtifact = async (input: {
     fallbackLabel: 'storage-state',
     extension: 'json',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  const state = await input.session.context.storageState({ path: artifact.absolutePath });
-  const raw = await fs.readFile(artifact.absolutePath);
+  const state = await input.session.context.storageState();
+  const raw = Buffer.from(JSON.stringify(state, null, 2), 'utf8');
+  await writeArtifactFile(artifact.absolutePath, raw);
   const summary = summarizeStorageState(state);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
@@ -881,10 +884,9 @@ const stopTraceArtifact = async (input: {
     fallbackLabel: 'trace',
     extension: 'zip',
   });
-  await fs.mkdir(path.dirname(artifact.absolutePath), { recursive: true });
-  await input.session.context.tracing.stop({ path: artifact.absolutePath });
+  const raw = await stopTracing(input.session.context);
   input.session.traceActive = false;
-  const raw = await fs.readFile(artifact.absolutePath);
+  await writeArtifactFile(artifact.absolutePath, raw);
   return buildSuccess(input.action, {
     artifact_path: artifact.workspacePath,
     relative_path: artifact.relativePath,
@@ -1148,8 +1150,7 @@ const captureExchangeArtifact = async (input: {
   const relativePath = `${BROWSER_EXCHANGE_DIR}/${id}.json`;
   const absolutePath = normalizeWorkspaceFilePath(input.workspaceDir, relativePath);
   const content = `${JSON.stringify(record, null, 2)}\n`;
-  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-  await fs.writeFile(absolutePath, content, 'utf8');
+  await writeArtifactFile(absolutePath, content);
 
   return buildSuccess(input.action, {
     evidence_ref: `${BROWSER_EXCHANGE_REFERENCE_PREFIX}${id}`,
@@ -1191,16 +1192,6 @@ export const BrowserAction: ToolImpl = {
         }
 
         try {
-          const currentBoundary = ctx.scopeId
-            ? await scopeBoundaryService.getBoundaryByScopeId(ctx.scopeId)
-            : null;
-          const remoteScopeBoundary = currentBoundary
-            ? {
-                rulesDigest: currentBoundary.rulesDigest,
-                roots: currentBoundary.roots,
-                exclusions: currentBoundary.exclusions,
-              }
-            : undefined;
           const authorizeRequest = ctx.scopeId
             ? async (request: { url: string }) => {
                 try {
@@ -1225,44 +1216,12 @@ export const BrowserAction: ToolImpl = {
               };
             }
           }
-          const boundSession = getSessionFromContext(ctx);
-          const runnerBinding = boundSession ? resolveRunnerSessionBinding(boundSession) : null;
-          if (runnerBinding && isScopeRunnerBinding(runnerBinding) && runnerBinding.runnerId) {
-            try {
-              const data = await remoteExecAdapter.browserAction({
-                runnerId: runnerBinding.runnerId,
-                sessionId: ctx.sessionId,
-                workspaceKey: boundSession ? resolveRunnerWorkspaceKey(boundSession) : undefined,
-                action,
-                payload: args as Record<string, unknown>,
-                ...(remoteScopeBoundary ? { scopeBoundary: remoteScopeBoundary } : {}),
-              });
-              return {
-                ok: data.success !== false,
-                data,
-              };
-            } catch (error) {
-              const message = error instanceof Error ? error.message : 'runner browser action failed';
-              return {
-                ok: false,
-                data: {
-                  success: false,
-                  action,
-                  error: message.includes('unsupported action')
-                    ? `browser capability unavailable on this runner for action "${action}": ${message}`
-                    : message,
-                },
-              };
-            }
-          }
 
           switch (action) {
             case 'launch': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const sandbox = await ensureSandboxContainer(ctx);
               const proxyUrl = resolveBrowserProxyUrl(sandbox.session);
               try {
@@ -1299,7 +1258,7 @@ export const BrowserAction: ToolImpl = {
             case 'load_state': {
               const statePath = await resolveStorageStateForLoad(ctx.workspaceDir, args.statePath);
               const rawState = await fs.readFile(statePath, 'utf8');
-              const parsedState = JSON.parse(rawState) as unknown;
+              const parsedState = JSON.parse(rawState) as BrowserLaunchOptions['storageState'];
               const summary = summarizeStorageState(parsedState);
               if (summary.cookie_count + summary.origin_count === 0) {
                 return {
@@ -1321,16 +1280,14 @@ export const BrowserAction: ToolImpl = {
                   data: { success: false, action, error: 'load_state requires url when no browser session is active' },
                 };
               }
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const sandbox = await ensureSandboxContainer(ctx);
               const proxyUrl = existing?.launchOptions.proxyUrl ?? resolveBrowserProxyUrl(sandbox.session);
               const session = await browserSessionManager.relaunch(ctx.sessionId, url, {
                 containerId: sandbox.containerId,
                 ...(proxyUrl ? { proxyUrl } : {}),
-                storageStatePath: statePath,
+                storageState: parsedState,
                 ...(authorizeRequest ? { authorizeRequest } : {}),
               });
               return {
@@ -1354,10 +1311,8 @@ export const BrowserAction: ToolImpl = {
           switch (action) {
             case 'navigate': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
               return { ok: true, data: buildSuccess(action, await extractPageState(page)) };
             }
@@ -1532,10 +1487,8 @@ export const BrowserAction: ToolImpl = {
 
             case 'capture_exchange': {
               const url = requireString(args.url, 'url');
-              if (runnerBinding?.executionTarget === 'cloud') {
-                const blocked = rejectBlockedCloudBrowserUrl(url);
-                if (blocked) return blocked;
-              }
+              const refused = refuseOutOfReach(url);
+              if (refused) return refused;
               const data = await captureExchangeArtifact({
                 session,
                 workspaceDir: ctx.workspaceDir,

@@ -53,3 +53,39 @@ describe('TurnErrorHandler prerequisite events', () => {
     expect(turnStream.raw).not.toHaveBeenCalledWith('error', expect.anything());
   });
 });
+
+describe('TurnErrorHandler: who interrupted the turn', () => {
+  const abortedBecauseOf = async (reason: string | undefined) => {
+    const sessionStore = {
+      get: vi.fn(),
+      setAsync: vi.fn(),
+      getCurrentTurn: vi.fn(() => ({ reason })),
+      markAbortEventEmittedAsync: vi.fn(),
+    };
+    const turnStream = { aborted: vi.fn(), done: vi.fn(), raw: vi.fn(), message: vi.fn() };
+    const error = new Error('This operation was aborted');
+    error.name = 'AbortError';
+
+    await new TurnErrorHandler({ sessionStore: sessionStore as never }).handleAbort({
+      sessionId: 'session-1',
+      error,
+      turnNumber: 2,
+      turnStream,
+      doneEmitted: false,
+    });
+
+    expect(turnStream.aborted).toHaveBeenCalledOnce();
+    expect(sessionStore.markAbortEventEmittedAsync).toHaveBeenCalledWith('session-1', turnStream.aborted.mock.calls[0][0]);
+    return turnStream.aborted.mock.calls[0][0];
+  };
+
+  it('does not blame the operator for a server that restarts', async () => {
+    await expect(abortedBecauseOf('application_shutdown')).resolves.toMatch(/server is restarting/);
+  });
+
+  it('says so when the operator stopped it', async () => {
+    await expect(abortedBecauseOf('aborted_by_user')).resolves.toBe('Aborted by operator.');
+    await expect(abortedBecauseOf(undefined)).resolves.toBe('Aborted by operator.');
+    await expect(abortedBecauseOf('constructor')).resolves.toBe('Aborted by operator.');
+  });
+});

@@ -231,7 +231,7 @@ describe('PreTurnChecks', () => {
       const checkScope = vi.fn().mockResolvedValue({
         verified: false,
         reason: 'unverified',
-        message: 'Verify target ownership for this scope before using the assistant.',
+        message: 'Verify a target of this scope before using the assistant.',
       });
       const checks = new PreTurnChecks({
         scopeVerificationPort: { checkScope },

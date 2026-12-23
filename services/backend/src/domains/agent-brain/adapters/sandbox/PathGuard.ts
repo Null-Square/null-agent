@@ -1,4 +1,4 @@
-import path from 'path';
+import { pathInside } from '@/shared/fs/workspaceFs';
 
 export class PathGuard {
   constructor(
@@ -7,14 +7,7 @@ export class PathGuard {
   ) {}
 
   private resolveSafe(root: string, target: string): string {
-    const normalized = target.replace(/^~\//, '');
-    const absolute = path.resolve(root, normalized);
-
-    if (!absolute.startsWith(root)) {
-      throw new Error('policy.path_outside_workspace');
-    }
-
-    return absolute;
+    return pathInside(root, target.replace(/^~\//, ''));
   }
 
   workspacePath(relativePath: string): string {

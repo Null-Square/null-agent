@@ -75,12 +75,13 @@ const buildRankingText = (args: Record<string, unknown>, ctx: ToolContext): stri
     ...normalizeStringArray(args.ntypes),
     ...normalizeStringArray(args.evidenceRefs),
     normalizeText(args.text),
-  ];
-  const session = getSessionFromContext(ctx);
-  if (typeof session?.extraContext === 'string') {
-    pieces.push(session.extraContext.slice(0, 4_000));
+  ].filter((piece): piece is string => Boolean(piece));
+  if (pieces.length > 0) {
+    return pieces.join('\n');
   }
-  return pieces.filter((piece): piece is string => typeof piece === 'string' && piece.length > 0).join('\n');
+  // The instructions of the session name many methods, even those that are off for this run. They say nothing
+  // about the mission that is asked for, so they count only when the caller described none.
+  return getSessionFromContext(ctx)?.extraContext?.slice(0, 4_000) ?? '';
 };
 
 const getLoadLimit = (ctx: ToolContext): number => {

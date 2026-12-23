@@ -42,8 +42,18 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 /** Suffixes that only resolve on a private network. */
 const NON_PUBLIC_SUFFIXES = new Set([
-  'local', 'localhost', 'internal', 'intranet', 'lan', 'home', 'corp', 'invalid', 'test', 'example',
+  'local', 'localhost', 'internal', 'intranet', 'lan', 'home', 'corp', 'lab', 'invalid', 'test', 'example',
 ]);
+
+/** A name nobody can own on the internet: a single word, or an ending that is not for sale. */
+export const isPrivateHostname = (hostname: string): boolean => {
+  const name = hostname.trim().toLowerCase();
+  if (!name || net.isIP(name) !== 0) return false;
+  const labels = name.split('.');
+  return labels.length === 1
+    || NON_PUBLIC_SUFFIXES.has(labels[labels.length - 1])
+    || name.endsWith('.home.arpa');
+};
 
 /**
  * Refused outright regardless of who asks. Government and military estates are

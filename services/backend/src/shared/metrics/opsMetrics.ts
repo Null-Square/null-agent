@@ -1,4 +1,3 @@
-import { recordCreditMissingOrganization } from './prometheusMetrics';
 
 type Sample = {
   at: number;
@@ -49,7 +48,7 @@ const counters = {
     network: 0,           // DNS, connection refused, etc.
     unknown: 0,           // Uncategorized errors
   } as Record<string, number>,
-  // Production Readiness Metrics (GPT 5.2 Milestone - Dec 2025)
+  // Recovery and retries
   resume: {
     enqueued: 0,
     success: 0,
@@ -74,11 +73,6 @@ const counters = {
     deleted: 0,
     errors: 0,
   },
-  creditMissingOrganizationId: {
-    credit_gate: 0,
-    pre_turn_checks: 0,
-    usage_recorder: 0,
-  } as Record<string, number>,
 };
 
 
@@ -226,9 +220,6 @@ export const opsMetrics = {
         recent: recent(store.automationGuards),
         counts: automationCounts,
       },
-      creditMissingOrganizationId: {
-        counts: { ...counters.creditMissingOrganizationId },
-      },
     };
   },
   recordSessionHydration(ms: number, count: number, truncated: boolean = false, status: string = 'ok') {
@@ -253,15 +244,6 @@ export const opsMetrics = {
       status: `${status}:pending:${pendingSteps}`,
       retryCount,
       pendingSteps,
-    });
-  },
-  recordCreditMissingOrganizationId(source: 'credit_gate' | 'pre_turn_checks' | 'usage_recorder', sessionId?: string) {
-    counters.creditMissingOrganizationId[source] = (counters.creditMissingOrganizationId[source] ?? 0) + 1;
-    recordCreditMissingOrganization(source);
-    push(store.sessionConflicts, {
-      at: Date.now(),
-      ms: 0,
-      status: `credit_missing_org:${source}${sessionId ? `:${sessionId}` : ''}`,
     });
   },
 
@@ -391,7 +373,7 @@ export const opsMetrics = {
   },
 
   // ============================================================================
-  // Production Readiness Metrics (GPT 5.2 Milestone - Dec 2025)
+  // Recovery and retries
   // ============================================================================
 
   /** Record a durable session recovery claim. */
@@ -464,7 +446,6 @@ export const opsMetrics = {
       lostOwnership: counters.lostOwnership,
       nextAttempt: { ...counters.nextAttempt },
       retention: { ...counters.retention },
-      creditMissingOrganizationId: { ...counters.creditMissingOrganizationId },
     };
   },
 };

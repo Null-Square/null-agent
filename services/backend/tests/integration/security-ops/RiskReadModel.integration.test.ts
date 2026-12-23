@@ -10,6 +10,7 @@ import {
   findings,
   inventoryComponents,
   organizations,
+  scopes,
   users,
 } from '@/db/schema';
 import {
@@ -201,5 +202,56 @@ maybeDescribe('Risk read model (integration)', () => {
       byState: { potential: 1, confirmed: 1 },
       openBySeverity: { high: 2 },
     });
+  });
+
+  it('cuts a very long list at its least important end, and still counts all of it', async () => {
+    if (skip || !harness) return;
+    const database = harness.db as any;
+    const userId = randomUUID();
+    const slug = `risk-long-${randomUUID().slice(0, 8)}`;
+    await database.insert(users).values({ id: userId, email: `${slug}@example.com`, password_hash: 'x' });
+    const [organization] = await database
+      .insert(organizations)
+      .values({ name: 'Long List Org', slug })
+      .returning({ id: organizations.id });
+    const [scope] = await database
+      .insert(scopes)
+      .values({ organizationId: organization.id, name: 'Long list' })
+      .returning({ id: scopes.id });
+
+    const lastYear = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+    const risk = (title: string, overrides: Record<string, unknown> = {}) => ({
+      organizationId: organization.id,
+      scopeId: scope.id,
+      userId,
+      title,
+      severity: 'info',
+      summary: 'Summary',
+      dedupeKey: `${slug}-${title}`,
+      ...overrides,
+    });
+    await database.insert(findings).values([
+      risk('Old and critical', { severity: 'critical', lastSeenAt: lastYear }),
+      risk('Old and high', { severity: 'high', cvssScore: 7.5, lastSeenAt: lastYear }),
+      risk('Old and higher', { severity: 'high', cvssScore: 8.8, lastSeenAt: lastYear }),
+      risk('Fixed and critical', { severity: 'critical', state: 'resolved' }),
+    ]);
+    const notes = Array.from({ length: 2_100 }, (_, index) => risk(`Note ${index}`));
+    for (let start = 0; start < notes.length; start += 700) {
+      await database.insert(findings).values(notes.slice(start, start + 700));
+    }
+
+    const { risks, summary } = await new RiskReadModelService(new DrizzleRiskSourceReader(database)).read({
+      organizationId: organization.id,
+      scopeId: scope.id,
+      includeExposures: true,
+    });
+
+    expect(risks).toHaveLength(2_000);
+    expect(risks.slice(0, 3).map((row) => row.title)).toEqual([
+      'Old and critical', 'Old and higher', 'Old and high',
+    ]);
+    expect(risks.some((row) => row.title === 'Fixed and critical')).toBe(false);
+    expect(summary).toMatchObject({ total: 2_104, open: 2_103, openBySeverity: { critical: 1, high: 2, info: 2_100 } });
   });
 });

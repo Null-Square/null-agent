@@ -76,9 +76,6 @@ export const DOCKER_INIT_DELAY_MS = 2_000;
 /** PDF generation page load timeout (ms) */
 export const PDF_PAGE_LOAD_MS = 30_000;
 
-/** PDF font/asset loading delay (ms) */
-export const PDF_ASSET_DELAY_MS = 1_000;
-
 // ============================================================================
 // LLM / AI
 // ============================================================================
@@ -237,7 +234,6 @@ export const TIMEOUTS = {
   
   // PDF
   PDF_PAGE_LOAD_MS,
-  PDF_ASSET_DELAY_MS,
   
   // LLM
   LLM_REQUEST_MS,

@@ -19,7 +19,7 @@ import {
 const fullyEquipped: RunExecutionCapabilities = {
   hasCredentials: true,
   hasEvaluatorAccounts: true,
-  hasPrivateRunner: true,
+  hasPrivateNetwork: true,
 };
 
 describe('lead feasibility against a run\'s actual capabilities', () => {
@@ -46,10 +46,10 @@ describe('lead feasibility against a run\'s actual capabilities', () => {
       {
         hasCredentials: false,
         hasEvaluatorAccounts: false,
-        hasPrivateRunner: false,
+        hasPrivateNetwork: false,
         credentialAvailability: 'provisionable',
         evaluatorAccountAvailability: 'provisionable',
-        privateRunnerAvailability: 'blocked',
+        privateNetworkAvailability: 'blocked',
       },
     )).toEqual({
       actionable: true,
@@ -77,7 +77,7 @@ describe('lead feasibility against a run\'s actual capabilities', () => {
       NO_EXECUTION_CAPABILITIES,
     );
 
-    expect(result.missingCapabilities).toEqual(['private_runner']);
+    expect(result.missingCapabilities).toEqual(['private_network']);
   });
 
   it('calls an unauthenticated lead actionable with no capabilities at all', () => {

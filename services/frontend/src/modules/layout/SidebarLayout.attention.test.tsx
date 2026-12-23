@@ -4,7 +4,8 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
-import SidebarLayout, { APP_NAV_ITEMS } from './SidebarLayout';
+import SidebarLayout from './SidebarLayout';
+import { APP_NAV_ITEMS } from './navigation';
 
 /**
  * THE NAV DOT SAYS "THERE IS WORK HERE", AND IT HAS TO MEAN IT.
@@ -59,10 +60,12 @@ vi.mock('@modules/notifications/hooks/useNotificationStream', () => ({
 vi.mock('@shared/hooks/useLiveDataSync', () => ({
   useLiveDataSync: () => undefined,
 }));
+/* Needs a client too, and has its own test: ConnectionNotice.test.tsx. */
+vi.mock('./ui/ConnectionNotice', () => ({ ConnectionNotice: () => null }));
 vi.mock('@modules/notifications/ui/NotificationPanel', () => ({
   NotificationPanel: () => null,
 }));
-vi.mock('@modules/chat', () => ({ AssistantPanel: () => null }));
+vi.mock('@modules/chat', () => ({ AssistantButton: () => null, AssistantPanel: () => null }));
 
 const renderSidebar = (path = '/dashboard') =>
   render(

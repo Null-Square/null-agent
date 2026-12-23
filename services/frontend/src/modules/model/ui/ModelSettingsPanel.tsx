@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Code, ListSkeleton, SectionPanel, cn } from '@null-ai/design-tokens/ui';
-import { toApiError } from '@shared/lib/apiError';
+import { describeError } from '@shared/lib/apiError';
 import {
   useDisconnectModelMutation,
   useModelConnectionQuery,
@@ -61,8 +61,7 @@ export default function ModelSettingsPanel({ returnTo }: { returnTo: string }) {
           : { ok: false, text: result.message },
       );
     } catch (error) {
-      const apiError = toApiError(error);
-      setTest({ ok: false, text: apiError.userMessage || apiError.message || 'The model did not answer.' });
+      setTest({ ok: false, text: describeError(error) });
     }
   };
 
@@ -73,8 +72,7 @@ export default function ModelSettingsPanel({ returnTo }: { returnTo: string }) {
       await disconnect.mutateAsync();
       setChanging(false);
     } catch (error) {
-      const apiError = toApiError(error);
-      setActionError(apiError.userMessage || apiError.message || 'The model could not be disconnected.');
+      setActionError(describeError(error));
     }
   };
 

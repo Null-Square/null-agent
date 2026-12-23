@@ -78,7 +78,6 @@ describe('projectSessionExecutionReadModel', () => {
   it.each([
     ['awaiting_approval', 'waiting_approval'],
     ['credits_exhausted', 'waiting_credits'],
-    ['runner_unavailable', 'waiting_runner'],
     ['guard_exhausted', 'waiting_prerequisite'],
     ['provider_quota_exhausted', 'waiting_prerequisite'],
   ] as const)('maps prerequisite %s to %s', (blockedReason, condition) => {

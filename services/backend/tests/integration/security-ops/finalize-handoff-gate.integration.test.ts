@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
+import { eq } from 'drizzle-orm';
 
 import { setupTestDb } from '../../helpers/testDb';
 import { users, organizations, agentSessions, runs, runPhases } from '@/db/schema';
 import { RunPhaseRepository } from '@/domains/security-ops/runs/RunPhaseRepository';
+import { RunReportStateLoader } from '@/domains/security-ops/tools/reporting/RunReportStateLoader';
 import { isReportingHandoffRecorded } from '@/domains/agent-brain/adapters/tools/builtins/securityops';
 
 /**
@@ -45,7 +47,7 @@ maybeDescribe('finalize handoff gate — authoritative DB source (integration)',
   const seedReportingRun = async (params: {
     reportingHandoffRef: string | null;
     enumerationHandoffRef?: string | null;
-  }): Promise<{ runId: string; reportingPhaseId: string }> => {
+  }): Promise<{ runId: string; reportingPhaseId: string; userId: string; organizationId: string; scopeId: string }> => {
     const db = harness!.db as any;
 
     const userId = randomUUID();
@@ -119,7 +121,7 @@ maybeDescribe('finalize handoff gate — authoritative DB source (integration)',
       })
       .returning({ id: runPhases.id });
 
-    return { runId, reportingPhaseId };
+    return { runId, reportingPhaseId, userId, organizationId, scopeId };
   };
 
   itMaybe('accepts when the reporting phase recorded handoff_out_ref (flag-loss recovery)', async () => {
@@ -146,5 +148,43 @@ maybeDescribe('finalize handoff gate — authoritative DB source (integration)',
 
     const phases = await new RunPhaseRepository(harness!.db as any).listByRunId(runId);
     expect(isReportingHandoffRecorded(phases, reportingPhaseId)).toBe(false);
+  });
+
+  itMaybe('tells the report what the earlier phases planned and ran, helpers included', async () => {
+    const db = harness!.db as any;
+    const { runId, reportingPhaseId, userId, organizationId, scopeId } = await seedReportingRun({ reportingHandoffRef: null });
+    const job = (jobId: string, command: string) => ({ [jobId]: { jobId, command, status: 'completed', outcome: 'completed_with_results' } });
+    const step = (id: string, phase: string, skill: string) => ({
+      id, title: `${id}?`, status: 'pending', mission: { phase, question: `${id}?`, assignedSkills: [skill] },
+    });
+    const session = async (plan: unknown[], metadata: Record<string, unknown>): Promise<string> => {
+      const [{ id }] = await db
+        .insert(agentSessions)
+        .values({ userId, workspaceDir: `/tmp/finalize-gate-${randomUUID()}`, plan, metadata })
+        .returning({ id: agentSessions.id });
+      return id as string;
+    };
+
+    const tester = await session([step('map-ports', 'enumeration', 'network-mapping')], {
+      flags: { shellJobs: { ...job('job-1', 'nmap -Pn app.example.com'), ...job('job-2', 'ls -la') } },
+    });
+    await session([], {
+      coordination: { role: 'worker', parentSessionId: tester },
+      flags: { shellJobs: job('job-3', 'ffuf -u https://app.example.com/FUZZ -w words.txt') },
+    });
+    await session([], { flags: { shellJobs: job('job-4', 'nuclei -u https://other.example.com') } });
+    const reportPlan = [step('write-report', 'reporting', 'security-reporting')];
+    const reporter = await session(reportPlan, {});
+    await db.update(runPhases).set({ sessionId: reporter }).where(eq(runPhases.id, reportingPhaseId));
+    await harness!.pool.query('UPDATE run_phases SET session_id = $1 WHERE run_id = $2 AND ordinal = 1', [tester, runId]);
+
+    const state = await new RunReportStateLoader(db).buildReportState({
+      userId, organizationId, scopeId, runId, sessionId: reporter, plan: reportPlan as never, reportUnderWay: true,
+    });
+
+    expect(state.runCompletion.state).toBe('ready_for_finalization');
+    expect(state.coverage.plan).toMatchObject({ total: 2, completed: 2, pending: 0 });
+    expect(state.coverage.missionSkills).toEqual(['network-mapping', 'security-reporting']);
+    expect(state.coverage.scannerOutcomes.map((row) => row.jobId).sort()).toEqual(['job-1', 'job-3']);
   });
 });

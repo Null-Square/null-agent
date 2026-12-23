@@ -18,9 +18,12 @@ import { ExposureVerificationService } from '@/domains/security-ops/exposure/Exp
 import { ExposureMatchService } from '@/domains/security-ops/exposure/ExposureMatchService';
 import { assetInScopeClause } from '@/domains/security-ops/assets/assetScopeFilter';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
-import { AppError, ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
+import { AppError, ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import type { ExecutionSelection } from '@/domains/agent-brain/domain/runtime/ExecutionRuntimeRegistry';
+import { organizationOfRequest } from './organizationOfRequest';
+import { securityOpsAuditService } from '@/domains/security-ops/audit/securityOpsServices';
+import { auditRequest } from './auditRequest';
 
 const COMPONENT_CORRECTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -69,24 +72,14 @@ export function createExposureRouter(deps: {
     },
   });
 
-  const getOrgId = async (req: {
-    user?: { id: string };
-    organizationId?: string;
-  }): Promise<string> => {
-    if (req.organizationId) return req.organizationId;
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  };
+  const getOrgId = organizationOfRequest(orgService);
 
   const toIso = (value: Date | string | null | undefined): string | null =>
     value instanceof Date ? value.toISOString() : (value ?? null);
 
   router.get('/', requireCapability('threatwatch.read'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
       const { state, severity, scopeId } = req.query as Record<string, string | undefined>;
 
       if (scopeId && !UUID_RE.test(scopeId)) {
@@ -143,15 +136,13 @@ export function createExposureRouter(deps: {
         })),
       });
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[Exposure] Failed to list matches');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Failed to list matches');
     }
   });
 
   router.get('/:id', requireCapability('threatwatch.read'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
 
       const [match] = await db
         .select({
@@ -268,9 +259,7 @@ export function createExposureRouter(deps: {
         })),
       });
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[Exposure] Failed to load match');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Failed to load match');
     }
   });
 
@@ -283,7 +272,7 @@ export function createExposureRouter(deps: {
    */
   router.post('/:id/verify', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
       const userId = req.user?.id;
       if (!userId) {
         return sendApiError(res, {
@@ -299,11 +288,17 @@ export function createExposureRouter(deps: {
         matchId: req.params.id,
       });
 
+      if (!result.alreadyRunning) {
+        await auditRequest(securityOpsAuditService, req, orgId, {
+          action: 'exposure.check_started',
+          resourceType: 'exposure',
+          resourceId: req.params.id,
+          changes: { after: { runId: result.runId } },
+        });
+      }
       return res.status(result.alreadyRunning ? 200 : 202).json(result);
     } catch (error) {
-      const appError = toAppError(error);
-      logger.warn({ err: error, matchId: req.params.id }, '[Exposure] Verification request rejected');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Verification request rejected', { matchId: req.params.id });
     }
   });
 
@@ -317,7 +312,7 @@ export function createExposureRouter(deps: {
    */
   router.put('/:id/override', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
       const userId = req.user?.id;
       if (!userId) {
         return sendApiError(res, {
@@ -425,18 +420,29 @@ export function createExposureRouter(deps: {
         );
       }
 
+      await auditRequest(securityOpsAuditService, req, orgId, {
+        action: 'exposure.component_corrected',
+        resourceType: 'exposure',
+        resourceId: req.params.id,
+        changes: {
+          after: {
+            component: context.componentKey,
+            correction: action,
+            correctedVersion: override.correctedVersion,
+            reason,
+          },
+        },
+      });
       return res.json({ override, reconciliationPending });
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[Exposure] Failed to save component correction');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Failed to save component correction');
     }
   });
 
   /** Remove a component correction and re-evaluate its advisory matches. */
   router.delete('/:id/override', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
 
       const [context] = await db
         .select({
@@ -483,18 +489,24 @@ export function createExposureRouter(deps: {
         }
       }
 
+      if (removed.length > 0) {
+        await auditRequest(securityOpsAuditService, req, orgId, {
+          action: 'exposure.component_correction_removed',
+          resourceType: 'exposure',
+          resourceId: req.params.id,
+          changes: { before: { component: context.componentKey } },
+        });
+      }
       return res.json({ removed: removed.length > 0, reconciliationPending });
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[Exposure] Failed to remove component correction');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Failed to remove component correction');
     }
   });
 
   /** Close only this advisory match; the underlying inventory remains unchanged. */
   router.post('/:id/dismiss', requireCapability('threatwatch.verify'), async (req, res) => {
     try {
-      const orgId = await getOrgId(req as never);
+      const orgId = await getOrgId(req);
       const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
       if (reason.length < 3 || reason.length > 500) {
@@ -539,12 +551,16 @@ export function createExposureRouter(deps: {
         actorUserId: req.user?.id ?? null,
         note: reason,
       });
+      await auditRequest(securityOpsAuditService, req, orgId, {
+        action: 'exposure.dismissed',
+        resourceType: 'exposure',
+        resourceId: req.params.id,
+        changes: { after: { state: 'dismissed', reason } },
+      });
 
       return res.json({ id: req.params.id, state: 'dismissed' });
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[Exposure] Failed to dismiss match');
-      return sendApiError(res, { code: appError.code, message: appError.message, status: appError.httpStatus });
+      sendRouteError(res, error, 'Failed to dismiss match');
     }
   });
 

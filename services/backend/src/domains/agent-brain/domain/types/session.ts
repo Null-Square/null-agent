@@ -629,7 +629,7 @@ export type SessionStatus = ContractSessionStatus;
 /**
  * Derive SessionStatus from canonical state fields.
  *
- * CANONICAL STATE MODEL (Jan 2026):
+ * CANONICAL STATE MODEL:
  * - stateMachine.isProcessing(): true when API call or tool execution is in progress
  * - pendingApproval: set when tool requires approval
  * - blockedReason: durable block reason from DB (e.g., 'credits_exhausted')
@@ -731,7 +731,6 @@ export interface SessionState {
   timeline?: TimelineEntry[];
   /** Durable completion flag for automated runs with a persisted report artifact */
   completed?: boolean;
-  // REMOVED Dec 2025: archivedAt, deletedAt - archive feature unused
 
   // ============================================================================
   // MODEL CONTEXT CONFIGURATION (wired from DB, not hardcoded)
@@ -888,9 +887,8 @@ export type StreamEvent =
       data: { profileId: string; status: 'success' | 'failed'; error?: string };
     }
   | { type: 'warning'; data: { code: string; message: string } }
-  // P2 FIX (Dec 2025): Deadlock event for structured stop
   | { type: 'deadlock'; data: { tool: string; message: string } }
-  // Context overflow notification (Dec 2025): Warn user when history is trimmed
+  // Context overflow notification: Warn user when history is trimmed
   | {
       type: 'context_trimmed';
       data: {
@@ -901,7 +899,7 @@ export type StreamEvent =
         percentUsed: number;
       };
     }
-  // Real-time context estimate (Dec 2025): Live CTX bar updates before LLM call
+  // Real-time context estimate: Live CTX bar updates before LLM call
   | {
       type: 'context_estimate';
       data: {
@@ -911,7 +909,7 @@ export type StreamEvent =
         percentUsed: number;
       };
     }
-  // Context warning (Dec 2025): Alert user when approaching context limit
+  // Context warning: Alert user when approaching context limit
   | {
       type: 'context_warning';
       data: {
@@ -920,7 +918,7 @@ export type StreamEvent =
         contextWindow: number;
       };
     }
-  // Auto-compaction event (Dec 2025): Notify when older messages are summarized
+  // Auto-compaction event: Notify when older messages are summarized
   | {
       type: 'context_compacted';
       data: {
@@ -937,24 +935,13 @@ export type StreamEvent =
         compactionVersion: number;
       };
     }
-  // Credits Events
+  // The model provider refuses to answer until its account has credit
   | {
       type: 'credits_exhausted';
       data: {
         sessionId: string;
         creditsRemaining: number;
-        periodResetAt: number;
-        planSlug: string;
-        upgradeUrl: string;
-      };
-    }
-  | {
-      type: 'credits_low';
-      data: {
-        sessionId: string;
-        creditsRemaining: number;
-        percentRemaining: number;
-        periodResetAt: number;
+        message: string;
       };
     }
   // Token Limit Events (per-session/per-user guardrails)
@@ -977,7 +964,7 @@ export type StreamEvent =
         status: string; // SIMPLIFIED: was SessionStatus
         previousStatus: string; // SIMPLIFIED: was SessionStatus
         blocked_reason?: string | null;
-        pause_reason?: 'manual' | 'approval' | 'credits' | 'runner' | 'system' | null;
+        pause_reason?: 'manual' | 'approval' | 'credits' | 'system' | null;
         interaction_type?: 'none';
         reason?: string;
         version: number;
@@ -986,4 +973,3 @@ export type StreamEvent =
         mode?: 'interactive' | 'automated';
       };
     };
-// REMOVED Dec 2025: session_archived, session_restored events - archive feature unused

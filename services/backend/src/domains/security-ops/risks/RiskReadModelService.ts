@@ -1,4 +1,4 @@
-import { and, desc, eq, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, notExists, sql, type SQL } from 'drizzle-orm';
 
 import { db, type DatabaseClient } from '@/db/client';
 import {
@@ -106,8 +106,34 @@ export type RiskSourceReader = {
 
 type SortableRisk = RiskListItem & { sortAt: number };
 
-const FINDING_LIMIT = 500;
-const EXPOSURE_LIMIT = 100;
+/** So many of each kind are listed, the worst ones. The summary counts all of them. */
+const LISTED_AT_MOST = 2_000;
+
+const SEVERITIES_WORST_FIRST = ['critical', 'high', 'medium', 'low'];
+const severityRank = (severity: string): number => {
+  const rank = SEVERITIES_WORST_FIRST.indexOf(severity);
+  return rank === -1 ? SEVERITIES_WORST_FIRST.length : rank;
+};
+const severityRankExpression = (severity: SQL): SQL<number> => sql<number>`case ${severity}
+  when 'critical' then 0
+  when 'high' then 1
+  when 'medium' then 2
+  when 'low' then 3
+  else 4
+end`;
+
+const openStates = new Set<RiskState>(OPEN_RISK_STATES);
+
+/**
+ * What needs somebody first: open risks before closed ones, then by severity. Among equals, what
+ * attackers are known to use, then the higher score, then what was seen last.
+ */
+const byUrgency = (left: SortableRisk, right: SortableRisk): number =>
+  Number(openStates.has(right.state)) - Number(openStates.has(left.state)) ||
+  severityRank(left.severity) - severityRank(right.severity) ||
+  Number(right.kevListed ?? false) - Number(left.kevListed ?? false) ||
+  (right.cvssScore ?? -1) - (left.cvssScore ?? -1) ||
+  right.sortAt - left.sortAt;
 
 const exposureRiskStateExpression = (): SQL<RiskState> => sql<RiskState>`case
   when ${exposureMatches.state} = 'verifying' then 'verifying'
@@ -190,9 +216,7 @@ export const mergeRiskSources = (
       .map(exposureToRisk),
   ];
 
-  return rows
-    .sort((left, right) => right.sortAt - left.sortAt)
-    .map(({ sortAt: _sortAt, ...row }) => row);
+  return rows.sort(byUrgency).map(({ sortAt: _sortAt, ...row }) => row);
 };
 
 const emptyStateCounts = (): Record<RiskState, number> => ({
@@ -212,7 +236,6 @@ export const summarizeRiskCountRows = (
   const byState = emptyStateCounts();
   const bySeverity: Record<string, number> = {};
   const openBySeverity: Record<string, number> = {};
-  const openStates = new Set<RiskState>(OPEN_RISK_STATES);
   let total = 0;
   let open = 0;
   let openKev = 0;
@@ -286,8 +309,13 @@ export class DrizzleRiskSourceReader implements RiskSourceReader {
       .leftJoin(assets, eq(assets.id, findings.assetId))
       .innerJoin(scopes, eq(scopes.id, findings.scopeId))
       .where(and(...clauses))
-      .orderBy(desc(findings.lastSeenAt))
-      .limit(FINDING_LIMIT);
+      .orderBy(
+        desc(inArray(findings.state, [...OPEN_RISK_STATES])),
+        severityRankExpression(sql`${findings.severity}`),
+        sql`${findings.cvssScore} desc nulls last`,
+        desc(findings.lastSeenAt),
+      )
+      .limit(LISTED_AT_MOST);
   }
 
   async listExposures(params: {
@@ -318,8 +346,12 @@ export class DrizzleRiskSourceReader implements RiskSourceReader {
       .innerJoin(inventoryComponents, eq(inventoryComponents.id, exposureMatches.componentId))
       .innerJoin(assets, eq(assets.id, exposureMatches.assetId))
       .where(and(...clauses))
-      .orderBy(desc(exposureMatches.priorityScore))
-      .limit(EXPOSURE_LIMIT);
+      .orderBy(
+        desc(inArray(exposureRiskStateExpression(), [...OPEN_RISK_STATES])),
+        severityRankExpression(sql`coalesce(${advisories.severity}, 'medium')`),
+        desc(exposureMatches.priorityScore),
+      )
+      .limit(LISTED_AT_MOST);
   }
 
   async summarizeFindings(params: {

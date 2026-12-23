@@ -296,7 +296,6 @@ maybeDescribe('Exposure verification lifecycle (integration)', () => {
       id: secondScopeId,
       organizationId: ctx.orgId,
       name: 'Shared asset verification scope',
-      executionNetwork: 'external',
       status: 'active',
     });
     await ctx.db.insert(assetScopeMemberships).values({

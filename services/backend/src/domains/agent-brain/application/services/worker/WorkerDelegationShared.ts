@@ -321,7 +321,6 @@ export const buildPhaseWorkerContext = (
     '=== AUTHORIZED TARGETS ===',
     '=== ENGAGEMENT BRIEF ===',
     '=== EXECUTION ENVIRONMENT ===',
-    '=== PRIVATE RUNNER NETWORK PREFLIGHT ===',
     '=== SCOPE OPERATOR NOTES ===',
     '=== CONNECTED REPOSITORIES ===',
     '=== SCOPE ACCESS MATERIAL ===',

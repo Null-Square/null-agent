@@ -1,4 +1,5 @@
-import { promises as fs } from 'fs';
+import { describeIssues } from '@/shared/errors/describeIssues';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { z, ZodError } from 'zod';
 import { and, count, eq } from 'drizzle-orm';
@@ -372,9 +373,7 @@ export const closeSessionPlanForHandoff = async (
 
 export const formatToolError = (error: unknown): string => {
   if (error instanceof ZodError) {
-    return error.issues
-      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-      .join('; ');
+    return describeIssues(error);
   }
   if (error instanceof Error) {
     return error.message;

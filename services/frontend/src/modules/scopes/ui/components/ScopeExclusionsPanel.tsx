@@ -96,7 +96,7 @@ export default function ScopeExclusionsPanel({
                 {exclusion.type}: {exclusion.value}
               </span>
               <div className="flex shrink-0 items-center gap-3">
-                <StatusPill tone="warning" showDot={false}>
+                <StatusPill tone="warning">
                   Removed on save
                 </StatusPill>
                 <Button size="sm" variant="ghost" onClick={() => onRestore(exclusion.id)}>

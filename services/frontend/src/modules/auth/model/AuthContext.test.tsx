@@ -68,8 +68,11 @@ describe('AuthContext', () => {
     expect(screen.getByTestId('keys').textContent).toBe('loading,user');
   });
 
-  it('leaves the owner empty when the backend cannot be read', async () => {
-    mockAuthClient.getUser.mockResolvedValue({ error: { message: 'unreachable' }, data: null });
+  it('waits while the server is starting, and opens by itself when it answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockAuthClient.getUser
+      .mockResolvedValueOnce({ error: { message: 'not answering', unreachable: true }, data: null })
+      .mockResolvedValue({ error: null, data: { id: 'u1', email: 'owner@localhost', created_at: '2025-01-01' } });
 
     render(
       <AuthProvider>
@@ -77,11 +80,33 @@ describe('AuthContext', () => {
       </AuthProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId('loading').textContent).toBe('false');
+    // Nothing of the app: opening it with nobody signed in is what made every page say "no access".
+    expect(await screen.findByText('Null AI is starting')).toBeTruthy();
+    expect(screen.queryByTestId('email')).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await waitFor(() => expect(screen.getByTestId('email').textContent).toBe('owner@localhost'));
+    vi.useRealTimers();
+  });
+
+  it('says why it does not open at an address the server refuses, and stops asking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockAuthClient.getUser.mockResolvedValue({
+      error: { message: 'Open it at http://localhost.', status: 403 },
+      data: null,
     });
 
-    expect(screen.getByTestId('email').textContent).toBe('');
+    render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('Null AI does not open at this address')).toBeTruthy();
+    expect(screen.getByText('Open it at http://localhost.')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mockAuthClient.getUser).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('shows the door, and nothing of the app, when this browser does not hold the owner key', async () => {

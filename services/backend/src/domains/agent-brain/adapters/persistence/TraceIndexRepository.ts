@@ -1,6 +1,6 @@
 import { db } from '@/db/client';
 import { traceIndex, type NewTraceIndexRow, type TraceIndexRow } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { asc, eq, lt } from 'drizzle-orm';
 
 export class TraceIndexRepository {
   constructor(private readonly database = db) {}
@@ -29,6 +29,20 @@ export class TraceIndexRepository {
   async find(sessionId: string): Promise<TraceIndexRow | null> {
     const [row] = await this.database.select().from(traceIndex).where(eq(traceIndex.sessionId, sessionId)).limit(1);
     return row ?? null;
+  }
+
+  /** Oldest first, so a clean-up that stops half-way has removed the oldest. */
+  async listUpdatedBefore(cutoff: Date, limit: number): Promise<TraceIndexRow[]> {
+    return this.database
+      .select()
+      .from(traceIndex)
+      .where(lt(traceIndex.updatedAt, cutoff))
+      .orderBy(asc(traceIndex.updatedAt))
+      .limit(limit);
+  }
+
+  async delete(sessionId: string): Promise<void> {
+    await this.database.delete(traceIndex).where(eq(traceIndex.sessionId, sessionId));
   }
 
   async list(offset = 0, limit = 100): Promise<TraceIndexRow[]> {

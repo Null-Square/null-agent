@@ -15,12 +15,12 @@ const trimmedOrUnset = (value: unknown): unknown => {
   return trimmed === '' ? undefined : trimmed;
 };
 
-const hostNamesFromEnv = z.preprocess(
+const namesFromEnv = z.preprocess(
   (value) => (typeof value === 'string' ? value : ''),
   z.string().transform((value) =>
     value
       .split(',')
-      .map((host) => host.trim().toLowerCase())
+      .map((name) => name.trim().toLowerCase())
       .filter(Boolean),
   ),
 );
@@ -33,7 +33,8 @@ const hostNamesFromEnv = z.preprocess(
  *   NULL_AI_ALLOWED_HOSTS                   localHostOnly `allowedHosts`
  *   NULL_AI_APP_URL                         ownerKey `appUrl`
  *   NULL_AI_HOME, NULL_AI_OWNER_KEY_FILE    ownerKey `ownerKeyFile`
- *   NULL_AI_LAB_TARGETS                     verificationChecks `labTargetHosts`
+ *   NULL_AI_LAB_TARGETS                     ownNetwork `labTargetHosts`
+ *   NULL_AI_PRIVATE_NETWORKS                ownNetwork `privateNetworks` (and compose's sandbox-gateway)
  *   NULL_AI_CODE_ROOT                       codeSourceLocation `configuredCodeRoot`
  *   WORKSPACE_ROOT                          `workspaceRootDir` (ConfigService, code sources)
  *
@@ -43,7 +44,7 @@ const localSettingsShape = {
   /** The address the backend listens on. Compose sets 0.0.0.0, behind its loopback-only publish. */
   NULL_AI_BIND_HOST: z.preprocess(trimmedOrUnset, z.string().default('127.0.0.1')),
   /** Host names the door accepts beside this computer's own (comma-separated, no ports). Default: none. */
-  NULL_AI_ALLOWED_HOSTS: hostNamesFromEnv,
+  NULL_AI_ALLOWED_HOSTS: namesFromEnv,
   /** Where the person opens the app, for the printed link and sign-in returns. Default: the Vite dev server. */
   NULL_AI_APP_URL: z
     .preprocess(trimmedOrUnset, z.string().default('http://localhost:8081'))
@@ -53,7 +54,9 @@ const localSettingsShape = {
   /** The owner key file itself; when set, it is used instead of NULL_AI_HOME/owner-key. */
   NULL_AI_OWNER_KEY_FILE: z.preprocess(trimmedOrUnset, z.string().optional()),
   /** Practice targets that verify as "lab" (comma-separated host names). Default: none. */
-  NULL_AI_LAB_TARGETS: hostNamesFromEnv,
+  NULL_AI_LAB_TARGETS: namesFromEnv,
+  /** Private addresses and ranges the sandbox may test (comma-separated, IPv4). Default: none. */
+  NULL_AI_PRIVATE_NETWORKS: namesFromEnv,
   /** A scope's code folder must resolve inside this folder. Default: unset, any folder. */
   NULL_AI_CODE_ROOT: z.preprocess(trimmedOrUnset, z.string().optional()),
   /** Sandbox workspaces and code-source clones, relative to the working directory. Default: storage/workspaces. */
@@ -117,8 +120,6 @@ export const appConfigSchema = z.object({
   WORKSPACE_OBJECT_STORE_DIR: z.string().optional(),
   WORKSPACE_ARTIFACTS_ROOT: z.string().optional(),
 
-  // REMOVED Dec 2025: AI_API_BASE_URL, AI_API_KEY - models are seeded in DB with API keys
-
   // Web search provider settings stay DB-backed; env can supply secrets and local overrides.
   TAVILY_API_KEY: z.string().optional(),
   WEB_SEARCH_PROVIDER: z.enum(['duck', 'tavily']).optional(),
@@ -149,18 +150,6 @@ export const appConfigSchema = z.object({
   ENABLE_WORKERS: booleanFromEnv,
   APP_ROLE: z.enum(['api', 'worker']).optional(),
 
-  // Shared cloud-run admission is automatic in production and direct-start in
-  // development/test. Missing or mismatched calibration holds admission.
-  CLOUD_RUNNER_NAME: z.string().trim().min(1).optional(),
-  CLOUD_RUN_CLAIM_TTL_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_HEARTBEAT_MAX_AGE_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_FREE_STARVATION_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PLAN_STARVATION_MS: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_FREE_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PAID_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_PRO_BACKLOG: z.coerce.number().int().positive().optional(),
-  CLOUD_RUN_INTERNAL_BACKLOG: z.coerce.number().int().positive().optional(),
-
   // Out-of-band callback service. URL unset keeps offline/file fallback mode.
   INTERACTSH_SERVER_URL: optionalUrlFromEnv,
   INTERACTSH_SERVER_AUTH_TOKEN: z.string().optional(),
@@ -188,14 +177,6 @@ export const appConfigSchema = z.object({
   MODEL_API_KEY_ENCRYPTION_KEY: z.string().optional(),
   ACCESS_MATERIALS_ENCRYPTION_KEY: z.string().optional(),
 
-  // ============================================================================
-  // REMOVED Dec 2025: Hardcoded to sensible defaults
-  // - LOG_INCLUDE_DOCKER, LOG_VERBOSE_SANDBOX → use NODE_ENV === 'development'
-  // - AUTOMATION_REQUIRE_REPORT → hardcoded true
-  // - ACCESS_CONTROL_ENABLED → hardcoded true
-  // - SESSION_RETENTION_ENABLED → hardcoded true
-  // - TRACE_LOGS_ROOT → uses WORKSPACE_OBJECT_STORE_DIR/traces
-  // ============================================================================
 });
 
 export type AppConfigEnv = z.infer<typeof appConfigSchema>;

@@ -45,6 +45,11 @@ export interface TurnErrorHandlerDeps {
     traceRecorder?: SessionTraceRecorder;
 }
 
+/** Turns the system interrupts itself. All others were stopped by the operator. */
+const SYSTEM_ABORTS = new Map([
+    ['application_shutdown', 'The server is restarting. The work goes on afterwards.'],
+]);
+
 /**
  * Check if an error is an AbortError (from AbortController).
  */
@@ -85,14 +90,10 @@ export class TurnErrorHandler {
     }): Promise<TurnErrorResult> {
         const { sessionId, sessionState, turnNumber, turnStream, recorder, doneEmitted } = params;
 
-        // Use simple abort reason if available in session
-        const reason = 'Aborted by operator.';
-        const alreadyEmitted = false; // Simplified - just emit abort event
-
-        if (!alreadyEmitted) {
-            turnStream.aborted(reason);
-            await this.deps.sessionStore.markAbortEventEmittedAsync(sessionId, reason);
-        }
+        const cause = this.deps.sessionStore.getCurrentTurn(sessionId)?.reason;
+        const reason = SYSTEM_ABORTS.get(cause ?? '') ?? 'Aborted by operator.';
+        turnStream.aborted(reason);
+        await this.deps.sessionStore.markAbortEventEmittedAsync(sessionId, reason);
 
         let finalDoneEmitted = doneEmitted;
         if (!doneEmitted) {
@@ -100,7 +101,7 @@ export class TurnErrorHandler {
             finalDoneEmitted = true;
         }
 
-        // P0 FIX (Dec 2025): Do NOT inject abort as assistant message
+        // Do NOT inject abort as assistant message
         // Abort is already communicated via:
         // 1. SSE: turnStream.aborted(reason) - sent above
         // 2. Traces: recorder.write() - recorded below

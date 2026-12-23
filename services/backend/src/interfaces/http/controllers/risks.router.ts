@@ -6,8 +6,7 @@ import {
   type RiskSummary,
 } from '@/domains/security-ops/risks/RiskReadModelService';
 import { roleHasCapability } from '@/shared/auth/capabilities';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import {
   RiskDetailService,
@@ -74,13 +73,7 @@ export function createRisksRouter(deps: {
       });
       return res.json(result);
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[risks] Failed to load risk read model');
-      return sendApiError(res, {
-        code: appError.code,
-        message: appError.message,
-        status: appError.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to load risk read model');
     }
   });
 
@@ -112,13 +105,7 @@ export function createRisksRouter(deps: {
       }
       return res.json(detail);
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[risks] Failed to load code occurrence detail');
-      return sendApiError(res, {
-        code: appError.code,
-        message: appError.message,
-        status: appError.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to load code occurrence detail');
     }
   });
 
@@ -152,13 +139,7 @@ export function createRisksRouter(deps: {
       }
       return res.json(detail);
     } catch (error) {
-      const appError = toAppError(error);
-      logger.error({ err: error }, '[risks] Failed to load Risk detail');
-      return sendApiError(res, {
-        code: appError.code,
-        message: appError.message,
-        status: appError.httpStatus,
-      });
+      sendRouteError(res, error, 'Failed to load Risk detail');
     }
   });
 

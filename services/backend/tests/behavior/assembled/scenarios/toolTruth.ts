@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { executeHttpRequest } from '../../../../src/domains/agent-brain/adapters/tools/runtime/httpRequestExecutor';
 import { ActionSummaryEmitter } from '../../../../src/domains/agent-brain/infrastructure/telemetry/ActionSummaryEmitter';
 import { computeRunTraceStats } from '../../../../src/domains/security-ops/runs/RunTraceService';
-import { findCloudBlockedNetworkTargetsInCommand } from '../../../../src/domains/security-ops/scopes/networkTargetPolicy';
+import { findOutOfReachTargetsInCommand } from '../../../../src/domains/security-ops/scopes/networkTargetPolicy';
 import type { ToolContext } from '../../../../src/domains/agent-brain/application/tools';
 import type {
   AssembledBehaviorScenario,
@@ -77,12 +77,12 @@ const measureNetworkGuard = (): NetworkGuardEvidence => {
   const missedTargets: string[] = [];
 
   for (const [name, command] of NON_TARGET_COMMANDS) {
-    if (findCloudBlockedNetworkTargetsInCommand(command).length > 0) {
+    if (findOutOfReachTargetsInCommand(command).length > 0) {
       falsePositives.push(name);
     }
   }
   for (const [name, command] of REAL_TARGET_COMMANDS) {
-    if (findCloudBlockedNetworkTargetsInCommand(command).length === 0) {
+    if (findOutOfReachTargetsInCommand(command).length === 0) {
       missedTargets.push(name);
     }
   }

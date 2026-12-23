@@ -7,10 +7,6 @@ vi.mock('@modules/chat/model/AIChatContext', () => ({
   useAIChat: vi.fn(),
 }));
 
-vi.mock('@shared/lib/metrics', () => ({
-  metrics: { trackRender: vi.fn() },
-}));
-
 vi.mock('@shared/ui/MermaidDiagram', () => ({
   MermaidDiagram: ({ chart }: { chart: string }) => <div data-testid="chat-mermaid">{chart}</div>,
 }));
@@ -38,7 +34,6 @@ const createChatValue = (overrides: Partial<AIChatValue> = {}): AIChatValue =>
 
 describe('ChatStreamTerminal', () => {
   beforeEach(() => {
-    Element.prototype.scrollIntoView = vi.fn();
     vi.useRealTimers();
   });
 
@@ -47,8 +42,8 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.getByText('Live Agent Monitor')).toBeInTheDocument();
-    expect(screen.getByText(/Waiting for the first agent message\./)).toBeInTheDocument();
+    expect(screen.getByText('Nothing written yet')).toBeInTheDocument();
+    expect(screen.getByText('What the agent writes appears here.')).toBeInTheDocument();
   });
 
   it('renders user and assistant messages, filters duplicates, and ignores timeline entries', () => {
@@ -87,9 +82,9 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.getByText('OPERATOR OVERRIDE')).toBeInTheDocument();
-    expect(screen.getByText('NULL AI AGENT')).toBeInTheDocument();
-    expect(screen.getByText('~ TRANSMITTING SYSTEM OVERRIDE')).toBeInTheDocument();
+    expect(screen.getByText('You')).toBeInTheDocument();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
+    expect(screen.getByText('Sending')).toBeInTheDocument();
     expect(screen.getAllByText('Hello')).toHaveLength(1);
     expect(screen.queryByText('hidden kickoff')).toBeNull();
     expect(screen.queryByText('Plan ready')).toBeNull();
@@ -109,8 +104,8 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal showUserMessages={false} />);
 
-    expect(screen.queryByText('OPERATOR OVERRIDE')).toBeNull();
-    expect(screen.getByText('NULL AI AGENT')).toBeInTheDocument();
+    expect(screen.queryByText('You')).toBeNull();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('world')).toBeInTheDocument();
   });
 
@@ -147,7 +142,7 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.getByText('Phase History')).toBeInTheDocument();
+    expect(screen.getByText(/No messages were kept from this phase/)).toBeInTheDocument();
     expect(screen.getByText('Shell command completed')).toBeInTheDocument();
     expect(screen.getByText('nuclei scan completed')).toBeInTheDocument();
     expect(screen.queryByText('Artifacts')).toBeNull();
@@ -166,91 +161,45 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.getByText(/SYSTEM ALERT/)).toBeInTheDocument();
+    expect(screen.getByText('Notice')).toBeInTheDocument();
     expect(screen.getByText('Boom')).toBeInTheDocument();
   });
 
-  it('shows the empty state instead of heartbeat cards when no visible messages exist', () => {
-    const now = Date.now();
-    mockUseAIChat.mockReturnValue(
-      createChatValue({
-        sessionStatus: 'running',
-        streamConnected: true,
-        lastStreamActivityAt: now - 13_000,
-        lastStreamPingAt: now - 5_000,
-        plan: [{ id: 'step-1', title: 'Testing login flow', status: 'running' }],
-      }),
-    );
+  it('says that a message did not arrive, in both places', () => {
+    const failed = { id: 'u1', role: 'user' as const, content: 'hello', status: 'error' as const, timestamp: new Date() };
+    mockUseAIChat.mockReturnValue(createChatValue({ messages: [failed] }));
 
-    render(<ChatStreamTerminal />);
-
-    expect(screen.getByText('Live Agent Monitor')).toBeInTheDocument();
-    expect(screen.queryByText('Still working')).toBeNull();
+    const { rerender } = render(<ChatStreamTerminal />);
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+    rerender(<ChatStreamTerminal variant="clean" />);
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
   });
 
-  it('does not render connection issue cards inline in the chat stream', () => {
-    const now = Date.now();
-    mockUseAIChat.mockReturnValue(
-      createChatValue({
-        sessionStatus: 'running',
-        streamConnected: false,
-        lastStreamActivityAt: now - 13_000,
-        lastStreamPingAt: now - 31_000,
-      }),
-    );
+  it('names what the agent is really doing', () => {
+    const running = (name: string) => ({
+      [name]: { name, chunks: [], status: 'running' as const, lastUpdated: Date.now() },
+    });
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'running', toolStreams: running('browser_action') }));
+    const { rerender } = render(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('Using the browser');
+    // It works, so there is nothing to explain about an empty page.
+    expect(screen.queryByText('Nothing written yet')).toBeNull();
 
-    render(<ChatStreamTerminal />);
-
-    expect(screen.getByText('Live Agent Monitor')).toBeInTheDocument();
-    expect(screen.queryByText('Connection issue')).toBeNull();
+    mockUseAIChat.mockReturnValue(createChatValue({ isLoading: true }));
+    rerender(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('Working');
   });
 
-  it('shows System Active indicator when isLoading is true', () => {
-    mockUseAIChat.mockReturnValue(
-      createChatValue({
-        isLoading: true,
-        messages: [{ id: 'a1', role: 'assistant', content: 'Working...', status: 'sent', timestamp: new Date() }],
-      }),
-    );
+  it('says when the live view is cut off, but not before it was ever connected', () => {
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'running', streamConnected: false }));
+    const { rerender } = render(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('Working');
 
-    render(<ChatStreamTerminal />);
-
-    expect(screen.getByText('System Active')).toBeInTheDocument();
-  });
-
-  it('shows System Active indicator in empty state when isLoading is true', () => {
-    mockUseAIChat.mockReturnValue(
-      createChatValue({
-        isLoading: true,
-        messages: [],
-      }),
-    );
-
-    render(<ChatStreamTerminal />);
-
-    expect(screen.getByText('Live Agent Monitor')).toBeInTheDocument();
-    expect(screen.getByText('System Active')).toBeInTheDocument();
-  });
-
-  it('shows System Active indicator for running workbench sessions even when loading is false', () => {
-    mockUseAIChat.mockReturnValue(
-      createChatValue({
-        sessionStatus: 'running',
-        messages: [{ id: 'a1', role: 'assistant', content: 'Working...', status: 'sent', timestamp: new Date() }],
-        toolStreams: {
-          request_tool: {
-            name: 'request_tool',
-            chunks: ['POST /graphql AdminReviewQueue'],
-            status: 'running',
-            lastUpdated: Date.now(),
-          },
-        },
-      }),
-    );
-
-    render(<ChatStreamTerminal />);
-
-    expect(screen.getByText('System Active')).toBeInTheDocument();
+    mockUseAIChat.mockReturnValue(createChatValue({
+      sessionStatus: 'running', streamConnected: false, lastStreamPingAt: Date.now() - 31_000,
+    }));
+    rerender(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('The live view lost its connection');
   });
 
   it('does not show a paused terminal banner when session status is running but run status is stale paused', () => {
@@ -273,8 +222,8 @@ describe('ChatStreamTerminal', () => {
 
     render(<ChatStreamTerminal />);
 
-    expect(screen.queryByText('System Paused')).toBeNull();
-    expect(screen.getByText('System Active')).toBeInTheDocument();
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Running a command');
   });
 
   it('does not show a manual-resume pause banner for read-only historical phase sessions', () => {
@@ -291,8 +240,26 @@ describe('ChatStreamTerminal', () => {
     render(<ChatStreamTerminal />);
 
     expect(screen.getByText('Historical recon transcript')).toBeInTheDocument();
-    expect(screen.queryByText('System Paused')).toBeNull();
-    expect(screen.queryByText(/Awaiting manual resume/i)).toBeNull();
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
+  });
+
+  it('says how a stopped agent goes on, and leaves every other pause to the page around it', () => {
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'paused', desiredExecution: 'stopped' }));
+    const { rerender } = render(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopped. It goes on when you let it continue, or write to it.');
+
+    mockUseAIChat.mockReturnValue(createChatValue({ sessionStatus: 'paused', desiredExecution: 'running', pauseReason: 'credits' }));
+    rerender(<ChatStreamTerminal />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('calls the assistant by its name in a conversation with it', () => {
+    mockUseAIChat.mockReturnValue(createChatValue({
+      messages: [{ id: 'a1', role: 'assistant', content: 'Hello', status: 'sent', timestamp: new Date() }],
+    }));
+    render(<ChatStreamTerminal variant="clean" />);
+    expect(screen.getByText('Assistant')).toBeInTheDocument();
+    expect(screen.queryByText('Agent')).toBeNull();
   });
 
   it('renders clean assistant messages as Markdown with tables and Mermaid diagrams', () => {

@@ -51,11 +51,6 @@ export const buildSmokeConfig = (): ResolvedConfig =>
       agentApiKey: 'smoke',
       internalToken: 'smoke',
     },
-    network: {
-      corsAllowedOrigins: [],
-      allowOutbound: false,
-      outboundAllowlist: [],
-    },
     workspace: {
       rootDir: path.join(tmpdir(), 'nullai-smoke-workspaces'),
       objectStoreRoot: path.join(tmpdir(), 'nullai-smoke-object-store'),

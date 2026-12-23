@@ -28,7 +28,7 @@ text.
      single score.
    - Count every backend status from compliance-context: passing, partial,
      failing, missing, stale, not_applicable, and not_supported.
-   - State that the matrix is a NullSquare readiness evidence view. It is not a
+   - State that the matrix is a Null AI readiness evidence view. It is not a
      certification audit or licensed-standard replacement.
 
 2. Scope and evidence basis

@@ -40,7 +40,6 @@ export default function SettingsLayout({
   const isHub = location.pathname === paths.settingsHome || location.pathname === `${paths.settingsHome}/`;
   const isMainNav = [
     paths.scopesList,
-    paths.runnersList,
     paths.credentialsList,
     paths.automationsList,
     paths.settingsHome,
@@ -48,7 +47,6 @@ export default function SettingsLayout({
 
   // A nested page returns to its own list; anything else returns to Settings.
   const parent = [
-    { prefix: `${paths.runnersList}/`, path: paths.runnersList, label: 'Back to Runners' },
     { prefix: `${paths.automationsList}/`, path: paths.automationsList, label: 'Back to Automations' },
     { prefix: `${paths.scopesList}/`, path: paths.scopesList, label: 'Back to Scopes' },
   ].find((candidate) => location.pathname.startsWith(candidate.prefix));

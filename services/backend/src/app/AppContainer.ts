@@ -1,13 +1,9 @@
 import type http from 'http';
 import createHttpApp from '@/interfaces/http/httpServer';
-import {
-  attachRunnerAgentWebSocketServer,
-  type RunnerWebSocketServerHandle,
-} from '@/interfaces/http/controllers/runner-agent.websocket';
 import { createAppContext, type AppContext } from './createAppContext';
 import { localSettings } from '@/config/configSchema';
 import { codeSourcesRoot, configuredCodeRoot } from '@/domains/security-ops/code-sources/codeSourceLocation';
-import { labTargetHosts } from '@/domains/security-ops/scopes/verificationChecks';
+import { ignoredOwnNetworkSettings, labTargetHosts, privateNetworks } from '@/domains/security-ops/scopes/ownNetwork';
 import { allowedHosts } from '@/interfaces/http/middleware/localHostOnly';
 import { logger } from '@/shared/logger';
 import { appUrl, ownerKeyFile, ownerLink } from '@/shared/auth/ownerKey';
@@ -15,7 +11,6 @@ import { appUrl, ownerKeyFile, ownerLink } from '@/shared/auth/ownerKey';
 export class AppContainer {
   private server?: http.Server;
   private context?: AppContext;
-  private runnerWebSocketServer?: RunnerWebSocketServerHandle;
 
   async start(port: number = 3000): Promise<{ server: http.Server; context: AppContext }> {
     if (this.server) {
@@ -48,11 +43,25 @@ export class AppContainer {
           appUrl: appUrl(),
           ownerKeyFile: ownerKeyFile(),
           labTargets: [...labTargetHosts()],
+          privateNetworks: privateNetworks(),
           codeRoot: configuredCodeRoot(),
           codeSourcesRoot: codeSourcesRoot(),
         },
         'Local settings',
       );
+      const ignored = ignoredOwnNetworkSettings();
+      if (ignored.labTargets.length > 0) {
+        logger.warn(
+          { event: 'config.lab_targets_ignored', ignored: ignored.labTargets },
+          'NULL_AI_LAB_TARGETS is for private names such as juice-shop.lab. A public site is verified by its owner.',
+        );
+      }
+      if (ignored.privateNetworks.length > 0) {
+        logger.warn(
+          { event: 'config.private_networks_ignored', ignored: ignored.privateNetworks },
+          'NULL_AI_PRIVATE_NETWORKS is for ranges inside 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16.',
+        );
+      }
       // Printed, never logged: the link holds the owner key (shared/auth/ownerKey.ts).
       process.stdout.write(`
 Null AI is ready. Open this link once in your browser:
@@ -63,7 +72,6 @@ Null AI is ready. Open this link once in your browser:
 
     this.server = server;
     this.context = appContext;
-    this.runnerWebSocketServer = attachRunnerAgentWebSocketServer(server, appContext);
 
     return { server, context: appContext };
   }
@@ -82,7 +90,7 @@ Null AI is ready. Open this link once in your browser:
         });
       });
       tasks.push(closing);
-      // SSE, keep-alive, or websocket-adjacent HTTP connections must not keep
+      // SSE and keep-alive connections must not keep
       // shutdown—and therefore active provider calls—alive indefinitely.
       this.server.closeIdleConnections?.();
       this.server.closeAllConnections?.();
@@ -91,13 +99,9 @@ Null AI is ready. Open this link once in your browser:
     if (this.context?.dispose) {
       tasks.push(Promise.resolve(this.context.dispose()));
     }
-    if (this.runnerWebSocketServer) {
-      tasks.push(this.runnerWebSocketServer.close());
-    }
 
     await Promise.allSettled(tasks);
     this.server = undefined;
     this.context = undefined;
-    this.runnerWebSocketServer = undefined;
   }
 }

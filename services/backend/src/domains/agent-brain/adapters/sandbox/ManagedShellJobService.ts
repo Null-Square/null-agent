@@ -12,6 +12,7 @@ import type { FSService } from './FSService';
 import type { SandboxLifecycle } from './SandboxLifecycle';
 import type { SessionTraceRecorder } from '../../infrastructure/telemetry';
 import type { AppLogger } from '@/shared/logger';
+import * as workspaceFs from '@/shared/fs/workspaceFs';
 import { summarizeForNote } from '@/shared/utils/text';
 
 const DEFAULT_WAIT_BUDGET_MS = 15_000;
@@ -131,6 +132,8 @@ export class ManagedShellJobService {
     await this.deps.docker.execDetached(session.containerId, {
       cmd: `bash ${shellSingleQuote(toContainerPath(paths.runner))}`,
       signal: options.signal,
+      sessionId: session.id,
+      commandId: jobId,
     });
 
     await this.recordTrace(session, 'shell_job.started', {
@@ -185,14 +188,31 @@ export class ManagedShellJobService {
       throw new Error(`Session ${session.id} does not have an active container.`);
     }
 
-    const paths = this.paths(jobId);
-    const pidPath = toContainerPath(paths.pid);
-    await this.deps.docker.exec(session.containerId, {
-      cmd: `if [ -f ${shellSingleQuote(pidPath)} ]; then kill -TERM "$(cat ${shellSingleQuote(pidPath)})" 2>/dev/null || true; fi`,
-      timeoutMs: 5_000,
-    });
+    await this.deps.docker.endCommands(session.containerId, `${session.id}/${jobId}`);
+    await this.markCancelled(session, jobId, reason);
+    return this.buildResult(session, jobId, DEFAULT_NEXT_CHECK_AFTER_MS);
+  }
 
+  /** Ends everything that this session still runs: background jobs, and what its commands left behind. */
+  async stopAll(session: SessionState, reason: string): Promise<void> {
+    if (!session.containerId) return;
+    await this.deps.docker.endCommands(session.containerId, `${session.id}/`);
+
+    const jobs = await workspaceFs.readdir(path.join(session.workspaceDir, this.jobsFolder())).catch(() => []);
+    for (const jobId of jobs) {
+      const status = await this.deps.fs.readFileTail(session, this.paths(jobId).status, OUTPUT_TAIL_BYTES)
+        .then((data) => JSON.parse(data.toString('utf8')) as StatusFile)
+        .catch(() => undefined);
+      if (status?.status === 'running' && status.sessionId === session.id) {
+        await this.markCancelled(session, jobId, reason);
+      }
+    }
+  }
+
+  private async markCancelled(session: SessionState, jobId: string, reason: string): Promise<void> {
+    const paths = this.paths(jobId);
     const previous = await this.readStatus(session, paths);
+    if (previous.status && isTerminalStatus(previous.status)) return;
     await this.writeStatus(session, paths, {
       ...previous,
       jobId,
@@ -203,17 +223,18 @@ export class ManagedShellJobService {
       cancelled: true,
       cancellationReason: reason,
     });
-
     await this.recordTrace(session, 'shell_job.cancelled', {
       jobId,
       reason,
     }, `shell job ${jobId} cancelled`, 'warn');
+  }
 
-    return this.buildResult(session, jobId, DEFAULT_NEXT_CHECK_AFTER_MS);
+  private jobsFolder(): string {
+    return path.posix.join(this.deps.artifactDirName || '.artifacts', 'shell-jobs');
   }
 
   private paths(jobId: string): JobPaths {
-    const base = path.posix.join(this.deps.artifactDirName || '.artifacts', 'shell-jobs', jobId);
+    const base = path.posix.join(this.jobsFolder(), jobId);
     return {
       base,
       command: path.posix.join(base, 'command.sh'),

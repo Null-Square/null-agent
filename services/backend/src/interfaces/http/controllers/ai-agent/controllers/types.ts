@@ -10,6 +10,7 @@ import type { AuthenticatedRequest } from '@/shared/middleware/auth.middleware';
 import type { AgentRepositories } from '@/app/services/agent/agentRepositories';
 import type { SessionResponseBuilder } from '../services/SessionResponseBuilder';
 import type { SessionService } from '@/domains/agent-brain/application/services/SessionService';
+import type { WorkerStartStopPolicy } from '@/domains/agent-brain/application/services/WorkerStartStopPolicy';
 import type { S3StorageService } from '@/shared/storage/S3StorageService';
 import type { SessionArtifact, SessionState } from '@/domains/agent-brain/domain/types';
 import type { Logger } from 'pino';
@@ -34,6 +35,7 @@ export interface SessionControllerContext {
   sessionService: SessionService;
   sessionSummaryService: unknown;
   scopeAwareChatContextService?: ScopeAwareChatContextService;
+  workerStartStopPolicy: Pick<WorkerStartStopPolicy, 'startChildWorkers'>;
   /** Defaults to the process-wide gate; injectable for tests. */
   scopeVerificationGate?: Pick<ScopeVerificationGate, 'check'>;
   

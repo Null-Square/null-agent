@@ -11,7 +11,8 @@ import {
   type MermaidValidationResult,
 } from '@/shared/markdown/validateMermaid';
 import type { TimelineEntry } from '@null-ai/contracts';
-import { promises as fs } from 'fs';
+import { describeIssues } from '@/shared/errors/describeIssues';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 import { resolveSecurityOpsToolContext } from '../securityopsContext';
 
@@ -110,9 +111,7 @@ export const buildMermaidRejectionError = (failures: MermaidFieldFailure[]): str
 
 export const formatToolError = (error: unknown): string => {
   if (error instanceof ZodError) {
-    return error.issues
-      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-      .join('; ');
+    return describeIssues(error);
   }
   if (error instanceof Error) {
     return error.message;
@@ -355,7 +354,8 @@ export const summarizeReportFinalizerPreflightResult = (result: {
     finalized: (result.runCompletion as { finalized?: boolean } | undefined)?.finalized === true,
     mode: (result as { mode?: unknown }).mode as string | null | undefined ?? null,
     operatorInputRequired: result.runCompletion?.state === 'not_ready',
-    reportableFindingCount: (result as { reportableFindingCount?: number }).reportableFindingCount,
+    reportableFindingCount: result.reportableCount,
+    unresolvedFindingCount: result.candidateCount + result.validatingCount,
   }),
   findingCount: result.findingCount,
   candidateCount: result.candidateCount,
@@ -381,7 +381,11 @@ export const summarizeReportFinalizerPreflightResult = (result: {
     : [],
   complianceBoundarySentence: result.complianceBoundarySentence,
   exportExpectations: result.exportExpectations,
-  authoredArtifactCheck: result.authoredArtifactCheck ?? { checked: false },
+  // Paths of the computer stay on it: they can hold the name of its user, and this answer goes to the model.
+  authoredArtifactCheck: Object.fromEntries(
+    Object.entries(result.authoredArtifactCheck ?? { checked: false }).map(([key, value]) =>
+      [key, key.endsWith('Path') && typeof value === 'string' ? toWorkspaceVisiblePath(value) : value]),
+  ),
 });
 
 export const summarizeFinalizeRunArtifactsResult = (result: {
@@ -456,7 +460,7 @@ export const writeWorkspaceMirrorFile = async (
   const uniqueRoots = uniqueStrings(roots);
   await Promise.all(
     uniqueRoots.map(async (root) => {
-      const destination = path.resolve(root, relativePath);
+      const destination = fs.pathInside(root, relativePath);
       await fs.mkdir(path.dirname(destination), { recursive: true });
       await fs.writeFile(destination, content);
     }),
@@ -504,9 +508,14 @@ export const hydrateRemoteWorkspaceFile = async (
     : { relativePath: '', remotePaths: [] };
   const session = getSessionFromContext(ctx);
   const workspaceRoots = uniqueStrings([resolveToolWorkspaceDir(ctx, session), ctx.workspaceDir]);
-  const localPath = relativePath
-    ? path.resolve(workspaceRoots[0] ?? ctx.workspaceDir, relativePath)
-    : undefined;
+  const localPaths = workspaceRoots.flatMap((root) => {
+    try {
+      return relativePath ? [fs.pathInside(root, relativePath)] : [];
+    } catch {
+      return [];
+    }
+  });
+  const localPath = localPaths[0];
 
   const fail = (reason: string, lastError?: unknown): RemoteWorkspaceHydrationResult => {
     const errorMessage = [
@@ -542,8 +551,11 @@ export const hydrateRemoteWorkspaceFile = async (
     return fail(`Could not normalize a workspace-relative path from "${trimmedPath}".`);
   }
 
-  for (const root of workspaceRoots) {
-    const candidateLocalPath = path.resolve(root, relativePath);
+  if (!localPath) {
+    return fail('The path leads out of the workspace.');
+  }
+
+  for (const candidateLocalPath of localPaths) {
     const localExists = await fs
       .stat(candidateLocalPath)
       .then((stat) => stat.isFile())

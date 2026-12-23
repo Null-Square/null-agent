@@ -241,13 +241,11 @@ check_output "ip: reports version" "iproute2" ip -Version
 check "socat: binary present" command -v socat
 check_output "socat: reports version" "socat" socat -V
 
-printf "\n[9/9] Private runner bridge\n"
+printf "\n[9/9] Browser\n"
 check "node: binary present" command -v node
 check_output "node: reports version" "v" node --version
 check "chromium: binary present" command -v chromium
 check "chromium: reports version" chromium --version
-check_file "shell-server entrypoint present" "/app/src/index.js"
-check "ws module installed" node -e "require('ws')"
 
 printf "\n=== Results ===\n"
 printf "Passed: %d\n" "$PASS"

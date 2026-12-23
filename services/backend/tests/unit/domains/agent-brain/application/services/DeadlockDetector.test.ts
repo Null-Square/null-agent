@@ -39,7 +39,7 @@ describe('DeadlockDetector', () => {
 
   it('REGRESSION: does not carry state across turns (prevents false deadlock)', () => {
     // This test ensures deadlock detection is per-turn, not per-session
-    // Bug fixed in Dec 2025: same tool+args across 3 turns = false deadlock
+    // The same tool+args across 3 turns = false deadlock
     const detector = new DeadlockDetector(3);
 
     // Turn 1: call file_write once

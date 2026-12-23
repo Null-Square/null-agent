@@ -1,51 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import { parseApiError, shouldRetry, ERROR_CODES } from './apiError';
+import { ApiError, describeError, ERROR_CODES, shouldRetry, toApiError, unwrap } from './apiError';
 
-describe('apiError', () => {
-  describe('parseApiError', () => {
-    it('parses Axios-style errors', () => {
-      const err = {
-        isAxiosError: true,
-        response: { status: 429, data: { error: 'rate_limited' } },
-        message: 'Request failed',
-      };
-      const parsed = parseApiError(err);
-      expect(parsed.status).toBe(429);
-      expect(parsed.code).toBe(ERROR_CODES.AUTH_RATE_LIMITED_USER);
+const response = (status: number) => ({ status }) as Response;
+
+describe('describeError', () => {
+  it('says what the server said', () => {
+    const error = toApiError({
+      response: { status: 409, data: { code: ERROR_CODES.VALIDATION_CONSTRAINT_VIOLATED, message: 'This target is already in the scope.' } },
     });
 
-    it('parses fetch-like errors', () => {
-      const err = {
-        status: 500,
-        statusText: 'Server Error',
-        json: async () => ({ error: 'server_error' }),
-      };
-      const parsed = parseApiError(err);
-      expect(parsed.status).toBe(500);
-      expect(parsed.code).toBe(ERROR_CODES.INTERNAL_UNEXPECTED);
-    });
-
-    it('handles plain Error objects', () => {
-      const err = new Error('boom');
-      const parsed = parseApiError(err);
-      expect(parsed.status).toBe(500);
-      expect(parsed.code).toBe(ERROR_CODES.INTERNAL_UNEXPECTED);
-    });
+    expect(describeError(error)).toBe('This target is already in the scope.');
   });
 
-  describe('shouldRetry', () => {
-    it('retries on 5xx', () => {
-      expect(shouldRetry({ status: 500 })).toBe(true);
-    });
+  it('keeps the internals of the web app to the console', () => {
+    expect(describeError(new TypeError("Cannot read properties of undefined (reading 'id')"))).toBe(
+      'Something went wrong on this page. Reload it, then try again.',
+    );
+  });
+});
 
-    it('does not retry on rate limit', () => {
-      // Retrying a 429 spends the next window's budget and keeps the caller
-      // limited for longer. The rate limit must surface to the UI instead.
-      expect(shouldRetry({ status: 429, code: ERROR_CODES.AUTH_RATE_LIMITED_USER })).toBe(false);
-    });
+describe('unwrap', () => {
+  it('hands back the data', async () => {
+    await expect(unwrap(Promise.resolve({ data: { id: 'a' }, response: response(200) }))).resolves.toEqual({ id: 'a' });
+  });
 
-    it('does not retry on 4xx client errors', () => {
-      expect(shouldRetry({ status: 400 })).toBe(false);
-    });
+  it('throws the server error with its status', async () => {
+    const failed = unwrap(Promise.resolve({
+      error: { code: ERROR_CODES.RESOURCE_NOT_FOUND, message: 'Session not found' },
+      response: response(404),
+    }));
+
+    await expect(failed).rejects.toMatchObject({ status: 404, code: ERROR_CODES.RESOURCE_NOT_FOUND });
+  });
+
+  it('takes an empty error body as an error', async () => {
+    await expect(unwrap(Promise.resolve({ error: '', response: response(502) }))).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('shouldRetry', () => {
+  it('asks again after a server error', () => {
+    expect(shouldRetry(toApiError({ response: { status: 500 } }))).toBe(true);
+  });
+
+  it.each([400, 404, 429])('does not ask again after a %i', (status) => {
+    expect(shouldRetry(toApiError({ response: { status } }))).toBe(false);
+  });
+
+  it('asks again when the server did not answer', () => {
+    expect(shouldRetry(new ApiError(ERROR_CODES.NETWORK_CONNECTION_FAILED, 'Null AI is not answering.'))).toBe(true);
   });
 });

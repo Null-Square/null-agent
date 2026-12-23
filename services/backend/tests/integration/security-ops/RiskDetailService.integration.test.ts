@@ -47,7 +47,6 @@ maybeDescribe('RiskDetailService code occurrence view (integration)', () => {
       id: scopeId,
       organizationId,
       name: 'Pull request scope',
-      executionNetwork: 'external',
       status: 'active',
     });
     const [run] = await database

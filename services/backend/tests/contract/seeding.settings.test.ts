@@ -5,13 +5,11 @@ import path from 'path';
  * Settings Seed Schema Validation Tests
  * 
  * Tests for the settings seeding schemas including:
- * - Network settings (CORS origins, outbound allowlist)
  * - Task input schema from contracts
  */
 
 
 import {
-  NetworkSettingsSeedSchema,
   RuntimeSettingsSeedSchema,
   TraceSettingsSeedSchema,
   SandboxSettingsSeedSchema,
@@ -19,38 +17,6 @@ import {
   TokenGuardSettingsSeedSchema,
   WebSearchSettingsSeedSchema,
 } from '@/app/seeding/schemas';
-
-describe('Network Settings Seed Schema', () => {
-  describe('valid inputs', () => {
-    it('should accept complete network settings', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({
-        allowOutbound: true,
-        outboundAllowlist: ['api.example.com'],
-        corsAllowedOrigins: ['*.localhost', '*.nullsquare.net'],
-      });
-      
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.allowOutbound).toBe(true);
-        expect(result.data.corsAllowedOrigins).toEqual(['*.localhost', '*.nullsquare.net']);
-      }
-    });
-
-    it('should allow empty outbound allowlist', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({
-        allowOutbound: false,
-        outboundAllowlist: [],
-        corsAllowedOrigins: ['*.localhost'],
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject missing settings', () => {
-      const result = NetworkSettingsSeedSchema.safeParse({});
-      expect(result.success).toBe(false);
-    });
-  });
-});
 
 describe('Runtime Settings Seed Schema', () => {
   it('should accept valid runtime settings', () => {
@@ -101,8 +67,8 @@ describe('Trace Settings Seed Schema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('should reject non-positive retention days', () => {
-    const result = TraceSettingsSeedSchema.safeParse({
+  it('accepts 0 days, which keeps every recording, and rejects a negative number', () => {
+    const settings = {
       traceRetentionDays: 0,
       traceInlineLimit: 4096,
       stdoutChunkSize: 65536,
@@ -110,8 +76,9 @@ describe('Trace Settings Seed Schema', () => {
       traceLogsRoot: 'storage/object-store/traces',
       artifactDirName: '.artifacts',
       artifactMaxChars: 50000,
-    });
-    expect(result.success).toBe(false);
+    };
+    expect(TraceSettingsSeedSchema.safeParse(settings).success).toBe(true);
+    expect(TraceSettingsSeedSchema.safeParse({ ...settings, traceRetentionDays: -1 }).success).toBe(false);
   });
 });
 
@@ -141,21 +108,6 @@ describe('Sandbox Settings Seed Schema', () => {
 });
 
 describe('Seed File Format Validation', () => {
-  it('should match network-settings.seed.json format', () => {
-    // This matches the actual seed file format
-    const seedData = {
-      allowOutbound: true,
-      outboundAllowlist: [],
-      corsAllowedOrigins: [
-        '*.localhost',
-        '*.nullsquare.net',
-      ],
-    };
-    
-    const result = NetworkSettingsSeedSchema.safeParse(seedData);
-    expect(result.success).toBe(true);
-  });
-
   it('should match web-search-settings.seed.json format without storing a secret', () => {
     const seedData = {
       provider: 'tavily',

@@ -223,7 +223,7 @@ export class S3StorageService {
    * - exists: false, reason: 'not_found' → 404/NoSuchKey (genuine missing)
    * - exists: false, reason: 's3_error' → infra failure (should retry)
    * 
-   * HARDENING: Per GPT 5.2 feedback - infra failures should not be treated as "missing".
+   * An outage of the storage must never read as "missing".
    */
   async objectExistsWithReason(key: string): Promise<
     | { exists: true }
@@ -313,10 +313,13 @@ export class S3StorageService {
   }
 
   makeKey(...parts: string[]): string {
-    return parts
+    const key = parts
       .map((p) => p.replace(/^\/+/, '').replace(/\/+$/, ''))
       .filter(Boolean)
       .join('/');
+    // The last parts are file names from a workspace, the first ones keep the owners apart.
+    if (key.split('/').includes('..')) throw new Error(`storage.key_outside_prefix:${key}`);
+    return key;
   }
 
   resolveLocalKey(root: string, absolutePath: string): string {

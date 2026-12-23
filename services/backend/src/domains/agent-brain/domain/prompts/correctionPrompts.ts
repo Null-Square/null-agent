@@ -25,6 +25,9 @@ export const buildPrematureStopCorrectivePrompt = (
   if (input.isTerminal) {
     return 'This session already submitted its terminal result. Do not call terminal tools again; stop this session.';
   }
+  if (input.activePhaseKey === 'planning') {
+    return 'You stopped before submitting the plan. If you still need facts, continue immediately with a tool call. Otherwise call submit_plan with the plan and its missions.';
+  }
   if (input.activePhaseKey && input.activePhaseKey !== 'reporting') {
     return 'You stopped before closing the active phase. If work remains, continue immediately with a tool call. If the phase is complete, call submit_phase_handoff with completed objectives, unresolved questions, artifacts, canonical writes, and evidence references.';
   }

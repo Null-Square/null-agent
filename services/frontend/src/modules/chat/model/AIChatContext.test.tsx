@@ -28,10 +28,6 @@ vi.mock('@modules/sessions', () => ({
   })),
 }));
 
-vi.mock('@shared/contexts/ScopeContext', () => ({
-  useScope: () => ({ activeScopeId: null }),
-}));
-
 vi.mock('@shared/hooks/useNotifier', () => ({
   useNotifier: () => ({ error: vi.fn() }),
 }));
@@ -44,7 +40,6 @@ vi.mock('@modules/chat/hooks/useChatStreaming', () => ({
   useChatStreaming: () => ({
     connectStream: vi.fn(),
     disconnectStream: mocks.disconnectStream,
-    assistantMessageRef: { current: null },
     pendingUserMessagesRef: { current: [] },
   }),
 }));
@@ -62,16 +57,11 @@ vi.mock('@modules/chat/hooks/useSessionLifecycle', () => ({
   useSessionLifecycle: () => ({
     sendPrompt: vi.fn(),
     abortTurn: vi.fn(),
-    clearMessages: vi.fn(),
   }),
 }));
 
 vi.mock('@modules/chat/hooks/useDerivedSessionTitle', () => ({
   useDerivedSessionTitle: vi.fn(),
-}));
-
-vi.mock('@modules/chat/hooks/useStarterPrompt', () => ({
-  useStarterPrompt: vi.fn(),
 }));
 
 vi.mock('@shared/api', () => ({

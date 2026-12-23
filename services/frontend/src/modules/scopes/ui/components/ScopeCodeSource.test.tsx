@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, ERROR_CODES } from '@shared/lib/apiError';
 import ScopeCodeSourcePanel from './ScopeCodeSource';
 
 const mocks = vi.hoisted(() => ({
@@ -103,17 +104,9 @@ describe('ScopeCodeSourcePanel', () => {
   });
 
   it('shows a refused source in the words the server used', async () => {
-    mocks.setSource.mockRejectedValue({
-      response: {
-        status: 400,
-        data: {
-          code: 'validation.invalid_format',
-          message: 'Only https:// and ssh git URLs are accepted.',
-          httpStatus: 400,
-          userMessage: 'Only https:// and ssh git URLs are accepted.',
-        },
-      },
-    });
+    mocks.setSource.mockRejectedValue(
+      new ApiError(ERROR_CODES.VALIDATION_INVALID_FORMAT, 'Only https:// and ssh git URLs are accepted.'),
+    );
     renderPanel();
     openPanel();
 

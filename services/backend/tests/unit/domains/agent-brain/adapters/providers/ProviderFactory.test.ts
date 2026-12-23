@@ -77,6 +77,19 @@ describe('ProviderFactory', () => {
     expect(modelConfigPort.getByModelName).not.toHaveBeenCalled();
   });
 
+  it('keeps the provider until the key, the address or a setting of the model changes', async () => {
+    const connection = { modelName: 'gpt-4o', provider: 'OPENAI', apiKey: 'old', apiBaseUrl: 'https://api.model.test' };
+    const getByModelName = vi.mocked(modelConfigPort.getByModelName).mockResolvedValue(connection);
+    const factory = new ProviderFactory({ runtime: {} } as any, modelConfigPort);
+    const first = await factory.create('gpt-4o');
+
+    await expect(factory.create('gpt-4o')).resolves.toBe(first);
+    for (const change of [{ apiKey: 'new' }, { apiBaseUrl: 'https://other.test' }, { requestProfile: { reasoningEffort: 'high' } }]) {
+      getByModelName.mockResolvedValue({ ...connection, ...change });
+      await expect(factory.create('gpt-4o')).resolves.not.toBe(first);
+    }
+  });
+
   it('throws when model name is missing', async () => {
     const config = { runtime: { apiKey: 'fallback-key', apiBaseUrl: 'https://api.fallback' } } as any;
     const factory = new ProviderFactory(config, modelConfigPort);

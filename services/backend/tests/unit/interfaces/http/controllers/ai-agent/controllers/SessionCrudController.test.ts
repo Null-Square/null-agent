@@ -133,6 +133,56 @@ describe('SessionCrudController.listSessions', () => {
 });
 
 describe('SessionCrudController.getSession', () => {
+  const read = async (stored: Record<string, unknown> | null, live?: Record<string, unknown>) => {
+    const builder = {
+      deriveRuntimeState: () => ({ status: 'idle', pauseReason: null, interactionType: 'none', isProcessing: false, completed: false }),
+      filterVisibleMessages: (messages: unknown[]) => messages,
+      toMessageResponse: (message: unknown) => message,
+    };
+    const controller = new SessionCrudController({
+      services: { sessionStore: { get: () => live, getExecutionReadModel: async () => ({ desiredExecution: 'running', condition: 'idle' }) } },
+      sessionRepository: { findById: async () => stored },
+      messageRepository: { listBySessionPaged: async () => ({ data: [] }) },
+      artifactRepository: { listBySession: async () => [] },
+      sessionService: {},
+      sessionSummaryService: {},
+      accessControl: {},
+      responseBuilder: builder,
+      artifactStorageRoot: 'unused',
+      log: { child: () => ({}) },
+      options: {},
+    } as never);
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await controller.getSession({ params: { sessionId: 'session-1' }, user: { id: 'user-1' } } as never, res as never);
+    return (res.json.mock.calls[0][0] as { session: Record<string, unknown> }).session;
+  };
+
+  it('says which scope and which assessment a stored session belongs to', async () => {
+    const row = { id: 'session-1', userId: 'user-1', createdAt: toDate('2026-04-03T08:00:00.000Z'), lastActiveAt: toDate('2026-04-03T08:00:00.000Z') };
+
+    expect(await read({ ...row, metadata: { flags: { securityops: { scopeId: 'scope-1', runId: 'run-1' } } } }))
+      .toMatchObject({ scopeId: 'scope-1', runId: 'run-1' });
+    expect(await read({ ...row, scopeId: 'scope-2', metadata: {} })).toMatchObject({ scopeId: 'scope-2', runId: null });
+  });
+
+  it('says the same of a session that is being worked on', async () => {
+    const live = { id: 'session-1', userId: 'user-1', messages: [], flags: { securityops: { scopeId: 'scope-1' } } };
+
+    expect(await read(null, live)).toMatchObject({ scopeId: 'scope-1', runId: null });
+  });
+
+  it('says why a session stands still, stored or held in memory', async () => {
+    const blockedMeta = { code: 'awaiting_user', userMessage: 'The model provider does not know this model.' };
+    const row = { id: 'session-1', userId: 'user-1', createdAt: toDate('2026-04-03T08:00:00.000Z'), lastActiveAt: toDate('2026-04-03T08:00:00.000Z'), metadata: { blockedMeta } };
+    const live = { id: 'session-1', userId: 'user-1', messages: [] };
+
+    expect(await read(row)).toMatchObject({ blocked_meta: blockedMeta });
+    expect(await read(null, { ...live, blockedMeta })).toMatchObject({ blocked_meta: blockedMeta });
+    // Only stored so far: the session was read into memory before it stopped.
+    expect(await read(row, live)).toMatchObject({ blocked_meta: blockedMeta });
+    expect(await read(null, live)).toMatchObject({ blocked_meta: null });
+  });
+
   it('omits raw artifacts from app session details while preserving report content', async () => {
     const sessionRepository = {
       findById: vi.fn().mockResolvedValue({

@@ -15,7 +15,6 @@ const OnboardingProgressSchema = z.object({
     formData: z.record(z.string(), z.unknown()),
     scopeId: z.string().nullable(),
     targetId: z.string().nullable(),
-    targetSnapshot: z.string(),
     updatedAt: z.string(),
 });
 
@@ -31,6 +30,7 @@ const ProfileSchema = z.object({
         language: z.string().optional(),
         onboardingWelcomeSeenAt: z.string().optional(),
         onboardingCompletedAt: z.string().optional(),
+        onboardingPostponedAt: z.string().optional(),
         onboardingProgress: OnboardingProgressSchema.optional(),
     }).optional(),
     created_at: z.string().optional(),
@@ -118,6 +118,7 @@ registry.registerPath({
                             language: z.string().optional(),
                             onboardingWelcomeSeenAt: z.string().optional(),
                             onboardingCompletedAt: z.string().optional(),
+                            onboardingPostponedAt: z.string().optional(),
                             onboardingProgress: OnboardingProgressSchema.optional(),
                         }).optional(),
                     }),
@@ -165,6 +166,7 @@ registry.registerPath({
                             language: z.string().optional(),
                             onboardingWelcomeSeenAt: z.string().optional(),
                             onboardingCompletedAt: z.string().optional(),
+                            onboardingPostponedAt: z.string().optional(),
                             onboardingProgress: OnboardingProgressSchema.optional(),
                         }).optional(),
                     }),

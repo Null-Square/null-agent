@@ -9,6 +9,7 @@ import {
 } from '@/domains/security-ops/assets/assetFocus';
 import { and, eq } from 'drizzle-orm';
 import { confirmedAssetClause } from '@/domains/security-ops/assets/assetConfirmation';
+import { describeTargetReach } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import { AppError, ERROR_CODES } from '@/shared/errors';
 
 export const SCOPE_AWARE_CHAT_CONTEXT_START_MARKER = '=== NULLSQUARE SCOPE-AWARE CHAT CONTEXT ===';
@@ -44,7 +45,7 @@ export type ScopeAwareChatContextEnvelope = {
     impactTolerance: 'non_destructive' | 'poc' | 'full';
     mission: string | null;
   };
-  targets: Array<{ type: string; value: string; verified: boolean }>;
+  targets: Array<{ type: string; value: string; verified: boolean; reach: string }>;
   priorityAssets: Array<{ assetId: string; value: string; label: string; reasons: string[] }>;
 };
 
@@ -142,7 +143,12 @@ const toEnvelope = async (
       impactTolerance: scopeContext.impactTolerance,
       mission: scopeContext.mission,
     },
-    targets: scopeContext.targets,
+    targets: scopeContext.targets.map((target) => ({
+      type: target.type,
+      value: target.value,
+      verified: target.verified,
+      reach: describeTargetReach(target),
+    })),
     priorityAssets,
   };
 };

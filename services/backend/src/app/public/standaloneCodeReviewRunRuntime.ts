@@ -8,7 +8,6 @@ import type { SessionRepository } from '@/domains/agent-brain/adapters/persisten
 import { SessionService } from '@/domains/agent-brain/application/services/SessionService';
 import { CodeReviewFindingService } from '@/domains/security-ops/code-review/CodeReviewFindingService';
 import { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { RunPhaseRepository } from '@/domains/security-ops/runs/RunPhaseRepository';
 import { RunService } from '@/domains/security-ops/runs/RunService';
 import { securityOpsRunSkillContextService } from '@/domains/security-ops/runs/RunSkillContextService';
@@ -78,7 +77,6 @@ export class StandaloneCodeReviewRunRuntime {
     this.startRunService = new StartRunService({
       runService: this.runService,
       scopeService,
-      runnerService: new RunnerService(db),
       sessionService,
       agentServices: app.agentServices,
       sessionRepository: repositories.sessionRepository,
@@ -95,7 +93,6 @@ export class StandaloneCodeReviewRunRuntime {
       goal: input.goal,
       title: input.title,
       modelId: input.modelId,
-      executionTarget: 'cloud',
       trigger: 'manual',
       toolPolicy: CODE_REVIEW_PLANNER_TOOL_POLICY,
       idempotency: 'disabled',

@@ -1,73 +1,46 @@
-import * as fs from 'fs';
 import * as path from 'path';
+import * as fs from '@/shared/fs/workspaceFs';
 import type { SessionState } from '../../domain/types';
 
 export class CheckpointStorage {
     async ensureCheckpointRoot(session: SessionState): Promise<string> {
         const workspaceDir = session.workspaceDir;
         const baseDir = path.join(path.dirname(workspaceDir), 'ns-checkpoints', session.id);
-        await fs.promises.mkdir(baseDir, { recursive: true });
+        await fs.mkdir(baseDir, { recursive: true });
         return baseDir;
     }
 
     async createCheckpointDir(checkpointsDir: string, checkpointId: string): Promise<string> {
         const checkpointDir = path.join(checkpointsDir, checkpointId);
-        await fs.promises.rm(checkpointDir, { recursive: true, force: true });
-        await fs.promises.mkdir(checkpointDir, { recursive: true });
+        await fs.rm(checkpointDir, { recursive: true, force: true });
+        await fs.mkdir(checkpointDir, { recursive: true });
         return checkpointDir;
     }
 
     async copyWorkspaceToCheckpoint(workspaceDir: string, checkpointDir: string): Promise<void> {
-        await fs.promises.cp(workspaceDir, checkpointDir, {
-            recursive: true,
-            dereference: false,
-        });
+        await fs.cp(workspaceDir, checkpointDir);
     }
 
     async restoreCheckpointToWorkspace(checkpointDir: string, workspaceDir: string): Promise<void> {
         await this.clearWorkspace(workspaceDir);
-        await fs.promises.cp(checkpointDir, workspaceDir, {
-            recursive: true,
-        });
+        await fs.cp(checkpointDir, workspaceDir);
     }
 
     async exists(target: string): Promise<boolean> {
-        try {
-            await fs.promises.access(target, fs.constants.F_OK);
-            return true;
-        } catch {
-            return false;
-        }
+        return fs.exists(target);
     }
 
     async computeDirectoryStats(root: string): Promise<{ filesCount: number; sizeBytes: number }> {
-        let filesCount = 0;
-        let sizeBytes = 0;
-        const stack: string[] = [root];
-
-        while (stack.length > 0) {
-            const current = stack.pop()!;
-            const dirents = await fs.promises.readdir(current, { withFileTypes: true });
-            for (const dirent of dirents) {
-                const fullPath = path.join(current, dirent.name);
-                if (dirent.isDirectory()) {
-                    stack.push(fullPath);
-                } else if (dirent.isFile()) {
-                    filesCount += 1;
-                    const stats = await fs.promises.stat(fullPath);
-                    sizeBytes += stats.size;
-                }
-            }
-        }
-
-        return { filesCount, sizeBytes };
+        const files = await fs.listFiles(root);
+        return {
+            filesCount: files.length,
+            sizeBytes: files.reduce((total, file) => total + file.size, 0),
+        };
     }
 
     private async clearWorkspace(workspaceDir: string): Promise<void> {
-        const entries = await fs.promises.readdir(workspaceDir);
-        for (const entry of entries) {
-            const target = path.join(workspaceDir, entry);
-            await fs.promises.rm(target, { recursive: true, force: true });
+        for (const entry of await fs.readdir(workspaceDir)) {
+            await fs.rm(path.join(workspaceDir, entry), { recursive: true, force: true });
         }
     }
 }

@@ -1,11 +1,10 @@
-import fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import path from 'path';
 
 import type { ManagedShellJobResult } from '@/domains/agent-brain/adapters/sandbox';
 import type { ToolContext } from '@/domains/agent-brain/application/tools/runtime/ToolContext';
 import { getSessionFromContext } from '@/domains/agent-brain/application/tools/runtime/ToolContextSelectors';
 import { registerToolContract } from '@/domains/agent-brain/application/tools/ToolContractRegistry';
-import { resolveRunnerSessionBindingFromFlags } from '@/domains/security-ops/runners/runnerSession';
 import {
   normalizePhaseKey,
   phaseProfileRegistry,
@@ -660,8 +659,7 @@ export const statWorkspaceArtifact = async (
       ? session.workspaceDir
       : ctx.workspaceDir;
   if (workspaceDir) {
-    const localPath = path.resolve(workspaceDir, relativePath);
-    const stat = await fs.stat(localPath).catch(() => null);
+    const stat = await fs.stat(fs.pathInside(workspaceDir, relativePath)).catch(() => null);
     if (stat) {
       return {
         exists: true,
@@ -814,42 +812,23 @@ export const resolveHttpProxyPrefix = (session: { flags?: Record<string, unknown
   ].join('\n') + '\n';
 };
 
-export const isSecurityOpsCloudSession = (session: { flags?: Record<string, unknown> } | undefined): boolean => {
-  if (!isRecord(session?.flags) || !isRecord(session.flags.securityops)) {
-    return false;
-  }
-  return resolveRunnerSessionBindingFromFlags(session.flags).executionTarget === 'cloud';
-};
-
 export const syncWorkspaceEntryToSandbox = async (
   ctx: ToolContext,
   session: NonNullable<ReturnType<typeof getSessionFromContext>>,
   workspaceDir: string,
   relativePath: string,
 ): Promise<void> => {
-  const absolutePath = path.resolve(workspaceDir, relativePath);
+  const absolutePath = fs.pathInside(workspaceDir, relativePath);
   const stat = await fs.stat(absolutePath).catch(() => null);
-  if (!stat) {
-    return;
-  }
-  if (stat.isDirectory()) {
-    const entries = await fs.readdir(absolutePath, { withFileTypes: true });
-    for (const entry of entries) {
-      const childRelativePath = path.posix.join(relativePath.replace(/\\/g, '/'), entry.name);
-      if (entry.isDirectory()) {
-        await syncWorkspaceEntryToSandbox(ctx, session, workspaceDir, childRelativePath);
-        continue;
-      }
-      if (!entry.isFile()) {
-        continue;
-      }
-      const content = await fs.readFile(path.resolve(workspaceDir, childRelativePath));
-      await ctx.sandbox.writeFile(session, childRelativePath, content);
+  if (stat?.isDirectory()) {
+    for (const file of await fs.listFiles(absolutePath)) {
+      const name = path.posix.join(relativePath.replace(/\\/g, '/'), file.relativePath);
+      await ctx.sandbox.writeFile(session, name, await fs.readFile(file.absolutePath));
     }
     return;
   }
 
-  if (!stat.isFile()) {
+  if (!stat?.isFile()) {
     return;
   }
   const content = await fs.readFile(absolutePath);

@@ -98,8 +98,3 @@ export const toolReducer = (
       return state;
   }
 };
-
-export const toolSelectors = {
-  all: (state: ToolState) => state.streams,
-  byName: (state: ToolState, tool: string) => state.streams[tool],
-};

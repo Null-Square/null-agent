@@ -1175,10 +1175,37 @@ describe('SubmitPlan precheck gate', () => {
     expect(runServiceMocks.markPlanningComplete).not.toHaveBeenCalled();
   });
 
-  it('rejects non-recon goals that stop at discovery without a follow-up or replan mission', async () => {
+  it('accepts a validation mission for a non-recon goal, whatever words describe it', async () => {
+    const ctx = makeContext(requiredPrecheckMessages(), {
+      extraContext: '=== RUN GOAL ===\nTest the sign-in of app.example.com for SQL injection',
+    });
+
+    const result = await SubmitPlan.run(
+      {
+        plan: '# SQL injection in the sign-in of app.example.com',
+        missions: missionNodes({
+          phase: 'validation',
+          question: 'Does the sign-in pass the e-mail field into its SQL query?',
+          required_evidence: ['request and response of a normal and of an injected sign-in'],
+          expected_artifact: 'A finding with a reproducible differential',
+          stop_condition: 'The injected input signs in while the control does not.',
+        }),
+      },
+      ctx,
+    );
+
+    expect(result.data).not.toHaveProperty('error');
+    expect(runServiceMocks.markPlanningComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    'Validate SQL injection on app.example.com',
+    'Find vulnerabilities on app.example.com',
+    'Check the authentication of app.example.com',
+  ])('rejects a plan that stops at discovery for the goal "%s"', async (goal) => {
     const messages = requiredPrecheckMessages();
     const ctx = makeContext(messages, {
-      extraContext: '=== RUN GOAL ===\nValidate SQL injection on app.example.com',
+      extraContext: `=== RUN GOAL ===\n${goal}`,
     });
 
     const result = await SubmitPlan.run(

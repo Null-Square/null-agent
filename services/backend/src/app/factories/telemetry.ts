@@ -30,7 +30,6 @@ export const createTraceRecorder = (
       retentionDays: config.trace.traceRetentionDays,
       s3FlushIntervalMs: config.trace.s3FlushIntervalMs,
       s3FlushMaxEvents: config.trace.s3FlushMaxEvents,
-      // REMOVED Dec 2025: keepLocalCopy - hard-coded to false
     },
     s3Bundle.s3TracesClient ? { client: s3Bundle.s3TracesClient, bucket: s3Bundle.s3TracesBucket } : undefined,
     repo,

@@ -6,13 +6,15 @@ const loggerMocks = vi.hoisted(() => ({
   loggerError: vi.fn(),
 }));
 
-vi.mock('@/shared/logger', () => ({
-  logger: {
+vi.mock('@/shared/logger', () => {
+  const logger = {
     warn: loggerMocks.loggerWarn,
     info: loggerMocks.loggerInfo,
     error: loggerMocks.loggerError,
-  },
-}));
+    child: () => logger,
+  };
+  return { logger };
+});
 
 import { RunService } from '@/domains/security-ops/runs/RunService';
 

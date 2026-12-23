@@ -109,7 +109,7 @@ The smoke test now validates:
 - optional CycloneDX SBOM generation via `generate-sbom.sh`
 - bundled wordlists and kite route lists
 - URL helper pipeline behavior (`unfurl`, `qsreplace`, `anew`)
-- Chromium and the private-runner bridge
+- Chromium
 
 Expected output:
 
@@ -125,7 +125,7 @@ Running smoke test against null-ai-sandbox:local ...
 [2/9] Port and service scanning
   [PASS] nmap: NSE engine loads
 ...
-[9/9] Private runner bridge
+[9/9] Browser
 
 All checks passed. Image is ready.
 ```
@@ -137,7 +137,6 @@ If a tool fails, the test prints the failed check and invocation so the Dockerfi
 CI runs the same local build and smoke test automatically via [`.github/workflows/sandbox.yml`](../../.github/workflows/sandbox.yml) on pushes to `main` and pull requests that touch:
 
 - `services/sandbox/**`
-- `services/shell-server/**`
 - `.github/workflows/sandbox.yml`
 
 No image is pushed to a registry — every user builds `null-ai-sandbox:local` on their own machine.

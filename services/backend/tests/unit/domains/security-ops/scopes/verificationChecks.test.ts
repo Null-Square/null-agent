@@ -130,6 +130,53 @@ describe('checkHttpWellKnown', () => {
     expect(r.reason).toBe('mismatch');
   });
 
+  it('asks one public address over plain HTTP, and says so when nothing answers', async () => {
+    const asked: string[] = [];
+    const answer = (respond: () => Response) =>
+      checkHttpWellKnown('203.0.113.7/32', TOKEN, {
+        guard: publicGuard,
+        fetchImpl: fetchReturning((url) => {
+          asked.push(url);
+          return respond();
+        }),
+      });
+
+    expect(await answer(() => new Response(VALUE))).toMatchObject({ verified: true });
+    expect(asked).toEqual(['http://203.0.113.7/.well-known/null-ai-verification.txt']);
+
+    const silent = await answer(() => {
+      throw new Error('ECONNREFUSED');
+    });
+    expect(silent).toMatchObject({ reason: 'unreachable', message: expect.stringContaining('plain HTTP (port 80)') });
+
+    const moved = await answer(() => new Response(null, { status: 301, headers: { location: 'https://example.com/x' } }));
+    expect(moved.message).toContain('redirects to example.com. The file has to be served by the target itself.');
+  });
+
+  it.each([
+    ['private_address', /leads to a private address/],
+    ['non_public_suffix', /leads to a private address/],
+    ['denylisted', /\.gov, \.mil and \.int/],
+    ['unresolvable', /has no address on the internet/],
+  ] as const)('says why it does not ask a site: %s', async (reason, message) => {
+    const fetchImpl = vi.fn();
+    const r = await checkHttpWellKnown('example.com', TOKEN, {
+      guard: async () => ({ status: 'rejected', reason, detail: '' }),
+      fetchImpl,
+    });
+    expect(r).toMatchObject({ verified: false, reason: 'unreachable', message: expect.stringMatching(message) });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('never fetches from an address that is not public', async () => {
+    const fetchImpl = vi.fn();
+    const r = await checkHttpWellKnown('169.254.169.254', TOKEN, { fetchImpl });
+    expect(r).toMatchObject({ verified: false, reason: 'unreachable' });
+    // An address has no DNS record that could be used instead.
+    expect(r.message).toBe('169.254.169.254 is not an address on the internet, so there is no file to fetch from it.');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('reports unreachable when every candidate throws', async () => {
     const r = await checkHttpWellKnown('example.com', TOKEN, {
       urls: ['https://example.com/x'],

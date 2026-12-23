@@ -2,8 +2,8 @@
   "name": "null-ai-workspace",
   "version": "3.2.2",
   "private": true,
-  "license": "Apache-2.0",
-  "description": "Null AI, the open-source AI pentester: it plans the test, runs real tools in a sealed sandbox, proves what it finds and writes the report.",
+  "license": "FSL-1.1-ALv2",
+  "description": "Null AI, the AI pentester that runs on your own computer: it plans the test, runs real tools in a sealed sandbox, proves what it finds and writes the report.",
   "homepage": "https://github.com/Null-Square/null-agent#readme",
   "repository": {
     "type": "git",
@@ -20,15 +20,14 @@
     "code-review",
     "compliance",
     "vulnerability-scanner",
-    "open-source"
+    "source-available"
   ],
   "workspaces": [
     "packages/cli",
     "packages/contracts",
     "packages/design-tokens",
     "services/backend",
-    "services/frontend",
-    "services/shell-server"
+    "services/frontend"
   ],
   "scripts": {
     "build": "turbo run build",
@@ -45,7 +44,6 @@
     "db:seed": "npm run db:seed -w services/backend"
   },
   "devDependencies": {
-    "playwright": "1.57.0",
     "turbo": "2.10.2",
     "vitest": "3.2.6"
   },

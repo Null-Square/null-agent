@@ -1,3 +1,5 @@
+import { isPrivateIpv4Cidr } from '@null-ai/contracts';
+
 import type {
   ContextProjection,
   CoverageProjection,
@@ -7,6 +9,7 @@ import type {
   ReconProjection,
   SkillIndexEntry,
 } from './WorkspaceProjectionTypes';
+import { describeTargetReach } from '@/domains/security-ops/scopes/scopeBoundaryPolicy';
 import {
   compareLeadsByPriority,
   firstString,
@@ -93,7 +96,8 @@ export class WorkspaceProjectionRenderer {
       '',
       '## Targets',
       ...renderList(
-        context.targets.map((target) => `${target.type} ${target.value} (${target.verified ? 'verified' : 'unverified'})`),
+        context.targets.map((target) =>
+          `${target.value} (${describeTargetReach(target)}; ${target.verified ? 'verified' : 'NOT verified, do not test'})`),
         'no targets projected',
       ),
     ].join('\n');
@@ -116,14 +120,15 @@ export class WorkspaceProjectionRenderer {
   }
 
   renderExecutionMarkdown(context: ContextProjection): string {
-    const scope = context.scope;
     const run = context.run;
+    const privateRanges = context.targets
+      .filter((target) => target.verified && target.type === 'cidr' && isPrivateIpv4Cidr(target.value))
+      .map((target) => target.value);
     return [
       '# Execution Context',
       '',
-      `Execution network: ${scope?.executionNetwork ?? 'unknown'}`,
-      `Execution target: ${run?.executionTarget ?? 'unknown'}`,
-      `Runner ID: ${run?.runnerId ?? 'none'}`,
+      'Commands run in a sandbox on the computer that runs Null AI.',
+      `Private networks open to it: ${privateRanges.join(', ') || 'none'}`,
       `Run status: ${run?.status ?? 'unknown'}`,
     ].join('\n');
   }

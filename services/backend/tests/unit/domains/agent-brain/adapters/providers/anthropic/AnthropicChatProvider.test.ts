@@ -38,7 +38,6 @@ const makeConfig = (): ResolvedConfig => ({
     s3FlushIntervalMs: 5_000,
     s3FlushMaxEvents: 25,
   },
-  network: { corsAllowedOrigins: [] },
   workspace: {
     maxBytesPerWorkspace: 0,
     rootDir: '/tmp',

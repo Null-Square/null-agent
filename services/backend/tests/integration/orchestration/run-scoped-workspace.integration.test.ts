@@ -65,7 +65,7 @@ describe('run-scoped shared workspace integration', () => {
 
     const service = new WorkerDelegationService(store, new ToolPolicyChecker());
     service.bindRuntime({
-      agentEngine: { initializeSession } as any,
+      agentEngine: { initializeSession, destroySandbox: vi.fn().mockResolvedValue(undefined) } as any,
       orchestrator: { processMessage } as any,
     });
 

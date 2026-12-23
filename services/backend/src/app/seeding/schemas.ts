@@ -82,7 +82,8 @@ export const TraceSettingsSeedSchema = z.object({
     traceInlineLimit: z.number().int().positive(),
     stdoutChunkSize: z.number().int().positive(),
     traceCompressOverBytes: z.number().int().positive(),
-    traceRetentionDays: z.number().int().positive(),
+    /** Days a recording is kept; 0 keeps every recording. */
+    traceRetentionDays: z.number().int().nonnegative(),
     traceLogsRoot: z.string(),
     artifactDirName: z.string(),
     artifactMaxChars: z.number().int().positive(),
@@ -115,14 +116,6 @@ export const ThreatWatchSettingsSeedSchema = z.object({
 });
 
 export type ThreatWatchSettingsSeed = z.infer<typeof ThreatWatchSettingsSeedSchema>;
-
-export const NetworkSettingsSeedSchema = z.object({
-    allowOutbound: z.boolean(),
-    outboundAllowlist: z.array(z.string()),
-    corsAllowedOrigins: z.array(z.string()).min(1),
-});
-
-export type NetworkSettingsSeed = z.infer<typeof NetworkSettingsSeedSchema>;
 
 export const HttpSettingsSeedSchema = z.object({
     logSlowMs: z.number().int().positive(),

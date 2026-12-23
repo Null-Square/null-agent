@@ -1,14 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import path from 'path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import {
   attachProjectionWarning,
   flushWorkspaceProjectionForSession,
 } from '@/domains/security-ops/workspace/workspaceProjectionRuntime';
 
+const workspaceDir = mkdtempSync(path.join(tmpdir(), 'projection-'));
+afterAll(() => rmSync(workspaceDir, { recursive: true, force: true }));
+
 const makeHarness = () => {
   const session = {
     id: 'session-1',
-    workspaceDir: 'C:/tmp/null-workspace',
+    workspaceDir,
     scopeId: 'scope-1',
     turn: 7,
     flags: {

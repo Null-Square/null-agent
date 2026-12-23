@@ -38,6 +38,9 @@ export const LAST_ORGANIZATION_ADMIN_ERROR =
 // Service
 // ============================================================================
 
+/** What an organization is called until its owner gives it a name. */
+export const UNNAMED_ORGANIZATION = 'My Organization';
+
 export class OrganizationService {
   constructor(private readonly db: DatabaseClient) {}
 
@@ -277,7 +280,7 @@ export class OrganizationService {
     name?: string,
   ): Promise<OrganizationRow> {
     const slug = `org-${userId.replace(/-/g, '').slice(0, 16)}`;
-    const orgName = name || 'My Organization';
+    const orgName = name || UNNAMED_ORGANIZATION;
 
     const [insertedOrg] = await this.db
       .insert(organizations)

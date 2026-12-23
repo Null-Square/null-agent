@@ -8,15 +8,6 @@ import { useChatStreaming } from './useChatStreaming';
 import type { ChatSessionMeta, ChatSessionSnapshot } from '@/types/chat';
 import type { Run } from '@modules/security-ops/types';
 
-vi.mock('@modules/sessions/lib/sessionLogger', () => ({
-  sessionLogger: {
-    sseCachePatch: vi.fn(),
-    optimisticPatch: vi.fn(),
-    cacheState: vi.fn(),
-    rollback: vi.fn(),
-  },
-}));
-
 class MockEventSource {
   static instances: MockEventSource[] = [];
   listeners = new Map<string, Array<(event: MessageEvent<string>) => void>>();
@@ -62,7 +53,6 @@ const createOptions = (overrides: Partial<Parameters<typeof useChatStreaming>[0]
   const dispatch = vi.fn();
 
   return {
-    apiBase: 'http://localhost:3000',
     addMessage: vi.fn().mockReturnValue('msg-1'),
     dispatch,
     dispatchMany: vi.fn(),
@@ -317,6 +307,7 @@ describe('useChatStreaming (pause protection)', () => {
       updatedAt: Date.now(),
     };
     const { client, wrapper } = createClient(idleSession);
+    client.setQueryData<ChatSessionSnapshot>(['ai-agent-session', 's7'], { ...idleSession, report: '# Report' });
     const options = createOptions();
 
     const { result } = renderHook(() => useChatStreaming(options), { wrapper });
@@ -382,6 +373,8 @@ describe('useChatStreaming (pause protection)', () => {
         shell: expect.objectContaining({ command: 'npm test', chunks: ['npm test'] }),
       },
       timeline: [expect.objectContaining({ id: 'tool:shell', title: 'Running shell' })],
+      // The stream has no report, which does not mean that there is none.
+      report: '# Report',
     });
   });
 

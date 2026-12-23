@@ -1,7 +1,13 @@
 Null AI
 Copyright 2026 NullSquare, Inc.
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product is licensed under the Functional Source License, Version 1.1, ALv2
+Future License (FSL-1.1-ALv2, see LICENSE). That holds for every copy that
+carries this notice, whatever version number it shows. The releases up to
+v3.2.2, and all else that was published with the Apache License, Version 2.0,
+stay under that license.
+
+The material below was written by others and keeps its own license.
 
 -------------------------------------------------------------------------------
 Material adapted from Strix
@@ -9,7 +15,7 @@ Material adapted from Strix
 
 Strix (https://github.com/usestrix/strix)
 Copyright 2025 OmniSecure Inc.
-Licensed under the Apache License, Version 2.0.
+Licensed under the Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt).
 
 NullSquare adapted and modified material from Strix in these files:
 
@@ -35,7 +41,6 @@ Licensed under the MIT License.
   packages/design-tokens/src/Sheet.tsx
   packages/design-tokens/src/Select.tsx
   packages/design-tokens/src/data/Tooltip.tsx
-  packages/design-tokens/src/feedback/Avatar.tsx
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal

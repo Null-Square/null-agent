@@ -11,7 +11,7 @@ export type SessionStatusType =
 export interface SessionState {
   status: SessionStatusType;
   statusVersion: number;
-  pauseReason?: 'manual' | 'approval' | 'credits' | 'runner' | 'system' | null;
+  pauseReason?: 'manual' | 'approval' | 'credits' | 'system' | null;
   interactionType?: 'none';
   blockedReason?: string | null;
   isLoading: boolean;
@@ -130,19 +130,4 @@ export const sessionReducer = (
     default:
       return state;
   }
-};
-
-export const sessionSelectors = {
-  status: (state: SessionState) => state.status,
-  statusVersion: (state: SessionState) => state.statusVersion,
-  pauseReason: (state: SessionState) => state.pauseReason,
-  interactionType: (state: SessionState) => state.interactionType,
-  blockedReason: (state: SessionState) => state.blockedReason,
-  isLoading: (state: SessionState) => state.isLoading,
-  isAborting: (state: SessionState) => state.isAborting,
-  sandboxPolicy: (state: SessionState) => state.sandboxPolicy,
-  pendingApproval: (state: SessionState) => state.pendingApproval,
-  streamConnected: (state: SessionState) => state.streamConnected,
-  lastStreamActivityAt: (state: SessionState) => state.lastStreamActivityAt,
-  lastStreamPingAt: (state: SessionState) => state.lastStreamPingAt,
 };

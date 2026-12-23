@@ -1,4 +1,4 @@
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 import os from 'os';
 import type {
@@ -36,8 +36,7 @@ export class LocalWorkspaceManager implements WorkspaceManager {
   }
 
   allocateWorkspace(ownerId: string, options: WorkspaceAllocationOptions = {}): string {
-    const prefix = options.kind === 'run' ? 'ns-run' : 'ns-agent';
-    return path.join(this.root, `${prefix}-${ownerId}`);
+    return path.join(this.root, fs.workspaceFolderName(options.kind === 'run' ? 'run' : 'agent', ownerId));
   }
 
   async ensureWorkspace(workspaceDir: string): Promise<void> {
@@ -57,7 +56,7 @@ export class LocalWorkspaceManager implements WorkspaceManager {
     if (!this.maxBytesPerWorkspace || this.maxBytesPerWorkspace <= 0) {
       return true;
     }
-    const size = await this.getDirectorySize(workspaceDir);
+    const size = await fs.folderSize(workspaceDir);
     if (size > this.maxBytesPerWorkspace) {
       this.blocked += 1;
       this.lastBlockedAt = Date.now();
@@ -80,7 +79,7 @@ export class LocalWorkspaceManager implements WorkspaceManager {
       const entries = await fs.readdir(this.root, { withFileTypes: true });
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
-        if (!entry.name.startsWith('ns-agent-') && !entry.name.startsWith('ns-run-')) continue;
+        if (!fs.workspaceFolderOwner(entry.name)) continue;
         const fullPath = path.join(this.root, entry.name);
         const stats = await fs.stat(fullPath);
         const age = now - stats.mtimeMs;
@@ -121,20 +120,5 @@ export class LocalWorkspaceManager implements WorkspaceManager {
       lastBlockedAt: this.lastBlockedAt,
       lastBlockedWorkspace: this.lastBlockedWorkspace,
     };
-  }
-
-  private async getDirectorySize(dir: string): Promise<number> {
-    let total = 0;
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      const stat = await fs.stat(full);
-      if (stat.isDirectory()) {
-        total += await this.getDirectorySize(full);
-      } else {
-        total += stat.size;
-      }
-    }
-    return total;
   }
 }

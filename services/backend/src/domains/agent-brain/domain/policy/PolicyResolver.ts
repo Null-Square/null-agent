@@ -1,9 +1,6 @@
 /**
  * PolicyResolver - Centralized policy resolution with caching
  *
- * REFACTORED (Jan 2026): Now accepts PolicyRepositoryPort for hexagonal compliance.
- * Core domain logic remains infrastructure-agnostic.
- *
  * @module agent-brain/core/policy
  */
 

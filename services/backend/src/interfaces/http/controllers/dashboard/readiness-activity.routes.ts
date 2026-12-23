@@ -6,14 +6,11 @@ import {
   automations,
   codeSources,
   runs,
-  runnerScopeAssignments,
-  runners,
   scopeAccessMaterials,
   scopes,
   scopeTargets,
 } from '@/db/schema';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 
 import {
   TERMINAL_RUN_STATUSES,
@@ -51,7 +48,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
         });
       }
 
-      const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows, runnerRows] = await Promise.all([
+      const [targetCountsRows, repoCountRows, accessMaterialCountRows, automationCountRows] = await Promise.all([
         db
           .select({
             total: count(),
@@ -71,11 +68,6 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
           .select({ count: count() })
           .from(automations)
           .where(and(eq(automations.organizationId, orgId), eq(automations.scopeId, scopeId), eq(automations.isActive, true))),
-        db
-          .select({ status: runners.status })
-          .from(runnerScopeAssignments)
-          .innerJoin(runners, eq(runners.id, runnerScopeAssignments.runnerId))
-          .where(and(eq(runnerScopeAssignments.scopeId, scopeId), eq(runners.organizationId, orgId))),
       ]);
 
       const targetCount = Number(targetCountsRows[0]?.total ?? 0);
@@ -84,32 +76,19 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
       const connectedRepoCount = Number(repoCountRows[0]?.count ?? 0);
       const accessMaterialsCount = Number(accessMaterialCountRows[0]?.count ?? 0);
       const activeAutomations = Number(automationCountRows[0]?.count ?? 0);
-      const assignedRunnerCount = runnerRows.length;
-      const onlineRunnerCount = runnerRows.filter((runner) => ['online', 'busy'].includes(normalizeString(runner.status))).length;
 
       res.json({
         scopeId,
         targetState: targetCount === 0 ? 'missing' : verifiedTargetCount > 0 ? 'verified' : 'pending',
         targetCount,
         verifiedTargetCount,
-        scopeExecutionNetwork: 'external',
-        runnerState:
-          assignedRunnerCount === 0
-            ? 'not_required'
-            : onlineRunnerCount === 0
-              ? 'offline'
-              : 'ready',
-        assignedRunnerCount,
-        onlineRunnerCount,
         accessMaterialsCount,
         connectedRepoCount,
         whiteboxEnabled: connectedRepoCount > 0,
         activeAutomations,
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get readiness');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get dashboard readiness' });
+      sendRouteError(res, error, 'Failed to get readiness');
     }
   });
 
@@ -139,12 +118,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
       });
       res.json(readiness);
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get compliance readiness');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to get compliance readiness',
-      });
+      sendRouteError(res, error, 'Failed to get compliance readiness');
     }
   });
 
@@ -208,9 +182,7 @@ export function registerDashboardReadinessActivityRoutes(router: Router, context
         },
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[dashboard] Failed to get latest activity');
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get latest dashboard activity' });
+      sendRouteError(res, error, 'Failed to get latest activity');
     }
   });
 }

@@ -414,18 +414,21 @@ export const ReportNote: ToolImpl = {
             }
           }
 
-          // Zero-finding gate: warn when run.digest is written with no findings filed this session.
+          // The report phase files no findings itself; what the earlier phases found is known from its preflight.
           const digestNtype = getString((noteArgs as Record<string, unknown>).ntype)?.toLowerCase();
           if (digestNtype === 'run.digest') {
-            const reportFindingCount =
-              typeof securityopsFlags?.reportFindingCount === 'number' ? securityopsFlags.reportFindingCount : 0;
-            if (workflowDiscipline !== 'compliance' && reportFindingCount === 0) {
+            const findingCount = [
+              securityopsFlags?.reportFindingCount,
+              securityopsFlags?.reportableFindingCount,
+              securityopsFlags?.candidateFindingCount,
+              securityopsFlags?.validatingFindingCount,
+            ].reduce<number>((sum, count) => sum + (typeof count === 'number' ? count : 0), 0);
+            if (workflowDiscipline !== 'compliance' && findingCount === 0) {
               emitSecurityOpsTimeline(ctx, {
                 kind: 'securityops',
-                status: 'error',
-                title: 'Run digest: zero findings filed',
-                detail:
-                  'No report_finding calls were made in this session. Evaluate any high-signal discoveries against the triage gate before completing.',
+                status: 'success',
+                title: 'No risks were found',
+                detail: 'The result of this assessment was written down without a single recorded risk.',
                 importance: 'high',
                 relatedIds: buildSecurityOpsRelatedIds(context, result as Record<string, unknown>),
               });
@@ -434,9 +437,9 @@ export const ReportNote: ToolImpl = {
                 data: await attachNoteProjection({
                   ...result,
                   warning:
-                    'Zero findings filed in this session. If any Tier 1 or Tier 2 signals were discovered ' +
-                    '(suspicious endpoint names, EOL products, unauthenticated sensitive actions, accessible management panels), ' +
-                    'evaluate them against the DISCOVERY TRIAGE GATE in your instructions before completing.',
+                    'This run holds no finding. If that is its honest result, hand over with '
+                    + 'closeoutOutcome="no_findings_after_coverage". Name every signal that was seen but not followed up '
+                    + '(an outdated product, an open management page, an action without sign-in) in the limitations of the report.',
                 }),
               };
             }

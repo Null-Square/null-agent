@@ -10,6 +10,7 @@ import type {
   ImpactTolerance,
   Scope,
   ScopeExclusion,
+  ScopeTargetType,
 } from '@/modules/security-ops/types';
 
 /**
@@ -28,9 +29,8 @@ import type {
 export interface PendingTarget {
   /** Local identity; the row has no server id until Save. */
   key: string;
-  type: 'domain' | 'ip' | 'cidr' | 'url';
+  type: ScopeTargetType;
   value: string;
-  verificationMethod?: string;
 }
 
 export interface PendingExclusion {
@@ -112,31 +112,11 @@ export const FULL_EXPLOITATION_CONDITIONS = [
   'Do not enable this mode for production targets.',
 ];
 
-/**
- * Only the parts of the contract this page can move.
- *
- * `executionNetwork` is carried through unchanged: binding a private runner is
- * a separate decision about where tests run from, and the scope column this
- * compares is not what that binding writes.
- */
-const buildContract = (input: {
-  roots: Array<{ type: string; value: string }>;
-  exclusions: Array<{ type: string; value: string }>;
-  impactTolerance: ImpactTolerance;
-  executionNetwork: string;
-}): ScopeContract => ({
-  /* The contract speaks in domains and CIDRs. A url or ip target still names a
-     host, so it is compared as one rather than dropped from the comparison. */
-  roots: input.roots.map((root) => ({
-    type: root.type === 'cidr' ? ('cidr' as const) : ('domain' as const),
-    value: root.value,
-  })),
-  exclusions: input.exclusions.map((exclusion) => ({
-    type: exclusion.type === 'cidr' ? ('cidr' as const) : ('domain' as const),
-    value: exclusion.value,
-  })),
-  impactTolerance: input.impactTolerance,
-  executionNetwork: input.executionNetwork,
+/** Only the parts of the contract this page can move. */
+const buildContract = ({ roots, exclusions, ...rest }: ScopeContract): ScopeContract => ({
+  roots: roots.map(({ type, value }) => ({ type, value })),
+  exclusions: exclusions.map(({ type, value }) => ({ type, value })),
+  ...rest,
 });
 
 export interface ScopeDraftView {
@@ -188,7 +168,6 @@ export function useScopeDraft(
     () => scope?.complianceFrameworks ?? [],
     [scope?.complianceFrameworks],
   );
-  const executionNetwork = scope?.executionNetwork ?? 'cloud';
 
   const impactTolerance = draft.impactTolerance ?? serverImpact;
   const mission = draft.mission !== undefined ? draft.mission : serverMission;
@@ -216,13 +195,11 @@ export function useScopeDraft(
       roots: targets,
       exclusions,
       impactTolerance: serverImpact,
-      executionNetwork,
     });
     const next = buildContract({
       roots: effectiveTargets,
       exclusions: effectiveExclusions,
       impactTolerance,
-      executionNetwork,
     });
     return findScopeWideningReasons(authorized, next);
   }, [
@@ -230,7 +207,6 @@ export function useScopeDraft(
     targets,
     exclusions,
     serverImpact,
-    executionNetwork,
     effectiveTargets,
     effectiveExclusions,
     impactTolerance,

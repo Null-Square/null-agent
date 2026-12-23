@@ -92,6 +92,63 @@ describe('DockerDriver', () => {
     expect(args.slice(-2)).toEqual(['-c', 'sleep infinity']);
   });
 
+  describe('folders below one that a sandbox can change', () => {
+    const run = vi.fn();
+    const driver = new DockerDriver(log);
+    (driver as any).execFileAsync = run;
+
+    it('are found by Docker inside a volume, not by their path', async () => {
+      run.mockReset().mockResolvedValue({ stdout: 'cid-1\n', stderr: '' });
+      await driver.create({
+        image: 'img',
+        name: 'ns-agent-1',
+        network: 'bridge',
+        readonlyRootfs: true,
+        mounts: [
+          { source: '/ws/ns-run-1', target: '/workspace', readOnly: true },
+          { source: '/ws/ns-run-1', folder: 'evidence', target: '/workspace/evidence' },
+          { source: '/ws/ns-run-1', folder: 'a, "b"', target: '/workspace/a, "b"', readOnly: true },
+        ],
+      });
+
+      const [[, volume], [, args]] = run.mock.calls;
+      const name = volume.at(-1);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(name).toMatch(/^ns-agent-1-[0-9a-f]{12}$/);
+      expect(volume).toEqual([
+        'volume', 'create', '--driver', 'local', '--opt', 'type=none', '--opt', 'o=bind',
+        '--opt', 'device=/ws/ns-run-1', '--label', 'nullai.sandbox=true', name,
+      ]);
+      const mounts = args.flatMap((arg: string, at: number) => (arg === '-v' || arg === '--mount' ? [args[at + 1]] : []));
+      expect(mounts).toEqual([
+        '/ws/ns-run-1:/workspace:ro',
+        `type=volume,src=${name},volume-subpath=evidence,dst=/workspace/evidence,volume-nocopy`,
+        `type=volume,src=${name},"volume-subpath=a, ""b""","dst=/workspace/a, ""b""",volume-nocopy,readonly`,
+      ]);
+    });
+
+    it('lose their volume once the container is gone, but not while one may be about to get it', async () => {
+      const now = Date.now();
+      run.mockReset().mockImplementation(async (_file: string, args: string[]) => ({
+        stderr: '',
+        stdout: {
+          ls: 'old\nyoung\n',
+          inspect: JSON.stringify([
+            { Name: 'old', CreatedAt: new Date(now - 60_000).toISOString() },
+            { Name: 'young', CreatedAt: new Date(now - 1_000).toISOString() },
+          ]),
+        }[args[1]] ?? '',
+      }));
+
+      await expect(driver.removeUnusedFolderVolumes(30_000)).resolves.toBe(1);
+      expect(run.mock.calls.map(([, args]) => args)).toEqual([
+        ['volume', 'ls', '--quiet', '--filter', 'dangling=true', '--filter', 'label=nullai.sandbox=true'],
+        ['volume', 'inspect', 'old', 'young'],
+        ['volume', 'rm', 'old'],
+      ]);
+    });
+  });
+
   it('opens a raw byte stream to a container process, without a TTY', () => {
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);
@@ -275,15 +332,26 @@ describe('DockerDriver', () => {
     );
   });
 
-  it('marks exec as timed out and aborts the process', async () => {
+  /** What the container was told to end, by the mark that its commands carry. */
+  const endedCommands = (driver: DockerDriver) => {
+    const execFileAsync = vi.fn().mockResolvedValue({ stdout: '', stderr: '' });
+    (driver as any).execFileAsync = execFileAsync;
+    return () => execFileAsync.mock.calls.map(([, args]) => ({ containerId: args[1], label: args.at(-1) }));
+  };
+  const labelOfCommand = () =>
+    mocks.spawn.mock.calls[0][1].find((arg: string) => arg.startsWith('NULL_AI_COMMAND=')).split('=')[1];
+
+  it('ends a command that takes too long in the container too', async () => {
     vi.useFakeTimers();
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);
     const driver = new DockerDriver(log);
+    const ended = endedCommands(driver);
 
     const resultPromise = driver.exec('cid-1', {
       cmd: 'sleep 10',
       timeoutMs: 10,
+      sessionId: 'session-1',
     });
 
     await vi.advanceTimersByTimeAsync(20);
@@ -293,13 +361,16 @@ describe('DockerDriver', () => {
     expect(result.timedOut).toBe(true);
     expect(result.exitCode).toBe(1);
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(labelOfCommand()).toMatch(/^session-1\/[0-9a-f-]{36}$/);
+    expect(ended()).toEqual([{ containerId: 'cid-1', label: labelOfCommand() }]);
     vi.useRealTimers();
   });
 
-  it('marks exec as aborted when the signal fires', async () => {
+  it('ends a stopped command in the container too', async () => {
     const child = makeChild();
     mocks.spawn.mockReturnValue(child);
     const driver = new DockerDriver(log);
+    const ended = endedCommands(driver);
     const controller = new AbortController();
 
     const resultPromise = driver.exec('cid-1', {
@@ -313,6 +384,28 @@ describe('DockerDriver', () => {
 
     expect(result.aborted).toBe(true);
     expect(result.abortReason).toBe('Aborted by operator');
+    expect(ended()).toEqual([{ containerId: 'cid-1', label: labelOfCommand() }]);
+  });
+
+  it('starts nothing once it was stopped', async () => {
+    const result = await new DockerDriver(log).exec('cid-1', { cmd: 'echo hi', signal: AbortSignal.abort() });
+
+    expect(result).toMatchObject({ aborted: true, exitCode: 1 });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it('reports a stopped command even when its container is gone', async () => {
+    const child = makeChild();
+    mocks.spawn.mockReturnValue(child);
+    const driver = new DockerDriver(log);
+    (driver as any).execFileAsync = vi.fn().mockRejectedValue(new Error('No such container: cid-1'));
+    const controller = new AbortController();
+
+    const resultPromise = driver.exec('cid-1', { cmd: 'echo hi', signal: controller.signal });
+    controller.abort();
+    child.emit('close', null);
+
+    await expect(resultPromise).resolves.toMatchObject({ aborted: true });
   });
 
   it('rejects docker build failures', async () => {

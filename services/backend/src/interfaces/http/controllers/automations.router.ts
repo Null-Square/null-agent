@@ -15,7 +15,6 @@ import {
 } from '@/domains/security-ops/runs/RunService';
 import { StartRunService } from '@/domains/security-ops/runs/StartRunService';
 import { WorkspaceProjectionService } from '@/domains/security-ops/workspace/WorkspaceProjectionService';
-import { RunnerService } from '@/domains/security-ops/runners/RunnerService';
 import { AuditService } from '@/domains/security-ops/audit/AuditService';
 import { AutomationService } from '@/domains/security-ops/automations/AutomationService';
 import { createAutomationRunExecutor } from '@/domains/security-ops/automations/buildAutomationRunExecutor';
@@ -26,10 +25,11 @@ import {
   requireAutomationOrgContext,
   requirePrimaryOrgContext,
 } from '@/interfaces/http/middleware/orgContext';
-import { AppError, ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { AppError, ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 import { normalizeModelCategory, type ModelCategory } from '@null-ai/contracts';
 import type { ComplianceFrameworkKey } from '@null-ai/contracts';
+import { auditRequest } from './auditRequest';
+import { organizationOfRequest } from './organizationOfRequest';
 
 type AutomationsRouterDeps = {
   services?: AgentApiServices;
@@ -44,12 +44,6 @@ type AutomationsRouterDeps = {
 
 const toIso = (value: Date | null | undefined): string | null =>
   value instanceof Date ? value.toISOString() : (value ?? null);
-
-const buildAuditMetadata = (req: { requestId?: string; ip?: string; get: (name: string) => string | undefined }) => ({
-  requestId: req.requestId ?? null,
-  ip: req.ip ?? null,
-  userAgent: req.get('user-agent') ?? null,
-});
 
 const UUID_V4ISH_PATTERN = /^[0-9a-fA-F-]{36}$/;
 
@@ -86,7 +80,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
   const router = Router();
   const orgService = new OrganizationService(db);
   const scopeService = new ScopeService(db);
-  const runnerService = new RunnerService(db);
   const auditService = new AuditService(db);
   const repositories = deps.repositories ?? createAgentRepositories();
   const sessionRepository = deps.sessionRepository ?? repositories.sessionRepository;
@@ -115,7 +108,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
       ? new StartRunService({
           runService,
           scopeService,
-          runnerService,
           sessionService,
           agentServices: deps.services,
           sessionRepository,
@@ -153,17 +145,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     updatedAt: toIso(row.updatedAt),
   });
 
-  async function getOrgId(req: { user?: { id: string }; organizationId?: string }): Promise<string> {
-    if (req.organizationId) {
-      return req.organizationId;
-    }
-
-    const userId = req.user?.id;
-    if (!userId) throw new Error('Not authenticated');
-    const org = await orgService.getForUser(userId);
-    req.organizationId = org.id;
-    return org.id;
-  }
+  const getOrgId = organizationOfRequest(orgService);
 
   async function resolveActiveModelId(modelIdInput: unknown): Promise<string | null | undefined> {
     const parsedModelId = parseModelIdInput(modelIdInput);
@@ -208,19 +190,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
       });
       res.json(rows.map(serializeAutomation));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to list automations');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to list automations' });
+      sendRouteError(res, error, 'Failed to list automations');
     }
   });
 
@@ -239,7 +209,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory?: string | null;
         workflowDiscipline?: 'pentest' | 'compliance';
         complianceFrameworkKey?: ComplianceFrameworkKey | null;
-        executionTarget?: 'cloud' | 'scope_runner';
         goal?: string;
         triggerType?: 'scheduled' | 'continuous' | 'event';
         triggerConfig?: unknown;
@@ -264,58 +233,35 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory,
         workflowDiscipline: body.workflowDiscipline,
         complianceFrameworkKey: body.complianceFrameworkKey,
-        executionTarget: body.executionTarget,
         goal: body.goal,
         triggerType: body.triggerType,
         triggerConfig: body.triggerConfig,
         isActive: body.isActive,
       });
 
-      try {
-        await auditService.log({
-          organizationId: orgId,
-          actorId: userId,
-          actorType: 'user',
-          action: 'automation.created',
-          resourceType: 'automation',
-          resourceId: created.id,
-          changes: {
-            after: {
-              name: created.name,
-              scopeId: created.scopeId,
-              modelId: created.modelId,
-              modelCategory: created.modelCategory,
-              workflowDiscipline: created.workflowDiscipline,
-              complianceFrameworkKey: created.complianceFrameworkKey,
-              executionTarget: created.executionTarget,
-              goal: created.goal,
-              triggerType: created.triggerType,
-              triggerConfig: created.triggerConfig,
-              isActive: created.isActive,
-            },
+      await auditRequest(auditService, req, orgId, {
+        action: 'automation.created',
+        resourceType: 'automation',
+        resourceId: created.id,
+        changes: {
+          after: {
+            name: created.name,
+            scopeId: created.scopeId,
+            modelId: created.modelId,
+            modelCategory: created.modelCategory,
+            workflowDiscipline: created.workflowDiscipline,
+            complianceFrameworkKey: created.complianceFrameworkKey,
+            goal: created.goal,
+            triggerType: created.triggerType,
+            triggerConfig: created.triggerConfig,
+            isActive: created.isActive,
           },
-          metadata: buildAuditMetadata(req),
-        });
-      } catch (auditError) {
-        const auditErr = toAppError(auditError);
-        logger.error({ err: auditErr, automationId: created.id }, '[automations] Failed to write audit log for create');
-      }
+        },
+      });
 
       res.status(201).json(serializeAutomation(created));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to create automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to create automation' });
+      sendRouteError(res, error, 'Failed to create automation');
     }
   });
 
@@ -332,19 +278,7 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         })),
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to get automation detail');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to get automation' });
+      sendRouteError(res, error, 'Failed to get automation detail');
     }
   });
 
@@ -355,7 +289,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const body = req.body as Partial<{
         name: string;
         description: string;
@@ -365,7 +298,6 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         modelCategory: string | null;
         workflowDiscipline: 'pentest' | 'compliance';
         complianceFrameworkKey: ComplianceFrameworkKey | null;
-        executionTarget: 'cloud' | 'scope_runner';
         goal: string;
         scopeId: string;
         isActive: boolean;
@@ -386,68 +318,43 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
         ...(body.modelCategory !== undefined ? { modelCategory } : {}),
       });
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'automation.updated',
-            resourceType: 'automation',
-            resourceId: updated.id,
-            changes: {
-              before: {
-                name: before.name,
-                description: before.description,
-                scopeId: before.scopeId,
-                modelId: before.modelId,
-                modelCategory: before.modelCategory,
-                workflowDiscipline: before.workflowDiscipline,
-                complianceFrameworkKey: before.complianceFrameworkKey,
-                executionTarget: before.executionTarget,
-                goal: before.goal,
-                triggerType: before.triggerType,
-                triggerConfig: before.triggerConfig,
-                isActive: before.isActive,
-              },
-              after: {
-                name: updated.name,
-                description: updated.description,
-                scopeId: updated.scopeId,
-                modelId: updated.modelId,
-                modelCategory: updated.modelCategory,
-                workflowDiscipline: updated.workflowDiscipline,
-                complianceFrameworkKey: updated.complianceFrameworkKey,
-                executionTarget: updated.executionTarget,
-                goal: updated.goal,
-                triggerType: updated.triggerType,
-                triggerConfig: updated.triggerConfig,
-                isActive: updated.isActive,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, automationId: updated.id }, '[automations] Failed to write audit log for update');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'automation.updated',
+        resourceType: 'automation',
+        resourceId: updated.id,
+        changes: {
+          before: {
+            name: before.name,
+            description: before.description,
+            scopeId: before.scopeId,
+            modelId: before.modelId,
+            modelCategory: before.modelCategory,
+            workflowDiscipline: before.workflowDiscipline,
+            complianceFrameworkKey: before.complianceFrameworkKey,
+            goal: before.goal,
+            triggerType: before.triggerType,
+            triggerConfig: before.triggerConfig,
+            isActive: before.isActive,
+          },
+          after: {
+            name: updated.name,
+            description: updated.description,
+            scopeId: updated.scopeId,
+            modelId: updated.modelId,
+            modelCategory: updated.modelCategory,
+            workflowDiscipline: updated.workflowDiscipline,
+            complianceFrameworkKey: updated.complianceFrameworkKey,
+            goal: updated.goal,
+            triggerType: updated.triggerType,
+            triggerConfig: updated.triggerConfig,
+            isActive: updated.isActive,
+          },
+        },
+      });
 
       res.json(serializeAutomation(updated));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to update automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to update automation' });
+      sendRouteError(res, error, 'Failed to update automation');
     }
     },
   );
@@ -459,57 +366,32 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const before = await automationService.getAutomation(orgId, req.params.id);
       await automationService.deleteAutomation(orgId, req.params.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'automation.deleted',
-            resourceType: 'automation',
-            resourceId: req.params.id,
-            changes: {
-              before: {
-                name: before.name,
-                scopeId: before.scopeId,
-                modelId: before.modelId,
-                modelCategory: before.modelCategory,
-                workflowDiscipline: before.workflowDiscipline,
-                complianceFrameworkKey: before.complianceFrameworkKey,
-                executionTarget: before.executionTarget,
-                goal: before.goal,
-                triggerType: before.triggerType,
-                triggerConfig: before.triggerConfig,
-                isActive: before.isActive,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, automationId: req.params.id }, '[automations] Failed to write audit log for delete');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'automation.deleted',
+        resourceType: 'automation',
+        resourceId: req.params.id,
+        changes: {
+          before: {
+            name: before.name,
+            scopeId: before.scopeId,
+            modelId: before.modelId,
+            modelCategory: before.modelCategory,
+            workflowDiscipline: before.workflowDiscipline,
+            complianceFrameworkKey: before.complianceFrameworkKey,
+            goal: before.goal,
+            triggerType: before.triggerType,
+            triggerConfig: before.triggerConfig,
+            isActive: before.isActive,
+          },
+        },
+      });
 
       res.json({ success: true });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to delete automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to delete automation' });
+      sendRouteError(res, error, 'Failed to delete automation');
     }
     },
   );
@@ -521,46 +403,22 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const before = await automationService.getAutomation(orgId, req.params.id);
       const updated = await automationService.toggleActive(orgId, req.params.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'automation.toggled',
-            resourceType: 'automation',
-            resourceId: updated.id,
-            changes: {
-              before: { isActive: before.isActive },
-              after: { isActive: updated.isActive },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, automationId: updated.id }, '[automations] Failed to write audit log for toggle');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'automation.toggled',
+        resourceType: 'automation',
+        resourceId: updated.id,
+        changes: {
+          before: { isActive: before.isActive },
+          after: { isActive: updated.isActive },
+        },
+      });
 
       res.json(serializeAutomation(updated));
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to toggle automation');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to toggle automation' });
+      sendRouteError(res, error, 'Failed to toggle automation');
     }
     },
   );
@@ -572,32 +430,20 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
     async (req, res) => {
     try {
       const orgId = await getOrgId(req);
-      const actorId = req.user?.id ?? null;
       const result = await automationService.triggerNow(orgId, req.params.id);
 
-      if (actorId) {
-        try {
-          await auditService.log({
-            organizationId: orgId,
-            actorId,
-            actorType: 'user',
-            action: 'automation.run_now_triggered',
-            resourceType: 'automation',
-            resourceId: req.params.id,
-            changes: {
-              after: {
-                runId: result.run.id,
-                sessionId: result.sessionId,
-                runStatus: result.run.status,
-              },
-            },
-            metadata: buildAuditMetadata(req),
-          });
-        } catch (auditError) {
-          const auditErr = toAppError(auditError);
-          logger.error({ err: auditErr, automationId: req.params.id }, '[automations] Failed to write audit log for run-now');
-        }
-      }
+      await auditRequest(auditService, req, orgId, {
+        action: 'automation.run_now_triggered',
+        resourceType: 'automation',
+        resourceId: req.params.id,
+        changes: {
+          after: {
+            runId: result.run.id,
+            sessionId: result.sessionId,
+            runStatus: result.run.status,
+          },
+        },
+      });
 
       res.status(201).json({
         run: {
@@ -605,21 +451,10 @@ export function createAutomationsRouter(deps: AutomationsRouterDeps = {}): Route
           createdAt: toIso(result.run.createdAt),
         },
         sessionId: result.sessionId,
+        warnings: result.warnings ?? [],
       });
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[automations] Failed to run automation now');
-      if (err.httpStatus >= 400 && err.httpStatus < 500) {
-        sendApiError(res, {
-          code: err.code,
-          message: err.message,
-          status: err.httpStatus,
-          context: err.context,
-          userMessage: err.message,
-        });
-        return;
-      }
-      sendApiError(res, { code: ERROR_CODES.INTERNAL_UNEXPECTED, message: 'Failed to trigger automation' });
+      sendRouteError(res, error, 'Failed to run automation now');
     }
     },
   );

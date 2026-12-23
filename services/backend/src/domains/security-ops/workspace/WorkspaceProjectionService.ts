@@ -259,7 +259,6 @@ export class WorkspaceProjectionService {
         id: scopes.id,
         name: scopes.name,
         mission: scopes.mission,
-        executionNetwork: scopes.executionNetwork,
         impactTolerance: scopes.impactTolerance,
         complianceFrameworks: scopes.complianceFrameworks,
       })
@@ -273,8 +272,6 @@ export class WorkspaceProjectionService {
         title: runs.title,
         goal: runs.goal,
         status: runs.status,
-        executionTarget: runs.executionTarget,
-        runnerId: runs.runnerId,
         modelCategory: runs.modelCategory,
         startedAt: runs.startedAt,
       })
@@ -1103,7 +1100,6 @@ export class WorkspaceProjectionService {
       scope: context.scope
         ? {
             name: context.scope.name,
-            executionNetwork: context.scope.executionNetwork,
             impactTolerance: context.scope.impactTolerance,
           }
         : null,

@@ -6,6 +6,10 @@ export type ExecOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
   stdin?: string | Buffer;
+  /** The session the command belongs to. Stopping the session ends it, and whatever it left running. */
+  sessionId?: string;
+  /** Names the command, so that `endCommands` can end it later. */
+  commandId?: string;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
 };

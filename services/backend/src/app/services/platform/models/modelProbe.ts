@@ -125,7 +125,7 @@ const describeFailure = (error: unknown, model: ModelConfig, provider: ChatProvi
   if (status === 401 || status === 403 || mapped.code === ERROR_CODES.AUTH_INVALID_API_KEY) {
     return withStatus(`Authentication failed: ${who} refused ${who === 'ChatGPT' ? 'the sign-in' : 'the API key'}`, status);
   }
-  if (status === 402) return withStatus(`Out of credit: ${who} says the account has no balance left`, status);
+  if (mapped.code === ERROR_CODES.LLM_OUT_OF_CREDIT) return withStatus(`Out of credit: ${who} says the account has no balance left`, status);
   if (status === 429 || mapped.code === ERROR_CODES.LLM_RATE_LIMIT_EXCEEDED) {
     return withStatus(`Rate limited: ${who} is refusing requests for now, or the account is out of quota`, status);
   }

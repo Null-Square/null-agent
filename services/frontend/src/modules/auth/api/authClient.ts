@@ -1,7 +1,8 @@
 // The local owner and their profile, read from the backend API. There is no sign-in: a browser is the
 // owner once it holds the owner cookie from the link Null AI prints at start (see ownerLink.ts).
 import { api, authenticatedFetch } from '@shared/api';
-import { parseApiError } from '@shared/lib/apiError';
+import { describeError, toApiError, unwrap } from '@shared/lib/apiError';
+import { isUnreachable } from '@shared/lib/serverReachability';
 
 interface User {
   id: string;
@@ -19,96 +20,77 @@ export interface ProfileData {
 }
 
 export interface UserPreferences {
-  theme?: 'light' | 'dark' | 'system';
-  language?: string;
   onboardingCompletedAt?: string;
+  onboardingPostponedAt?: string;
   onboardingProgress?: {
     version: 1;
     lastCompletedStep: number;
     formData: Record<string, unknown>;
     scopeId: string | null;
     targetId: string | null;
-    targetSnapshot: string;
     updatedAt: string;
   };
 }
 
-export interface SetupStatusData {
-  setup_required: boolean;
-}
+/** Setup comes before every other page while it is pending, and is still there once it was put off. */
+export type SetupStatus = 'pending' | 'postponed' | 'done';
 
 // Typed API response shapes
 interface UserResponse { user?: User | null }
-interface ProfileResponse { profile?: ProfileData | null; message?: string }
+interface ProfileResponse { profile?: ProfileData | null }
 interface ScopeSummary {
   id: string;
   targetCount?: number;
 }
 
-interface AuthError {
+export interface AuthError {
   message: string;
   status?: number;
+  /** Nothing answered: the server is stopped or still starting. */
+  unreachable?: boolean;
 }
 
 class AuthClient {
   async getUser(): Promise<{ error: AuthError | null; data?: User | null }> {
     try {
-      const { data, error, response } = await api.GET('/api/auth/me');
-      if (error) {
-        return { error: { message: parseApiError(error).message, status: response?.status }, data: null };
-      }
+      const data = await unwrap(api.GET('/api/auth/me'));
       return { error: null, data: (data as UserResponse)?.user ?? null };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message, status: apiError.status }, data: null };
+      return {
+        error: {
+          message: describeError(error),
+          status: toApiError(error).status,
+          unreachable: isUnreachable(error),
+        },
+        data: null,
+      };
     }
   }
 
-  // Get user's profile
-  async getProfile(): Promise<{ error: AuthError | null; data?: ProfileData | null }> {
-    try {
-      const data = await authenticatedFetch<ProfileResponse>('/api/profile');
-      return { error: null, data: data?.profile ?? null };
-    } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
-    }
+  async getProfile(): Promise<ProfileData | null> {
+    const response = await authenticatedFetch<ProfileResponse>('/api/profile');
+    return response?.profile ?? null;
   }
 
-  // Update user's profile (PUT request)
-  async updateProfile(profileData: Partial<Omit<ProfileData, 'user_id'>>): Promise<{ error: AuthError | null; data?: ProfileData | null }> {
-    try {
-      const data = await authenticatedFetch<ProfileResponse>('/api/profile', {
-        method: 'PUT',
-        body: JSON.stringify(profileData),
-      });
-      return { error: null, data: data?.profile ?? null };
-    } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
-    }
+  async updateProfile(changes: Partial<Omit<ProfileData, 'user_id'>>): Promise<void> {
+    await authenticatedFetch<ProfileResponse>('/api/profile', { method: 'PUT', body: JSON.stringify(changes) });
   }
 
-  // New onboarding sessions use an explicit completion marker. Accounts created
-  // before that marker existed retain the legacy "has a usable scope" behavior.
-  async getSetupStatus(): Promise<{ error: AuthError | null; data?: SetupStatusData | null }> {
+  async getSetupStatus(): Promise<{ error: AuthError | null; data: SetupStatus | null }> {
     try {
-      const profileResponse = await authenticatedFetch<ProfileResponse>('/api/profile');
-      const preferences = profileResponse?.profile?.preferences;
-      const explicitlyCompleted = Boolean(preferences?.onboardingCompletedAt);
-      let setupRequired = false;
-      if (!explicitlyCompleted) {
+      const profile = await this.getProfile();
+      const { onboardingCompletedAt, onboardingPostponedAt, onboardingProgress } = profile?.preferences ?? {};
+      if (onboardingCompletedAt) return { error: null, data: 'done' };
+
+      // Installations from before the completion mark: a scope with a target means it is behind them.
+      if (!onboardingProgress) {
         const scopes = await authenticatedFetch<ScopeSummary[]>('/api/app/scopes');
-        const scopeList = Array.isArray(scopes) ? scopes : [];
-        const hasLegacyUsableScope = scopeList.some(
-          (scope) => scope.targetCount === undefined || scope.targetCount > 0,
-        );
-        setupRequired = !hasLegacyUsableScope || Boolean(preferences?.onboardingProgress);
+        const hasTarget = scopes?.some(({ targetCount }) => targetCount === undefined || targetCount > 0);
+        if (hasTarget) return { error: null, data: 'done' };
       }
-      return { error: null, data: { setup_required: setupRequired } };
+      return { error: null, data: onboardingPostponedAt ? 'postponed' : 'pending' };
     } catch (error: unknown) {
-      const apiError = parseApiError(error);
-      return { error: { message: apiError.message }, data: null };
+      return { error: { message: describeError(error) }, data: null };
     }
   }
 }

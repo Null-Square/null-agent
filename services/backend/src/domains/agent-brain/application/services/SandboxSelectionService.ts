@@ -1,10 +1,6 @@
 /**
  * SandboxSelectionService - Sandbox profile and image resolution
  *
- * REFACTORED (Jan 2026): Now uses SandboxImagePort via dependency injection
- * instead of direct database access. This follows hexagonal architecture
- * principles - core domain logic is infrastructure-agnostic.
- *
  * @module agent-brain/core/services
  */
 

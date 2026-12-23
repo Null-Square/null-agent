@@ -690,6 +690,14 @@ export class SessionStore {
     return this.turnManagementService.getCurrentTurn(sessionId);
   }
 
+  /** The sessions this process is working on right now. */
+  sessionsInTurn(): SessionState[] {
+    return this.turnManagementService
+      .sessionIdsInTurn()
+      .map((sessionId) => this.cache.get(sessionId))
+      .filter((session): session is SessionState => session !== undefined);
+  }
+
   markAbortEventEmitted(sessionId: string, reason?: string): void {
     this.fireAndLog('markAbortEventEmitted', this.markAbortEventEmittedAsync(sessionId, reason));
   }

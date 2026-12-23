@@ -18,7 +18,6 @@ export type SessionDisplayKind =
   | 'recovering'
   | 'waiting_approval'
   | 'waiting_credits'
-  | 'waiting_runner'
   | 'waiting_prerequisite'
   | 'completed';
 
@@ -29,7 +28,6 @@ export const SESSION_DISPLAY_KINDS = [
   'recovering',
   'waiting_approval',
   'waiting_credits',
-  'waiting_runner',
   'waiting_prerequisite',
   'completed',
 ] as const;
@@ -57,8 +55,9 @@ export interface SessionPresentation {
   blockedReason: string | null;
   kind: SessionDisplayKind;
   label: string;
-  shortLabel: string;
   pulseAnimate: boolean;
+  /** The agent cannot go on by itself: somebody has to write to it, or let it try again. */
+  needsUser: boolean;
   /** @deprecated Cancellation belongs to the run aggregate, never the session. */
   isTerminalCancellation: false;
   systemPauseCauseCode: SystemPauseCauseCode | null;
@@ -70,35 +69,15 @@ export interface SessionActionAvailability {
   showStart: boolean;
 }
 
-const DISPLAY_META: Record<
-  SessionDisplayKind,
-  Pick<SessionPresentation, 'label' | 'shortLabel' | 'pulseAnimate'>
-> = {
-  idle: { label: 'IDLE', shortLabel: 'IDLE', pulseAnimate: false },
-  running: { label: 'RUNNING', shortLabel: 'RUNNING', pulseAnimate: true },
-  stopped: { label: 'STOPPED', shortLabel: 'STOPPED', pulseAnimate: false },
-  recovering: { label: 'RECOVERING', shortLabel: 'RECOVERING', pulseAnimate: true },
-  waiting_approval: {
-    label: 'WAITING FOR APPROVAL',
-    shortLabel: 'WAITING (APPROVAL)',
-    pulseAnimate: true,
-  },
-  waiting_credits: {
-    label: 'WAITING FOR CREDITS',
-    shortLabel: 'NO CREDITS',
-    pulseAnimate: false,
-  },
-  waiting_runner: {
-    label: 'WAITING FOR RUNNER',
-    shortLabel: 'WAITING (RUNNER)',
-    pulseAnimate: false,
-  },
-  waiting_prerequisite: {
-    label: 'WAITING',
-    shortLabel: 'WAITING',
-    pulseAnimate: false,
-  },
-  completed: { label: 'COMPLETED', shortLabel: 'COMPLETED', pulseAnimate: false },
+const DISPLAY_META: Record<SessionDisplayKind, Pick<SessionPresentation, 'label' | 'pulseAnimate'>> = {
+  idle: { label: 'Idle', pulseAnimate: false },
+  running: { label: 'Running', pulseAnimate: true },
+  stopped: { label: 'Stopped', pulseAnimate: false },
+  recovering: { label: 'Recovering', pulseAnimate: true },
+  waiting_approval: { label: 'Waiting for approval', pulseAnimate: true },
+  waiting_credits: { label: 'Waiting for model credit', pulseAnimate: false },
+  waiting_prerequisite: { label: 'Waiting', pulseAnimate: false },
+  completed: { label: 'Completed', pulseAnimate: false },
 };
 
 const isDesiredExecution = (value: unknown): value is DesiredSessionExecution =>
@@ -126,7 +105,6 @@ const legacyExecutionPair = (
   if (status === 'paused') {
     if (pauseReason === 'approval') return { desiredExecution, condition: 'waiting_approval' };
     if (pauseReason === 'credits') return { desiredExecution, condition: 'waiting_credits' };
-    if (pauseReason === 'runner') return { desiredExecution, condition: 'waiting_runner' };
     if (pauseReason === 'system') return { desiredExecution, condition: 'recovering' };
   }
   // Legacy failed/error alone cannot prove unfinished journal work.
@@ -139,6 +117,14 @@ const resolveExecutionPair = (
   isDesiredExecution(input.desiredExecution) && isExecutionCondition(input.condition)
     ? { desiredExecution: input.desiredExecution, condition: input.condition }
     : legacyExecutionPair(input);
+
+/** Only a person can help now: the model refused the request, or gave an error that no retry cures. */
+const isWaitingForUser = (input: SessionPresentationInput): boolean => {
+  const { desiredExecution, condition } = resolveExecutionPair(input);
+  return desiredExecution === 'running'
+    && condition === 'waiting_prerequisite'
+    && (input.blockedReason === 'awaiting_user' || input.conditionReason === 'awaiting_user');
+};
 
 const legacyStatusFor = (
   desiredExecution: DesiredSessionExecution,
@@ -159,7 +145,6 @@ const legacyPauseReasonFor = (
   switch (condition) {
     case 'waiting_approval': return 'approval';
     case 'waiting_credits': return 'credits';
-    case 'waiting_runner': return 'runner';
     case 'waiting_prerequisite':
     case 'recovering': return 'system';
     default: return null;
@@ -174,12 +159,13 @@ export function resolveSystemPauseCauseCode(value: unknown): SystemPauseCauseCod
     : null;
 }
 
+/** Why an assessment paused by itself, as a sentence. */
 export function formatSystemPauseCause(code: SystemPauseCauseCode | null | undefined): string {
   switch (code) {
-    case 'closeout_pending': return 'report finalization is still in progress';
-    case 'recovery_retry': return 'temporary recovery error';
-    case 'worker_interrupted': return 'worker interruption';
-    default: return 'temporary runtime interruption';
+    case 'closeout_pending': return 'The report is still being finished.';
+    case 'recovery_retry': return 'A first try to continue did not work.';
+    case 'worker_interrupted': return 'One of its agents was interrupted.';
+    default: return 'It was interrupted.';
   }
 }
 
@@ -191,7 +177,6 @@ export function resolveSessionDisplayKind(input: SessionPresentationInput = {}):
     case 'recovering': return 'recovering';
     case 'waiting_approval': return 'waiting_approval';
     case 'waiting_credits': return 'waiting_credits';
-    case 'waiting_runner': return 'waiting_runner';
     case 'waiting_prerequisite': return 'waiting_prerequisite';
     case 'completed': return 'completed';
     case 'idle':
@@ -202,13 +187,12 @@ export function resolveSessionDisplayKind(input: SessionPresentationInput = {}):
 export function resolveSessionPresentation(input: SessionPresentationInput = {}): SessionPresentation {
   const pair = resolveExecutionPair(input);
   const kind = resolveSessionDisplayKind(input);
-  const meta = kind === 'waiting_prerequisite' && input.conditionReason === 'provider_quota_exhausted'
-    ? {
-        ...DISPLAY_META.waiting_prerequisite,
-        label: 'WAITING FOR SUBSCRIPTION LIMIT',
-        shortLabel: 'SUBSCRIPTION LIMIT',
-      }
-    : DISPLAY_META[kind];
+  const meta = { ...DISPLAY_META[kind] };
+  const needsUser = isWaitingForUser(input);
+  if (needsUser) meta.label = 'Waiting for you';
+  else if (kind === 'waiting_prerequisite' && input.conditionReason === 'provider_quota_exhausted') {
+    meta.label = 'Waiting for the usage limit of the model';
+  }
   const systemPauseCauseCode = kind === 'recovering'
     ? resolveSystemPauseCauseCode(input.blockedMetaCode)
     : null;
@@ -221,6 +205,7 @@ export function resolveSessionPresentation(input: SessionPresentationInput = {})
     blockedReason: input.blockedReason ?? null,
     kind,
     ...meta,
+    needsUser,
     isTerminalCancellation: false,
     systemPauseCauseCode,
     systemPauseCauseLabel: kind === 'recovering'
@@ -231,15 +216,17 @@ export function resolveSessionPresentation(input: SessionPresentationInput = {})
 
 export function resolveSessionActions(input: SessionPresentationInput = {}): SessionActionAvailability {
   const { desiredExecution, condition } = resolveExecutionPair(input);
+  const needsUser = isWaitingForUser(input);
   return {
     showStop: desiredExecution === 'running'
       && condition !== 'idle'
-      && condition !== 'completed',
-    showStart: desiredExecution === 'stopped' || condition === 'completed',
+      && condition !== 'completed'
+      && !needsUser,
+    showStart: desiredExecution === 'stopped' || condition === 'completed' || needsUser,
   };
 }
 
 export function canAcceptSessionInput(input: SessionPresentationInput = {}): boolean {
   const { desiredExecution, condition } = resolveExecutionPair(input);
-  return desiredExecution === 'stopped' || condition === 'idle' || condition === 'completed';
+  return desiredExecution === 'stopped' || condition === 'idle' || condition === 'completed' || isWaitingForUser(input);
 }

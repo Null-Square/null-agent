@@ -15,7 +15,6 @@ export * from './ExecutionCoordinator';
 export * from './FSService';
 export * from './ImageResolver';
 export * from './ManagedShellJobService';
-export * from './RemoteManagedShellJobService';
 export * from './NetworkService';
 export * from './PathGuard';
 export * from './PolicyEnforcer';

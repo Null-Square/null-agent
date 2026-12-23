@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '@/db/client';
-import { findingEvidence, findings, findingValidationAudit, inventoryNotes, runPhases } from '@/db/schema';
+import { agentSessions, findingEvidence, findings, findingValidationAudit, inventoryNotes, runPhases } from '@/db/schema';
 import {
   extractFindingValidationProofBundle,
   type FindingValidationProofBundle,
@@ -37,6 +37,12 @@ const uniqueNonEmptyStrings = (values: Array<string | null | undefined>): string
     ),
   );
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isReportStep = (step: FinalizerPlanStep): boolean =>
+  isRecord(step.mission) && step.mission.phase === 'reporting';
+
 export class RunReportStateLoader {
   constructor(
     private readonly db: DatabaseClient,
@@ -54,6 +60,7 @@ export class RunReportStateLoader {
     reportedFindingIds?: string[];
     shellJobs?: Record<string, unknown>;
     alreadyFinalized?: boolean;
+    reportUnderWay?: boolean;
   }): Promise<FinalizerReportState> {
     const reportSourceRunId = params.complianceSourceRunId ?? params.runId;
     const runPhaseRows = reportSourceRunId
@@ -96,13 +103,17 @@ export class RunReportStateLoader {
       durableEvidenceFindingIds,
       finalized: params.alreadyFinalized === true,
       runPhaseRows,
+      reportUnderWay: params.reportUnderWay,
     });
+    const earlierPhases = await this.loadEarlierPhaseWork(runPhaseRows, params.sessionId);
+    const ownPlan = (params.plan ?? []).map((step) =>
+      params.reportUnderWay && isReportStep(step) ? { ...step, status: 'completed' } : step);
     const coverage = this.renderer.buildFinalizerCoverageSummary({
-      plan: params.plan ?? [],
+      plan: [...earlierPhases.plan, ...ownPlan],
       findings: findingsWithEvidence,
       notes: noteRows,
       runCompletion,
-      shellJobs: params.shellJobs,
+      shellJobs: { ...earlierPhases.shellJobs, ...params.shellJobs },
     });
 
     return {
@@ -282,6 +293,39 @@ export class RunReportStateLoader {
       .from(runPhases)
       .where(eq(runPhases.runId, runId))
       .orderBy(runPhases.ordinal);
+  }
+
+  /**
+   * Every phase works in a session of its own, and helpers in sessions below it. The report is written in the last one,
+   * so what the run planned and which commands it ran has to be collected from the others.
+   */
+  private async loadEarlierPhaseWork(
+    phases: FinalizerRunPhaseRow[],
+    ownSessionId: string | undefined,
+  ): Promise<{ plan: FinalizerPlanStep[]; shellJobs: Record<string, unknown> }> {
+    const sessionIds = uniqueNonEmptyStrings(phases.map((phase) => phase.sessionId)).filter((id) => id !== ownSessionId);
+    if (sessionIds.length === 0) return { plan: [], shellJobs: {} };
+
+    const rows = await this.db
+      .select({
+        id: agentSessions.id,
+        plan: agentSessions.plan,
+        shellJobs: sql<unknown>`${agentSessions.metadata} -> 'flags' -> 'shellJobs'`,
+      })
+      .from(agentSessions)
+      .where(or(
+        inArray(agentSessions.id, sessionIds),
+        inArray(sql<string>`(${agentSessions.metadata} -> 'coordination' ->> 'parentSessionId')`, sessionIds),
+      ));
+
+    const planBySessionId = new Map(rows.map((row) => [row.id, Array.isArray(row.plan) ? row.plan : []]));
+    return {
+      // A phase that is settled has settled its steps.
+      plan: phases.filter((phase) => phase.sessionId !== ownSessionId).flatMap((phase) =>
+        (planBySessionId.get(phase.sessionId ?? '') ?? []).filter(isRecord).map((step) =>
+          phase.status === 'completed' || phase.status === 'blocked' ? { ...step, status: phase.status } : step)),
+      shellJobs: Object.assign({}, ...rows.map((row) => (isRecord(row.shellJobs) ? row.shellJobs : {}))) as Record<string, unknown>,
+    };
   }
 
   private async loadFindingEvidence(findingIds: string[]): Promise<FinalizerFindingEvidenceRow[]> {

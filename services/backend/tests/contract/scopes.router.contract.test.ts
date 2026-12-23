@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { AppError } from '@/shared/errors';
-import { ERROR_CODES } from '@null-ai/contracts';
+import { ERROR_CODES, TARGET_VERIFICATION_STATEMENT } from '@null-ai/contracts';
 
 const dbMocks = vi.hoisted(() => {
   const selectLimitRows = { current: [] as any[] };
@@ -36,8 +36,17 @@ const scopeServiceMocks = vi.hoisted(() => ({
   getById: vi.fn(),
   create: vi.fn(),
   addTarget: vi.fn(),
-  autoVerifyTarget: vi.fn(),
+  removeTarget: vi.fn(),
+  verifyTarget: vi.fn(),
+  checkVerificationStatus: vi.fn(),
 }));
+
+const scopeArchiveServiceMocks = vi.hoisted(() => ({
+  archive: vi.fn(),
+  restore: vi.fn(),
+}));
+
+const auditLog = vi.hoisted(() => vi.fn());
 
 const accessMaterialServiceMocks = vi.hoisted(() => ({
   listForScope: vi.fn(),
@@ -94,7 +103,16 @@ vi.mock('@/domains/security-ops/scopes/ScopeService', () => ({
     getById = scopeServiceMocks.getById;
     create = scopeServiceMocks.create;
     addTarget = scopeServiceMocks.addTarget;
-    autoVerifyTarget = scopeServiceMocks.autoVerifyTarget;
+    removeTarget = scopeServiceMocks.removeTarget;
+    verifyTarget = scopeServiceMocks.verifyTarget;
+    checkVerificationStatus = scopeServiceMocks.checkVerificationStatus;
+  },
+}));
+
+vi.mock('@/domains/security-ops/scopes/ScopeArchiveService', () => ({
+  ScopeArchiveService: class MockScopeArchiveService {
+    archive = scopeArchiveServiceMocks.archive;
+    restore = scopeArchiveServiceMocks.restore;
   },
 }));
 
@@ -117,7 +135,7 @@ vi.mock('@/domains/security-ops/scopes/ScopeAuthorizationRecorder', () => ({
 
 vi.mock('@/domains/security-ops/audit/AuditService', () => ({
   AuditService: class MockAuditService {
-    log = vi.fn();
+    log = auditLog;
   },
 }));
 
@@ -130,11 +148,11 @@ describe('scopes.router contract', () => {
     vi.clearAllMocks();
     process.env.NODE_ENV = 'test';
     orgServiceMocks.getForUser.mockResolvedValue({ id: 'org-1' });
+    auditLog.mockResolvedValue(undefined);
     scopeServiceMocks.list.mockResolvedValue([
       {
         id: 'scope-1',
         name: 'Production',
-        executionNetwork: 'external',
         safeMode: true,
         roeDocument: null,
         status: 'active',
@@ -153,14 +171,12 @@ describe('scopes.router contract', () => {
       roots: [{ type: 'domain', value: 'api.example.com' }],
       exclusions: [],
       impactTolerance: 'safe',
-      executionNetwork: 'external',
     });
     scopeAuthorizationMocks.assertStatementCoversChange.mockResolvedValue(undefined);
     scopeAuthorizationMocks.record.mockResolvedValue(undefined);
     scopeServiceMocks.create.mockResolvedValue({
       id: 'scope-new',
       name: 'New Scope',
-      executionNetwork: 'external',
       safeMode: true,
       roeDocument: null,
       status: 'active',
@@ -174,10 +190,6 @@ describe('scopes.router contract', () => {
       verificationMethod: 'dns_txt',
       verificationToken: 'verify-token',
       verifiedAt: null,
-    });
-    scopeServiceMocks.autoVerifyTarget.mockResolvedValue({
-      verified: true,
-      message: 'Auto verification complete',
     });
     accessMaterialServiceMocks.listForScope.mockResolvedValue([]);
     accessMaterialServiceMocks.createForScope.mockResolvedValue({
@@ -268,37 +280,45 @@ describe('scopes.router contract', () => {
     expect(dbMocks.db.select).not.toHaveBeenCalled();
   });
 
-  it('allows auto verification in test mode by default', async () => {
+  it('writes down who verified a target, and the statement they agreed to', async () => {
+    const waiting = { type: 'domain', value: 'example.com', verified: false, verifiedAt: null, verificationMethod: 'dns_txt' };
+    const verified = { ...waiting, verified: true, verifiedAt: new Date('2026-04-03T10:00:00.000Z') };
+    scopeServiceMocks.checkVerificationStatus.mockResolvedValueOnce(waiting).mockResolvedValueOnce(verified);
+    scopeServiceMocks.verifyTarget.mockResolvedValue({ verified: true, reason: 'verified', message: 'Found.' });
     const app = express();
     app.use(express.json());
     app.use('/api/app/scopes', createScopesRouter());
 
-    const response = await request(app)
-      .post('/api/app/scopes/scope-1/verify-auto')
-      .send({ targetId: 'target-1' });
+    const response = await request(app).post('/api/app/scopes/scope-1/verify').send({ targetId: 'target-1', method: 'dns_txt' });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      verified: true,
-      message: 'Auto verification complete',
-    });
-    expect(scopeServiceMocks.autoVerifyTarget).toHaveBeenCalledWith('scope-1', 'target-1');
+    expect(scopeServiceMocks.verifyTarget).toHaveBeenCalledWith('scope-1', 'target-1', 'dns_txt');
+    expect(auditLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: 'scope.target_verified',
+      actorId: 'user-1',
+      resourceId: 'target-1',
+      changes: {
+        before: { verified: false, verificationMethod: 'dns_txt' },
+        after: { scopeId: 'scope-1', type: 'domain', value: 'example.com', verified: true, verificationMethod: 'dns_txt' },
+      },
+      metadata: expect.objectContaining({ statement: TARGET_VERIFICATION_STATEMENT }),
+    }));
+
+    // A look that finds nothing new is not news.
+    auditLog.mockClear();
+    scopeServiceMocks.checkVerificationStatus.mockResolvedValue(waiting);
+    await request(app).post('/api/app/scopes/scope-1/verify').send({ targetId: 'target-1' });
+    expect(auditLog).not.toHaveBeenCalled();
   });
 
-  it('blocks auto verification outside dev/test', async () => {
-    process.env.NODE_ENV = 'production';
-
+  it('has no way to verify a target without a proof', async () => {
     const app = express();
     app.use(express.json());
     app.use('/api/app/scopes', createScopesRouter());
 
-    const response = await request(app)
-      .post('/api/app/scopes/scope-1/verify-auto')
-      .send({ targetId: 'target-1' });
+    const response = await request(app).post('/api/app/scopes/scope-1/verify-auto').send({ targetId: 'target-1' });
 
-    expect(response.status).toBe(403);
-    expect(response.body.code).toBe(ERROR_CODES.AUTH_INSUFFICIENT_PERMISSIONS);
-    expect(scopeServiceMocks.autoVerifyTarget).not.toHaveBeenCalled();
+    expect(response.status).toBe(404);
   });
 
   it('lists scopes with target summary counts', async () => {
@@ -316,7 +336,83 @@ describe('scopes.router contract', () => {
         verifiedTargetCount: 1,
       }),
     ]);
-    expect(scopeServiceMocks.list).toHaveBeenCalledWith('org-1');
+    expect(scopeServiceMocks.list).toHaveBeenCalledWith('org-1', { includeArchived: false });
+
+    await request(app).get('/api/app/scopes?include=archived');
+    expect(scopeServiceMocks.list).toHaveBeenLastCalledWith('org-1', { includeArchived: true });
+  });
+
+  it('archives and restores a scope, and records both', async () => {
+    scopeArchiveServiceMocks.archive.mockResolvedValue({ automationsTurnedOff: 2, runsCancelled: 1 });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/app/scopes', createScopesRouter());
+
+    const archived = await request(app).delete('/api/app/scopes/scope-1');
+    const restored = await request(app).post('/api/app/scopes/scope-1/restore');
+
+    expect(archived.body).toEqual({ automationsTurnedOff: 2, runsCancelled: 1 });
+    expect(restored.status).toBe(204);
+    expect(scopeArchiveServiceMocks.archive).toHaveBeenCalledWith('org-1', 'scope-1');
+    expect(scopeArchiveServiceMocks.restore).toHaveBeenCalledWith('org-1', 'scope-1');
+    expect(auditLog.mock.calls.map(([entry]) => entry.action)).toEqual(['scope.archived', 'scope.restored']);
+    expect(auditLog.mock.calls[0][0].changes.after).toEqual({
+      status: 'archived',
+      automationsTurnedOff: 2,
+      runsCancelled: 1,
+    });
+  });
+
+  it('does not let a plain update archive or revive a scope', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/app/scopes', createScopesRouter());
+
+    const response = await request(app).put('/api/app/scopes/scope-1').send({ status: 'active' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.userMessage).toContain('/restore');
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['post', '/api/app/scopes', {}, 'Give the scope a name.'],
+    ['post', '/api/app/scopes', { name: 'Acme', targets: [{ type: 'ip_range', value: '10.0.0.0/8' }] }, 'targets.0.type'],
+    ['post', '/api/app/scopes', { name: 'Acme', targets: [{ type: 'domain', value: ' ' }] }, 'Say which domain or address'],
+    ['post', '/api/app/scopes/scope-1/targets', { type: 'network', value: '10.0.0.0/8' }, 'type'],
+    ['post', '/api/app/scopes/scope-1/targets', { type: 'domain', value: 'a.test', verificationMethod: 'lab' }, 'verificationMethod'],
+    ['put', '/api/app/scopes/scope-1', { targets: [{ type: 'domain', value: 'a.test' }] }, 'targets'],
+    ['put', '/api/app/scopes/scope-1', { exclusions: { add: [{ type: 'url', value: 'a.test' }] } }, 'exclusions.add.0.type'],
+    ['put', '/api/app/scopes/scope-1', { mission: 'x'.repeat(2_001) }, 'at most 2,000 characters'],
+    ['post', '/api/app/scopes/scope-1/verify', {}, 'Say which target to verify'],
+    ['post', '/api/app/scopes/scope-1/verify', { targetId: 'target-1', method: 'trust me' }, 'method'],
+  ] as const)('refuses %s %s with %j', async (method, path, body, message) => {
+    const app = express().use(express.json()).use('/api/app/scopes', createScopesRouter());
+
+    const response = await request(app)[method](path).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.userMessage).toContain(message);
+    expect(scopeServiceMocks.create).not.toHaveBeenCalled();
+    expect(scopeServiceMocks.addTarget).not.toHaveBeenCalled();
+    expect(scopeServiceMocks.verifyTarget).not.toHaveBeenCalled();
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  it('removes a target once: a second time there is nothing to remove, or to write down', async () => {
+    const app = express().use(express.json()).use('/api/app/scopes', createScopesRouter());
+    scopeServiceMocks.removeTarget
+      .mockResolvedValueOnce({ id: 'target-1', type: 'domain', value: 'example.com', verified: true })
+      .mockResolvedValueOnce(null);
+
+    await request(app).delete('/api/app/scopes/scope-1/targets/target-1').expect(204);
+    await request(app).delete('/api/app/scopes/scope-1/targets/target-1').expect(404);
+
+    expect(auditLog).toHaveBeenCalledTimes(1);
+    expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'scope.target_removed',
+      changes: { before: { scopeId: 'scope-1', type: 'domain', value: 'example.com', verified: true } },
+    }));
   });
 
   it('returns scope detail including access material count', async () => {

@@ -4,7 +4,7 @@
  * Single import point for all error handling utilities:
  * - assertNever: Exhaustive switch/case helper
  * - AppError: Typed application errors
- * - ApiErrors: HTTP response error utilities
+ * - sendApiError / sendRouteError: HTTP error answers
  * - Contract error codes: Shared error codes from @null-ai/contracts
  * 
  * @example
@@ -16,18 +16,19 @@ export { assertNever, exhaustive } from './assertNever';
 
 // HTTP API error responses
 export {
-  ApiErrors,
   ApiErrorBody,
   createApiError,
   configureApiError,
   sendApiError,
+  sendRouteError,
+  uploadRefusal,
   apiErrorHandler,
-  getStatusForCode,
-  isApiError,
 } from '../http/apiError';
 
+export { describeInvalidRequest, parseInput, sendInvalidRequest } from '../http/invalidRequest';
+
 // Typed application error + helpers
-export { AppError, isAppError, hasErrorCode } from '@/domains/agent-brain/domain/errors';
+export { AppError, isAppError, hasErrorCode, notFound, refusal } from '@/domains/agent-brain/domain/errors';
 export { ErrorFactory } from '@/domains/agent-brain/domain/errors';
 export { ErrorSerializer } from '@/domains/agent-brain/domain/errors';
 export { toAppError, getErrorStack, isRetryableError, tryCatch, tryCatchSync } from '@/domains/agent-brain/domain/errors';

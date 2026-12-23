@@ -30,7 +30,7 @@ const REVEAL_FRAMES = 30;
 const SIGNAL = '245, 209, 58';
 
 /** Grounds the wipe paints. Not tokens: the canvas draws before they swap. */
-const GROUND = { light: '#E8E8ED', dark: '#000000' } as const;
+const GROUND = { light: '#FAFAF9', dark: '#000000' } as const;
 
 /** Deterministic jitter, so the diagonal reads as a front and not a ruled line. */
 const hash = (n: number): number => {
@@ -139,6 +139,3 @@ export function themeWipe(next: 'light' | 'dark', commit: () => void): void {
 
   requestAnimationFrame(draw);
 }
-
-/** How long the whole move takes, for callers that need to debounce a toggle. */
-export const THEME_WIPE_MS = Math.round(((COVER_FRAMES + REVEAL_FRAMES) / 60) * 1000);

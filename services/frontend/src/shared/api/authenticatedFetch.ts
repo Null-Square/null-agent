@@ -10,9 +10,8 @@
  * This solves the problem of module APIs discarding backend error details.
  */
 
-import { parseApiError } from '@shared/lib/apiError';
-
-export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+import { toApiError } from '@shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 
 /**
  * Authenticated JSON fetch wrapper
@@ -26,14 +25,12 @@ export async function authenticatedFetch<T>(
   url: string,
   options?: RequestInit
 ): Promise<T> {
-  const fullUrl = url.startsWith('http') ? url : `${apiBaseUrl}${url}`;
-
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options?.headers,
   };
 
-  const response = await fetch(fullUrl, {
+  const response = await serverFetch(url, {
     ...options,
     headers,
   });
@@ -42,7 +39,7 @@ export async function authenticatedFetch<T>(
   const data = await response.json().catch(() => ({})) as Record<string, unknown>;
 
   if (!response.ok) {
-    throw parseApiError({ response: { status: response.status, data } });
+    throw toApiError({ response: { status: response.status, data } });
   }
 
   return data as T;
@@ -65,14 +62,12 @@ export async function authenticatedFormDataFetch<T>(
     headers?: Record<string, string>;
   }
 ): Promise<T> {
-  const fullUrl = url.startsWith('http') ? url : `${apiBaseUrl}${url}`;
-
   // Don't set Content-Type for FormData - browser will set it with boundary
   const headers: HeadersInit = {
     ...options?.headers,
   };
 
-  const response = await fetch(fullUrl, {
+  const response = await serverFetch(url, {
     method: 'POST',
     ...options,
     headers,
@@ -82,7 +77,7 @@ export async function authenticatedFormDataFetch<T>(
   const data = await response.json().catch(() => ({})) as Record<string, unknown>;
 
   if (!response.ok) {
-    throw parseApiError({ response: { status: response.status, data } });
+    throw toApiError({ response: { status: response.status, data } });
   }
 
   return data as T;

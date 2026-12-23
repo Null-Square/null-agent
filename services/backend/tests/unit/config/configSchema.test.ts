@@ -60,6 +60,7 @@ describe('Null AI local settings', () => {
       NULL_AI_HOME: path.join(homedir(), '.null-ai'),
       NULL_AI_OWNER_KEY_FILE: undefined,
       NULL_AI_LAB_TARGETS: [],
+      NULL_AI_PRIVATE_NETWORKS: [],
       NULL_AI_CODE_ROOT: undefined,
       WORKSPACE_ROOT: undefined,
     });

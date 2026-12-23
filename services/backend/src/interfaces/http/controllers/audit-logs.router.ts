@@ -4,8 +4,7 @@ import type { AuditService } from '@/domains/security-ops/audit/AuditService';
 import type { OrganizationService } from '@/domains/security-ops/organization/OrganizationService';
 import { requireCapability } from '@/interfaces/http/middleware/requireCapability';
 import { requirePrimaryOrgContext } from '@/interfaces/http/middleware/orgContext';
-import { ERROR_CODES, sendApiError, toAppError } from '@/shared/errors';
-import { logger } from '@/shared/logger';
+import { ERROR_CODES, sendApiError, sendRouteError } from '@/shared/errors';
 import { authMiddleware } from '@/shared/middleware/auth.middleware';
 
 const toIso = (value: Date | null | undefined): string | null =>
@@ -73,12 +72,7 @@ export function createAuditLogsRouter(deps: AuditLogsRouterDeps): Router {
         })),
       );
     } catch (error) {
-      const err = toAppError(error);
-      logger.error({ err }, '[audit-logs] Failed to list audit logs');
-      sendApiError(res, {
-        code: ERROR_CODES.INTERNAL_UNEXPECTED,
-        message: 'Failed to list audit logs',
-      });
+      sendRouteError(res, error, 'Failed to list audit logs');
     }
   });
 

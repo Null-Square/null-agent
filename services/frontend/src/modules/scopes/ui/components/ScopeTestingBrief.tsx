@@ -79,7 +79,7 @@ export default function ScopeTestingBrief({
             })
           }
           placeholder="ANYTHING SPECIFIC TO AIM AT?"
-          className="h-28 w-full border-l-2 border-border py-3 pl-4 font-mono text-sm uppercase text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-primary/60 focus:ring-1 focus:ring-primary/20 disabled:opacity-60"
+          className="h-28 w-full border-l-2 border-border py-3 pl-4 font-mono text-sm uppercase text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/60 focus:ring-1 focus:ring-primary/20 disabled:opacity-60"
         />
       </section>
     </div>

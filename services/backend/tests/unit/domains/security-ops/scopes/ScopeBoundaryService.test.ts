@@ -4,13 +4,13 @@ import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundar
 
 const createHarness = (input?: {
   scopeRows?: Array<{ id: string }>;
-  targetRows?: Array<{ type: 'domain' | 'cidr'; value: string }>;
+  targetRows?: Array<{ type: 'domain' | 'cidr'; value: string; verificationMethod?: string }>;
   exclusionRows?: Array<{ type: 'domain' | 'cidr'; value: string }>;
 }) => {
   const rowSets = [
     input?.scopeRows ?? [{ id: 'scope-1' }],
     input?.targetRows ?? [
-      { type: 'domain' as const, value: 'Example.COM.' },
+      { type: 'domain' as const, value: 'Example.COM.', verificationMethod: 'dns_txt' },
       { type: 'cidr' as const, value: '192.0.2.0/24' },
     ],
     input?.exclusionRows ?? [
@@ -66,6 +66,16 @@ describe('ScopeBoundaryService', () => {
     await expect(
       createHarness().service.assertTarget('scope-1', 'https://198.51.100.10'),
     ).rejects.toThrow('outside the verified pentest scope');
+  });
+
+  it('keeps a name verified by a file to that one host', async () => {
+    const rows = { targetRows: [{ type: 'domain' as const, value: 'example.com', verificationMethod: 'http_well_known' }] };
+
+    expect(await createHarness(rows).service.getBoundaryByScopeId('scope-1')).toMatchObject({
+      roots: [{ type: 'domain', value: 'example.com', exact: true }],
+    });
+    await expect(createHarness(rows).service.assertTarget('scope-1', 'https://api.example.com'))
+      .rejects.toThrow('outside the verified pentest scope');
   });
 
   it('fails closed when the scope has no verified target roots', async () => {

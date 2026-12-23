@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Clock, ExternalLink } from 'lucide-react';
+import { Clock, ExternalLink } from 'lucide-react';
 import {
   Button,
   DetailBackLink,
@@ -24,6 +24,9 @@ import {
 } from '@/modules/security-ops/api';
 import { useAppPaths } from '@shared/contexts/AppPathContext';
 import { useHasCapability } from '@/modules/permissions';
+import { usePageTitle } from '@shared/hooks/usePageTitle';
+import { listAsLeft } from '@shared/lib/listAddress';
+import { RecordPlaceholder } from '@shared/ui/LoadState';
 import { TimeAgo } from '@shared/ui/TimeAgo';
 import {
   ExposureCorrectionDialog,
@@ -65,34 +68,18 @@ export default function ExposureDetailPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const paths = useAppPaths();
   const canVerify = useHasCapability('org.run.start');
-  const { data, isLoading, isError } = useExposureDetailQuery(id ?? '');
+  const exposureQuery = useExposureDetailQuery(id ?? '');
+  const { data } = exposureQuery;
   const verify = useVerifyExposureMutation();
   const dismiss = useDismissExposureMutation();
   const saveOverride = useCreateExposureOverrideMutation();
   const removeOverride = useDeleteExposureOverrideMutation();
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[calc(100vh-64px)] items-center justify-center bg-background text-sm text-muted-foreground">
-        <span className="ns-live-mark mr-3" aria-hidden />
-        Loading risk
-      </div>
-    );
-  }
+  usePageTitle(data?.advisory.title ?? data?.advisory.cveId);
 
-  if (isError || !data) {
-    return (
-      <div className="flex min-h-[calc(100vh-64px)] items-center justify-center bg-background p-6 font-sans text-foreground">
-        <div className="max-w-xl border-l-2 border-destructive py-4 pl-6">
-          <AlertTriangle className="mx-auto h-8 w-8 text-destructive" />
-          <h2 className="mt-5 text-xl font-semibold">This advisory risk could not be loaded</h2>
-          <Link to={paths.risksList} className="mt-4 inline-block text-sm text-primary hover:underline">
-            Back to Risks
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const backLink = <DetailBackLink label="Risks" onClick={() => navigate(listAsLeft(paths.risksList))} />;
+
+  if (!data) return <RecordPlaceholder kind="risk" icon="findings" backLink={backLink} query={exposureQuery} />;
 
   const { match, advisory, component, assetValue } = data;
   const events = data.events ?? [];
@@ -206,7 +193,7 @@ export default function ExposureDetailPage() {
 
   return (
     <DetailPageShell
-      backLink={<DetailBackLink label="Back to Risks" onClick={() => navigate(paths.risksList)} />}
+      backLink={backLink}
       displayId={`Priority ${match.priorityScore ?? '—'}`}
       rail={rail}
     >

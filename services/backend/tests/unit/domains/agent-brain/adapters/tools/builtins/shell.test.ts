@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { ShellRun, WaitForShellJob } from '@/domains/agent-brain/adapters/tools/builtins';
 import type { ToolContext } from '@/domains/agent-brain/application/tools';
+import { ScopeBoundaryService } from '@/domains/security-ops/scopes/ScopeBoundaryService';
 
 const makeContext = (overrides: Partial<ToolContext> = {}): ToolContext =>
   ({
@@ -71,15 +72,10 @@ describe('ShellRun', () => {
     });
   });
 
-  it('blocks private network targets in SecurityOps cloud sessions', async () => {
+  it('blocks private network targets', async () => {
     const session = {
       id: 'session-1',
       turn: 0,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = {
       exec: vi.fn(),
@@ -95,22 +91,45 @@ describe('ShellRun', () => {
     expect(result.ok).toBe(false);
     expect(result.data).toMatchObject({
       success: false,
-      error: expect.stringContaining('private runner'),
+      error: expect.stringContaining('NULL_AI_PRIVATE_NETWORKS'),
     });
     expect(ctx.guards.cmdGuard.validate).not.toHaveBeenCalled();
     expect(sandbox.exec).not.toHaveBeenCalled();
     expect(sandbox.startManagedShellJob).not.toHaveBeenCalled();
   });
 
-  it('blocks alternate private address forms in SecurityOps cloud shell commands', async () => {
+  it('does not start a scanner that is aimed outside of the scope', async () => {
+    const boundary = vi.spyOn(ScopeBoundaryService.prototype, 'getBoundaryByScopeId').mockResolvedValue({
+      rulesDigest: 'rules', roots: [{ type: 'domain', value: 'example.com' }], exclusions: [],
+    });
+    const sandbox = {
+      exec: vi.fn(),
+      startManagedShellJob: vi.fn().mockResolvedValue(managedResult({ status: 'completed', commandFinished: true, exitCode: 0 })),
+      checkManagedShellJob: vi.fn(),
+      cancelManagedShellJob: vi.fn(),
+    } as any;
+    const ctx = makeContext({
+      sandbox,
+      scopeId: 'scope-1',
+      sessionStore: { get: vi.fn().mockReturnValue({ id: 'session-1', turn: 0 }) } as any,
+    });
+
+    const refused = await ShellRun.run({ command: 'nmap -sV victim.test' }, ctx);
+
+    expect(refused.ok).toBe(false);
+    expect(refused.data).toMatchObject({ success: false, error: expect.stringContaining('victim.test') });
+    expect(sandbox.startManagedShellJob).not.toHaveBeenCalled();
+
+    await ShellRun.run({ command: 'nmap -sV -oX /workspace/.artifacts/nmap/shop.xml shop.example.com' }, ctx);
+
+    expect(sandbox.startManagedShellJob).toHaveBeenCalledTimes(1);
+    boundary.mockRestore();
+  });
+
+  it('blocks private addresses written in another form', async () => {
     const session = {
       id: 'session-1',
       turn: 0,
-      flags: {
-        securityops: {
-          executionTarget: 'cloud',
-        },
-      },
     } as any;
     const sandbox = {
       exec: vi.fn(),

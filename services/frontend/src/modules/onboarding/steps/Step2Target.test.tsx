@@ -1,93 +1,97 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTargetVerificationInstructions } from '@null-ai/contracts';
+import { TARGET_VERIFICATION_STATEMENT, buildTargetVerificationInstructions } from '@null-ai/contracts';
 import Step2Target from './Step2Target';
-import type { SetupFormData } from '../types';
 
 const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+const published = buildTargetVerificationInstructions('example.com', TOKEN);
 
-const formData = (overrides: Partial<SetupFormData> = {}): SetupFormData => ({
-  orgName: 'Acme',
-  operationalContext: '',
-  scopeName: 'Primary',
-  mission: '',
-  impactTolerance: 'non_destructive',
-  complianceFrameworks: [],
-  targetType: 'domain',
-  targetValue: 'example.com',
-  domainVerificationMethod: 'dns_txt',
-  isTargetVerified: false,
-  ...overrides,
-});
-
-const renderStep = (method: 'dns_txt' | 'http_well_known') =>
+const renderStep = (props: Partial<ComponentProps<typeof Step2Target>> = {}) => {
+  const actions = { updateData: vi.fn(), onShowInstructions: vi.fn(), onVerify: vi.fn() };
   render(
     <Step2Target
-      data={formData({ domainVerificationMethod: method })}
-      updateData={() => {}}
-      verificationStatus="idle"
-      verificationMessage=""
-      verificationToken={TOKEN}
-      isPolling={false}
-      onVerify={async () => {}}
-      isVerifying={false}
+      data={{ orgName: 'Acme', targetValue: 'example.com', domainVerificationMethod: 'dns_txt' }}
+      token={null}
+      isVerified={false}
+      isBusy={false}
+      isWaiting={false}
+      message=""
+      {...actions}
+      {...props}
     />,
   );
-
-const renderPendingStep = (overrides: Partial<ComponentProps<typeof Step2Target>> = {}) => {
-  const onVerify = vi.fn(async () => {});
-  const view = render(
-    <Step2Target
-      data={formData()}
-      updateData={() => {}}
-      verificationStatus="idle"
-      verificationMessage=""
-      verificationToken={null}
-      isPolling={false}
-      onVerify={onVerify}
-      isVerifying={false}
-      {...overrides}
-    />,
-  );
-  return { ...view, onVerify };
+  return actions;
 };
 
-describe('Step2Target onboarding verification UI', () => {
-  const expected = buildTargetVerificationInstructions('example.com', TOKEN);
+const website = (targetValue: string) => ({
+  orgName: 'Acme',
+  targetValue,
+  domainVerificationMethod: 'dns_txt' as const,
+});
 
-  it('renders the exact DNS host + value the backend checks', () => {
-    renderStep('dns_txt');
-    expect(expected.dnsHost).toBe('_nullsquare-verify.example.com');
-    expect(expected.expectedValue).toBe(`ns-verify=${TOKEN}`);
-    expect(screen.getByText(expected.dnsHost)).toBeTruthy();
-    expect(screen.getByText(expected.expectedValue)).toBeTruthy();
+describe('Step2Target', () => {
+  it('asks for nothing but the website until there is one', () => {
+    renderStep({ data: website('') });
+
+    expect(screen.getByLabelText('Website')).toHaveValue('');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('renders the exact well-known URL + body the backend checks', () => {
-    renderStep('http_well_known');
-    expect(expected.httpUrl).toBe('https://example.com/.well-known/null-ai-verification.txt');
-    expect(screen.getByText(expected.httpUrl)).toBeTruthy();
-    expect(screen.getByText(expected.expectedValue)).toBeTruthy();
+  it('says what is wrong with something that is not a website', () => {
+    renderStep({ data: website('10.0.0.0/8') });
+
+    expect(screen.getByLabelText('Website')).toHaveAccessibleDescription(/start with a website/i);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('hides verification methods until a domain is entered', () => {
-    renderPendingStep({
-      data: formData({ targetValue: '' }),
+  it('offers the instructions, and to do it later', () => {
+    const { onShowInstructions } = renderStep();
+
+    expect(screen.getByText('You can also continue and verify it later.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show how to verify it' }));
+    expect(onShowInstructions).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the exact DNS record the server looks for', () => {
+    renderStep({ token: TOKEN });
+
+    expect(published.dnsHost).toBe('_nullsquare-verify.example.com');
+    expect(screen.getByText(published.dnsHost)).toBeInTheDocument();
+    expect(screen.getByText(published.expectedValue)).toBeInTheDocument();
+  });
+
+  it('shows the exact file the server looks for', () => {
+    renderStep({
+      token: TOKEN,
+      data: { ...website('example.com'), domainVerificationMethod: 'http_well_known' },
     });
 
-    expect(screen.queryByText(/verification method/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: /show dns record instructions/i })).toBeNull();
+    expect(published.httpUrl).toBe('https://example.com/.well-known/null-ai-verification.txt');
+    expect(screen.getByText(published.httpUrl)).toBeInTheDocument();
+    expect(screen.getByText(published.expectedValue)).toBeInTheDocument();
   });
 
-  it('offers DNS and HTTP verification straight away, with no hosted-provider detection', async () => {
-    const { onVerify } = renderPendingStep();
+  it('shows what verifying means beside the button that does it', () => {
+    const { onVerify } = renderStep({ token: TOKEN });
 
-    expect(screen.queryByText(/checking your website platform/i)).toBeNull();
-    expect(screen.queryByText(/wordpress|squarespace|shopify|wix/i)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: /show dns record instructions/i }));
-
+    expect(screen.getByText(TARGET_VERIFICATION_STATEMENT)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify target' }));
     expect(onVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what the last look found, and that it keeps looking', () => {
+    renderStep({ token: TOKEN, message: 'No TXT record found yet.', isWaiting: true });
+
+    expect(screen.getByRole('status')).toHaveTextContent('No TXT record found yet.');
+    expect(screen.getByRole('status')).toHaveTextContent('Looking again every few seconds');
+  });
+
+  it('is done with a verified website', () => {
+    renderStep({ token: TOKEN, isVerified: true });
+
+    expect(screen.getByRole('status')).toHaveTextContent('example.com is verified.');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(published.expectedValue)).toBeNull();
   });
 });

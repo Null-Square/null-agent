@@ -83,9 +83,3 @@ export const planReducer = (
       return state;
   }
 };
-
-export const planSelectors = {
-  all: (state: PlanState) => state.items,
-  byId: (state: PlanState, id: string) =>
-    state.items.find((item) => item.id === id),
-};

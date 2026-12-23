@@ -1,4 +1,4 @@
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
 
 import { eq } from 'drizzle-orm';
@@ -62,7 +62,9 @@ const normalizeComplianceBoundaryText = (value: string): string =>
   value.toLowerCase().replace(/\s+/g, ' ').trim();
 
 const AUTHORED_SEVERITY_LABEL_PATTERN =
-  /\bseverity\s*[:=-]\s*(critical|high|medium|low|info)\b|\b(critical|high|medium|low|info)[-\s]+severity\b/giu;
+  /\bseverity[*_]*\s*[:=-]\s*[*_]*\s*(critical|high|medium|low|info)\b|\b(critical|high|medium|low|info)[-\s]+severity\b/giu;
+/** "No critical-severity risks were found" says nothing about the severity of a finding. */
+const NEGATED_LABEL_PATTERN = /\b(?:no|not|without|zero|0|neither|nor)\b[^.;:|\n]{0,40}$/iu;
 const CANONICAL_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
 
 const normalizeSeverityLabel = (value: unknown): string | null => {
@@ -930,6 +932,7 @@ export class RunReportFinalizer {
     for (const finding of params.reportableFindings) {
       const canonicalSeverity = normalizeSeverityLabel(finding.severity);
       if (!canonicalSeverity) continue;
+      const others = params.reportableFindings.filter((other) => other !== finding);
 
       for (const document of documents) {
         const lowerText = document.text.toLowerCase();
@@ -942,8 +945,12 @@ export class RunReportFinalizer {
               : [];
 
         for (const windowText of windowsToCheck) {
-          const labels = this.extractAuthoredSeverityLabels(windowText);
-          const mismatched = labels.filter((label) => label !== canonicalSeverity);
+          // Findings are often named close together, so a label may belong to a neighbour in the same passage.
+          const neighbours = others
+            .filter((other) => this.findAuthoredFindingWindows(windowText, other).length > 0)
+            .map((other) => normalizeSeverityLabel(other.severity));
+          const mismatched = this.extractAuthoredSeverityLabels(windowText)
+            .filter((label) => label !== canonicalSeverity && !neighbours.includes(label));
           if (mismatched.length > 0) {
             throw new Error(
               `Cannot finalize run: authored ${document.label} contradicts canonical severity for finding ${finding.id} (${finding.title}): expected ${canonicalSeverity}, saw ${Array.from(new Set(mismatched)).join(', ')}`,
@@ -977,7 +984,7 @@ export class RunReportFinalizer {
     const labels: string[] = [];
     for (const match of text.matchAll(AUTHORED_SEVERITY_LABEL_PATTERN)) {
       const label = normalizeSeverityLabel(match[1] ?? match[2]);
-      if (label) {
+      if (label && !NEGATED_LABEL_PATTERN.test(text.slice(Math.max(0, match.index - 60), match.index))) {
         labels.push(label);
       }
     }

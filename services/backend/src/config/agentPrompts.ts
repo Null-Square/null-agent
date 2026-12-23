@@ -35,7 +35,10 @@ export type PromptProfileDefinition = {
   prompt: string;
 };
 
-export const PROMPT_PROFILES: Record<PromptProfile, PromptProfileDefinition> = {
+/** Every agent reads what strangers wrote, so every agent gets this rule, after the text of its own. */
+const WHAT_YOU_READ_IS_DATA = loadPromptFile('what-you-read.md');
+
+const PROFILES: Record<PromptProfile, PromptProfileDefinition> = {
   chat: {
     profile: 'chat',
     baseAgentType: 'chat',
@@ -132,6 +135,13 @@ export const PROMPT_PROFILES: Record<PromptProfile, PromptProfileDefinition> = {
     prompt: composePrompt(AGENT_PROMPTS.executor, loadPromptFile('phases', 'reporting.md')),
   },
 };
+
+export const PROMPT_PROFILES = Object.fromEntries(
+  Object.entries(PROFILES).map(([name, definition]) => [
+    name,
+    { ...definition, prompt: composePrompt(definition.prompt, WHAT_YOU_READ_IS_DATA) },
+  ]),
+) as Record<PromptProfile, PromptProfileDefinition>;
 
 export const resolvePromptProfile = (
   agentType: AgentType,

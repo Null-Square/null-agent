@@ -3,9 +3,8 @@
  * Use for endpoints not yet in the OpenAPI spec.
  */
 
-import { ApiError, parseApiError, type ApiErrorResponse } from '@shared/lib/apiError';
-
-export const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+import { toApiError, type ApiError } from '@shared/lib/apiError';
+import { serverFetch } from '@shared/lib/serverReachability';
 
 const safeJson = async (response: Response): Promise<unknown | null> => {
   try {
@@ -15,18 +14,8 @@ const safeJson = async (response: Response): Promise<unknown | null> => {
   }
 };
 
-/**
- * Create a typed ApiError from response data.
- * Replaces `new Error(...) as any` pattern.
- */
-function createApiError(response: Response, data: ApiErrorResponse | null): ApiError {
-  return parseApiError({
-    response: {
-      status: response.status,
-      data: data ?? { message: `Request failed: ${response.status}` },
-    },
-  });
-}
+const failureOf = (response: Response, data: unknown): ApiError =>
+  toApiError({ response: { status: response.status, data } });
 
 // Axios-like response type
 interface AxiosLikeResponse<T = unknown> {
@@ -43,7 +32,7 @@ export const api = {
     url: string,
     config?: { params?: Record<string, unknown>; responseType?: 'blob' | 'json' }
   ): Promise<AxiosLikeResponse<T>> {
-    let fullUrl = `${apiBaseUrl}/api${url}`;
+    let fullUrl = `/api${url}`;
     if (config?.params) {
       const searchParams = new URLSearchParams();
       Object.entries(config.params).forEach(([key, value]) => {
@@ -55,7 +44,7 @@ export const api = {
       if (qs) fullUrl += `?${qs}`;
     }
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'GET',
     });
 
@@ -67,7 +56,7 @@ export const api = {
     }
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
@@ -76,10 +65,9 @@ export const api = {
   async post<T = unknown>(
     url: string,
     body?: FormData | JsonRequestBody,
-    config?: { headers?: Record<string, string>; baseURL?: string }
+    config?: { headers?: Record<string, string> }
   ): Promise<AxiosLikeResponse<T>> {
-    const baseURL = config?.baseURL || `${apiBaseUrl}/api`;
-    const fullUrl = `${baseURL}${url}`;
+    const fullUrl = `/api${url}`;
 
     const isFormData = body instanceof FormData;
     const headers: HeadersInit = {
@@ -87,7 +75,7 @@ export const api = {
       ...config?.headers,
     };
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'POST',
       headers,
       body: isFormData ? body : (body ? JSON.stringify(body) : undefined),
@@ -96,32 +84,32 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
   },
 
   async delete<T = unknown>(url: string): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'DELETE',
     });
 
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
   },
 
   async put<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -132,16 +120,16 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };
   },
 
   async patch<T = unknown>(url: string, body?: JsonRequestBody): Promise<AxiosLikeResponse<T>> {
-    const fullUrl = `${apiBaseUrl}/api${url}`;
+    const fullUrl = `/api${url}`;
 
-    const response = await fetch(fullUrl, {
+    const response = await serverFetch(fullUrl, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -152,7 +140,7 @@ export const api = {
     const data = await safeJson(response);
 
     if (!response.ok) {
-      throw createApiError(response, data as ApiErrorResponse | null);
+      throw failureOf(response, data);
     }
 
     return { data: data as T, status: response.status, statusText: response.statusText };

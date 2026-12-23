@@ -22,6 +22,7 @@ import { resolveSecurityOpsToolContext } from './securityopsContext';
 import { validateRunTitleFromPlan } from '@/domains/security-ops/runs/planTitle';
 import { SkillLoader } from '@/domains/security-ops/skills/SkillLoader';
 import { notifyAppEvent } from '@/domains/platform/notifications/notificationService';
+import { describeIssues } from '@/shared/errors/describeIssues';
 import { buildUserNotificationTarget } from '@/shared/notifications/userNotificationTarget';
 import { logger } from '@/shared/logger';
 import {
@@ -90,9 +91,7 @@ const skillLoader = new SkillLoader();
 
 const formatToolError = (error: unknown): string => {
   if (error instanceof ZodError) {
-    return error.issues
-      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
-      .join('; ');
+    return describeIssues(error);
   }
   if (error instanceof Error) {
     return error.message;
@@ -577,10 +576,12 @@ const extractRunGoal = (extraContext: string | undefined): string | undefined =>
   return match?.[1]?.trim() || undefined;
 };
 
+// Both match the beginning of words ("validat" in "validation"); what must stand alone ends in \b.
 const NON_RECON_GOAL_PATTERN =
-  /\b(validat|repro|confirm|exploit|poc|vulnerab|assessment|pentest|auth|idor|sqli|sql injection|xss|ssrf|rce|csrf|traversal|bypass|cve-\d{4}-\d+|finding)\b/i;
+  /\b(validat|repro|confirm\b|exploit|poc\b|vulnerab|assessment|pentest|auth\b|authentication|authorization|idor|sqli|sql injection|xss|ssrf|rce\b|csrf|traversal|bypass|cve-\d{4}-\d+|finding)/i;
+const FOLLOW_UP_PHASES = new Set(['validation', 'exploitation', 'evidence']);
 const FOLLOW_UP_MISSION_PATTERN =
-  /\b(validat|repro|confirm|exploit|poc|vulnerab|evidence|reportable|promote|replan|checkpoint|triage|analy[sz]e)\b/i;
+  /\b(validat|repro|confirm|exploit|poc\b|vulnerab|evidence|reportable|promot|re-?plan|checkpoint|triag|analy[sz])/i;
 
 const CODE_REVIEW_MISSION_PHASES = new Set([
   'review_mapping',
@@ -593,7 +594,8 @@ export const validatePentestMissionEnvelope = (
   session: ReturnType<typeof getSessionFromContext>,
   parsed: SubmitPlanArgs,
 ): { error: string } | { missions: MissionEnvelopeNode[] } => {
-  const missions = attachMissionPhases(normalizeMissionEnvelopeNodes(parsed.missions));
+  const submitted = normalizeMissionEnvelopeNodes(parsed.missions);
+  const missions = attachMissionPhases(submitted);
   if (missions.length === 0) {
     return {
       error:
@@ -665,11 +667,12 @@ export const validatePentestMissionEnvelope = (
     NON_RECON_GOAL_PATTERN.test(runGoal) &&
     !isPhaseReplanSubmission(session?.messages)
   ) {
-    const hasFollowUpOrReplan = missions.some((mission) => {
+    // A phase that the planner left out was filled in as "validation", so only the submitted one counts.
+    const hasFollowUpOrReplan = submitted.some((mission) => {
       if (missionUsesReportingSkill(mission)) {
         return false;
       }
-      return FOLLOW_UP_MISSION_PATTERN.test(
+      return FOLLOW_UP_PHASES.has(mission.phase ?? '') || FOLLOW_UP_MISSION_PATTERN.test(
         [
           mission.question,
           mission.expectedArtifact,

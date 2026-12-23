@@ -12,7 +12,9 @@
  * `docker compose up` at the root instead.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
 
 const backendDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(backendDir, '..', '..');
@@ -26,7 +28,12 @@ const run = (command: string, args: string[], cwd: string): void => {
 };
 
 // The agent's tools run in sandboxes on the sealed network, here as under docker compose: its only way
-// out is sandbox-gateway (the internet and the lab, nothing on this computer or your network).
+// out is sandbox-gateway (the internet, the lab and the private networks you name, nothing else on this
+// computer or your network). Named once, in this folder's .env, they reach both the backend and the gateway.
+const envFile = path.join(backendDir, '.env');
+if (existsSync(envFile)) {
+  process.env.NULL_AI_PRIVATE_NETWORKS ??= dotenv.parse(readFileSync(envFile)).NULL_AI_PRIVATE_NETWORKS;
+}
 const sandboxImage = process.env.SANDBOX_IMAGE?.trim() || 'null-ai-sandbox:local';
 if (spawnSync('docker', ['image', 'inspect', sandboxImage], { stdio: 'ignore', shell }).status !== 0) {
   console.log(`[dev] Building the sandbox image ${sandboxImage} (the first time takes a while)...`);

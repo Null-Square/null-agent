@@ -1,8 +1,8 @@
 import { type DockerDriver, type DockerCreateOptions } from './DockerDriver';
 import { SandboxStatsSampler } from './SandboxStatsSampler';
-import * as fs from 'fs/promises';
+import * as fs from '@/shared/fs/workspaceFs';
 import * as path from 'path';
-import type { RuntimeBundleOwnership, SandboxDestroyOptions } from './types';
+import type { SandboxDestroyOptions } from './types';
 import type { SandboxListEntry } from './types';
 import { type PolicyEnforcer } from './PolicyEnforcer';
 import { type ImageResolver } from './ImageResolver';
@@ -15,7 +15,7 @@ import { logger } from '@/shared/logger';
 import { summarizeForNote } from '@/shared/utils/text';
 import { type PolicyResolver } from '../../domain/policy';
 import { type PolicyEngine } from '../../application/services/PolicyEngine';
-import { buildAdmissionRuntimeLabels } from './runtimeOwnership';
+import { sandboxLabels } from './runtimeOwnership';
 
 // summarizeForNote imported from @/shared/utils/text
 
@@ -296,7 +296,7 @@ export class ContainerLifecycleManager {
             privileged: resolvedProfile.privileged,
             // Labels for container discovery (used by orphan cleanup on restart)
             labels: {
-                ...buildAdmissionRuntimeLabels(session, 'sandbox'),
+                ...sandboxLabels(session, 'sandbox'),
                 'nullai.container-scope': scope.sharedRunId ? 'run' : 'session',
                 'nullai.created-at': Date.now().toString(),
             },
@@ -317,7 +317,7 @@ export class ContainerLifecycleManager {
             seccomp: createOptions.seccompProfilePath ?? null,
         };
 
-        const containerId = await this.docker.create(createOptions);
+        const containerId = await this.startContainer(session, createOptions);
 
         // Update the passed session object
         this.containers.set(scope.key, {
@@ -345,6 +345,29 @@ export class ContainerLifecycleManager {
         }
 
         return containerId;
+    }
+
+    /**
+     * Where Docker cannot give a worker its folders one by one, the worker gets the workspace as its lead has
+     * it. Never a folder found by its path alone: a sandbox can put a link to this computer's files there.
+     */
+    private async startContainer(session: SessionState, options: DockerCreateOptions): Promise<string> {
+        try {
+            return await this.docker.create(options);
+        } catch (error) {
+            if (!options.mounts?.some((mount) => mount.folder !== undefined)) {
+                throw error;
+            }
+            this.log.warn(
+                { err: error, sessionId: session.id },
+                'Docker could not mount the folders of a worker one by one; it gets the whole workspace',
+            );
+            await this.removeContainer(options.name);
+            return this.docker.create({
+                ...options,
+                mounts: [{ source: session.workspaceDir, target: WORKSPACE_MOUNT_TARGET, readOnly: false }],
+            });
+        }
     }
 
     // The capture proxy listens inside the sandbox. Everything that uses it runs there too, the agent's
@@ -462,63 +485,13 @@ export class ContainerLifecycleManager {
         return this.docker.listByLabel('nullai.sandbox', 'true');
     }
 
-    /**
-     * Destroy and prove absence of every sandbox/sidecar owned by one admitted
-     * Run epoch. Labels remain authoritative after a backend restart.
-     */
-    async destroyOwnedBundleAndVerify(ownership: RuntimeBundleOwnership): Promise<void> {
-        const listOwnedIds = async (): Promise<string[]> => {
-            const entries = await this.docker.listByLabel('nullai.run-id', ownership.runId);
-            const owned: string[] = [];
-            for (const entry of entries) {
-                const inspected = await this.docker.inspect(entry.ID);
-                const config = isRecord(inspected?.['Config']) ? inspected['Config'] : undefined;
-                const labels = isRecord(config?.['Labels']) ? config['Labels'] : undefined;
-                if (
-                    labels?.['nullai.sandbox'] === 'true' &&
-                    labels['nullai.run-id'] === ownership.runId &&
-                    labels['nullai.admission-epoch'] === String(ownership.admissionEpoch)
-                ) {
-                    owned.push(entry.ID);
-                }
-            }
-            return owned;
-        };
-
-        const before = await listOwnedIds();
-        for (const containerId of before) {
-            await this.getStatsSampler()
-                ?.stop(containerId)
-                .catch((error) => {
-                    this.log.warn({ err: error, containerId }, 'Failed to flush docker stats during bundle teardown');
-                });
-            await this.removeContainer(containerId);
-            for (const [scopeKey, info] of this.containers.entries()) {
-                if (info.id === containerId) this.containers.delete(scopeKey);
-            }
-        }
-
-        const remaining = await listOwnedIds();
-        if (remaining.length > 0) {
-            throw new Error(
-                `sandbox_bundle_teardown_unverified: run=${ownership.runId};epoch=${ownership.admissionEpoch};remaining=${remaining.join(',')}`,
-            );
-        }
+    /** Removes every container of a run with all that runs in them, also those that no session here knows of. */
+    async removeRunContainers(runId: string): Promise<void> {
+        const containers = await this.docker.listByLabel('nullai.run-id', runId);
+        await Promise.all(containers.map(({ ID }) => this.stopContainer(ID)));
     }
 
-    async restartContainer(containerId: string): Promise<void> {
-        await this.docker.restart(containerId);
-    }
-
-    async pauseContainer(containerId: string): Promise<void> {
-        await this.docker.pause(containerId);
-    }
-
-    async unpauseContainer(containerId: string): Promise<void> {
-        await this.docker.unpause(containerId);
-    }
-
-    async stopContainer(containerId: string): Promise<void> {
+    private async stopContainer(containerId: string): Promise<void> {
         await this.removeContainer(containerId);
 
         const sessions = this.listSessionsForContainer(containerId);
@@ -605,14 +578,14 @@ export class ContainerLifecycleManager {
         if (runId && !this.isWorkerSession(session)) {
             return {
                 key: `run:${runId}`,
-                name: `ns-run-${runId}`,
+                name: fs.workspaceFolderName('run', runId),
                 sharedRunId: runId,
             };
         }
 
         return {
             key: `session:${session.id}`,
-            name: `ns-agent-${session.id}`,
+            name: fs.workspaceFolderName('agent', session.id),
             sessionId: session.id,
         };
     }
@@ -627,7 +600,8 @@ export class ContainerLifecycleManager {
         return session.coordination?.role === 'worker';
     }
 
-    private normalizeWorkerWriteScope(workspaceDir: string, rawScope: string): { source: string; target: string } {
+    /** The folder of a writeScope, below the workspace. */
+    private workerFolder(workspaceDir: string, rawScope: string): string {
         let candidate = rawScope.trim().replace(/\\/g, '/');
         if (!candidate) {
             throw new Error('Worker writeScope cannot be empty.');
@@ -656,16 +630,11 @@ export class ContainerLifecycleManager {
         }
 
         const workspaceRoot = path.resolve(workspaceDir);
-        const source = path.resolve(workspaceRoot, candidate);
-        const relative = path.relative(workspaceRoot, source);
+        const relative = path.relative(workspaceRoot, path.resolve(workspaceRoot, candidate));
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
             throw new Error(`Worker writeScope resolves outside workspace: ${rawScope}`);
         }
-
-        return {
-            source,
-            target: `${WORKSPACE_MOUNT_TARGET}/${relative.replace(/\\/g, '/')}`,
-        };
+        return relative.replace(/\\/g, '/');
     }
 
     private async buildWorkspaceMounts(session: SessionState): Promise<DockerCreateOptions['mounts']> {
@@ -686,15 +655,15 @@ export class ContainerLifecycleManager {
                 readOnly: true,
             },
         ];
-        const seenTargets = new Set<string>();
+        const seenFolders = new Set<string>();
         const addReadWriteSubmount = async (rawScope: string): Promise<void> => {
-            const mount = this.normalizeWorkerWriteScope(session.workspaceDir, rawScope);
-            if (seenTargets.has(mount.target)) {
+            const folder = this.workerFolder(session.workspaceDir, rawScope);
+            if (seenFolders.has(folder)) {
                 return;
             }
-            await fs.mkdir(mount.source, { recursive: true });
-            mounts.push({ ...mount, readOnly: false });
-            seenTargets.add(mount.target);
+            await fs.mkdir(path.join(session.workspaceDir, folder), { recursive: true });
+            mounts.push({ source: session.workspaceDir, folder, target: `${WORKSPACE_MOUNT_TARGET}/${folder}` });
+            seenFolders.add(folder);
         };
         for (const scope of session.coordination?.writeScope ?? []) {
             if (typeof scope !== 'string') {

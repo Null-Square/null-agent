@@ -1,202 +1,131 @@
-import * as React from 'react';
-import {
-  PanelRight,
-  PanelRightClose,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { PanelRight, PanelRightClose } from 'lucide-react';
 
+import { Button } from './Button';
 import { cn } from './cn';
+import { StatusTabs } from './lists/StatusTabs';
 
-export type AgentWorkbenchTone = 'active' | 'paused' | 'error' | 'idle' | 'stopping';
+/**
+ * AgentWorkbench — an agent at work, filling the window.
+ *
+ * What it writes takes the wide column. What it runs and what it plans stand beside it, and can be
+ * put away. Where two columns do not fit, the three become tabs, so a narrow window leaves nothing
+ * out. All three stay mounted, so each is where the reader left it.
+ */
 
-export interface AgentWorkbenchShellProps {
-  modeLabel: string;
-  statusLabel: string;
-  statusTone: AgentWorkbenchTone;
-  readOnly?: boolean;
-  counterLabel?: string;
-  counterValue?: React.ReactNode;
-  contextUsage?: {
-    used: number;
-    total: number;
-  };
-  headerMeta?: React.ReactNode;
-  headerActions?: React.ReactNode;
-  taskTitle: string;
-  sessionId?: string;
-  phaseRail?: React.ReactNode;
-  transcript: React.ReactNode;
-  opsConsole: React.ReactNode;
+export interface AgentWorkbenchProps {
+  backLink?: React.ReactNode;
+  title: string;
+  /** How the agent stands, as a `StatusPill`. */
+  status?: React.ReactNode;
+  /** Quiet facts beside the status. A phone leaves them out. */
+  meta?: React.ReactNode;
+  actions?: React.ReactNode;
+  /** The phases of the work, as `StatusTabs`. */
+  phases?: React.ReactNode;
+  /** What the reader has to know first, in one line. */
+  notice?: React.ReactNode;
+  conversation: React.ReactNode;
+  console: React.ReactNode;
   plan: React.ReactNode;
-  opsActivityToken?: string | number;
-  defaultOpsOpen?: boolean;
   className?: string;
 }
 
-const toneClass: Record<AgentWorkbenchTone, string> = {
-  active: 'ns-agent-workbench__status--active',
-  paused: 'ns-agent-workbench__status--paused',
-  error: 'ns-agent-workbench__status--error',
-  idle: 'ns-agent-workbench__status--idle',
-  stopping: 'ns-agent-workbench__status--stopping',
-};
+type Part = 'conversation' | 'console' | 'plan';
 
-export const AgentWorkbenchShell: React.FC<AgentWorkbenchShellProps> = ({
-  modeLabel,
-  statusLabel,
-  statusTone,
-  readOnly = false,
-  counterLabel = 'prompts',
-  counterValue,
-  contextUsage,
-  headerMeta,
-  headerActions,
-  taskTitle,
-  sessionId,
-  phaseRail,
-  transcript,
-  opsConsole,
+const PARTS: Array<{ value: Part; label: string }> = [
+  { value: 'conversation', label: 'Conversation' },
+  { value: 'console', label: 'Console' },
+  { value: 'plan', label: 'Plan' },
+];
+
+const SideSection: React.FC<{ label: string; isOpen: boolean; className?: string; children: React.ReactNode }> = ({
+  label,
+  isOpen,
+  className,
+  children,
+}) => (
+  <section aria-label={label} className={cn('flex min-h-0 flex-1 flex-col', !isOpen && 'max-lg:hidden', className)}>
+    <h2 className="flex-none border-b border-border/60 px-5 py-2.5 text-[13px] font-semibold text-foreground max-lg:hidden">
+      {label}
+    </h2>
+    <div className="min-h-0 flex-1">{children}</div>
+  </section>
+);
+
+export const AgentWorkbench: React.FC<AgentWorkbenchProps> = ({
+  backLink,
+  title,
+  status,
+  meta,
+  actions,
+  phases,
+  notice,
+  conversation,
+  console,
   plan,
-  opsActivityToken,
-  defaultOpsOpen = true,
   className,
 }) => {
-  const [isOpsOpen, setIsOpsOpen] = React.useState(() =>
-    typeof window === 'undefined' || window.innerWidth >= 1024
-      ? defaultOpsOpen
-      : false);
-
-  React.useEffect(() => {
-    if (!opsActivityToken || typeof window === 'undefined' || window.innerWidth < 1024) return;
-    setIsOpsOpen(true);
-  }, [opsActivityToken]);
-
-  const contextPercent = contextUsage && contextUsage.total > 0
-    ? Math.min(100, Math.round((contextUsage.used / contextUsage.total) * 100))
-    : undefined;
+  const [part, setPart] = useState<Part>('conversation');
+  const [isSideOpen, setIsSideOpen] = useState(true);
+  const sideLabel = isSideOpen ? 'Hide the console and the plan' : 'Show the console and the plan';
 
   return (
-    <section className={cn('ns-agent-workbench', className)}>
-      <div className="ns-agent-workbench__backdrop" aria-hidden="true" />
-      <header className="ns-agent-workbench__toolbar">
-        <div className="ns-agent-workbench__toolbar-group">
-          <span
-            className={cn('ns-agent-workbench__status', toneClass[statusTone])}
-            title={statusLabel}
-          >
-            <i aria-hidden="true" />
-            <b>{modeLabel}</b>
-          </span>
-          {readOnly ? <span className="ns-agent-workbench__readonly">Read-only</span> : null}
-          {counterValue !== undefined ? (
-            <span className="ns-agent-workbench__counter">
-              {counterValue} {counterLabel}
-            </span>
-          ) : null}
-          {contextPercent !== undefined ? (
-            <span
-              className="ns-agent-workbench__context"
-              title={`Context: ${contextUsage!.used.toLocaleString()} / ${contextUsage!.total.toLocaleString()} tokens`}
-            >
-              <b>CTX</b>
-              <i><span style={{ width: `${contextPercent}%` }} /></i>
-            </span>
-          ) : null}
+    <div className={cn('flex h-[calc(100dvh-3.5rem)] min-w-0 flex-col bg-background font-sans text-foreground md:h-dvh', className)}>
+      <header className="flex flex-none items-center gap-4 border-b border-border px-4 py-3 sm:px-6">
+        {backLink}
+        <div className={cn('min-w-0 flex-1', backLink && 'border-l border-border pl-4')}>
+          <h1 className="truncate text-[15px] font-semibold" title={title}>{title}</h1>
+          <div className="mt-1 flex min-w-0 items-center gap-4 text-[13px] text-muted-foreground">
+            {status}
+            {meta ? <div className="flex min-w-0 items-center gap-4 truncate max-md:hidden">{meta}</div> : null}
+          </div>
         </div>
-
-        <div className="ns-agent-workbench__toolbar-group ns-agent-workbench__toolbar-group--right">
-          {headerMeta ? <div className="ns-agent-workbench__meta">{headerMeta}</div> : null}
-          {headerActions ? <div className="ns-agent-workbench__actions">{headerActions}</div> : null}
-          <button
-            type="button"
-            className={cn('ns-agent-workbench__ops-toggle', isOpsOpen && 'is-open')}
-            onClick={() => setIsOpsOpen((current) => !current)}
-            aria-pressed={isOpsOpen}
+        <div className="flex flex-none items-center gap-2">
+          {actions}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="max-lg:hidden"
+            aria-label={sideLabel}
+            aria-expanded={isSideOpen}
+            title={sideLabel}
+            onClick={() => setIsSideOpen((isOpen) => !isOpen)}
           >
-            {isOpsOpen
-              ? <PanelRightClose size={13} aria-hidden="true" />
-              : <PanelRight size={13} aria-hidden="true" />}
-            Ops
-          </button>
+            {isSideOpen ? <PanelRightClose className="h-4 w-4" aria-hidden /> : <PanelRight className="h-4 w-4" aria-hidden />}
+          </Button>
         </div>
       </header>
 
-      <div className={cn(
-        'ns-agent-workbench__grid',
-        isOpsOpen && 'ns-agent-workbench__grid--with-ops',
-      )}>
-        <section className="ns-agent-workbench__transcript-frame">
-          {phaseRail ? <div className="ns-agent-workbench__phase-bar">{phaseRail}</div> : null}
-          <div className="ns-agent-workbench__transcript">{transcript}</div>
-        </section>
+      {phases}
+      {notice}
+      <StatusTabs
+        className="flex-none lg:hidden"
+        tone="bone"
+        aria-label="Parts of the workbench"
+        items={PARTS}
+        value={part}
+        onChange={(next) => setPart(next as Part)}
+      />
 
-        {isOpsOpen ? (
-          <aside className="ns-agent-workbench__ops-frame">
-            <header className="ns-agent-workbench__ops-heading">
-              <span>{taskTitle}</span>
-              <small title={sessionId}>{sessionId ? `#${sessionId.slice(0, 8)}` : '—'}</small>
-            </header>
-            <div className="ns-agent-workbench__ops-console">{opsConsole}</div>
-            <div className="ns-agent-workbench__plan">{plan}</div>
-          </aside>
-        ) : null}
+      <div className="flex min-h-0 flex-1">
+        <section
+          aria-label="Conversation"
+          className={cn('flex min-h-0 min-w-0 flex-1 flex-col', part !== 'conversation' && 'max-lg:hidden')}
+        >
+          {conversation}
+        </section>
+        <div
+          className={cn(
+            'flex min-h-0 min-w-0 flex-col max-lg:flex-1 lg:w-[clamp(340px,36%,620px)] lg:flex-none lg:border-l lg:border-border',
+            part === 'conversation' && 'max-lg:hidden',
+            !isSideOpen && 'lg:hidden',
+          )}
+        >
+          <SideSection label="Console" isOpen={part === 'console'} className="lg:flex-[3]">{console}</SideSection>
+          <SideSection label="Plan" isOpen={part === 'plan'} className="lg:flex-[2] lg:border-t lg:border-border">{plan}</SideSection>
+        </div>
       </div>
-    </section>
+    </div>
   );
 };
-
-export type AgentWorkbenchPhaseStatus =
-  | 'completed'
-  | 'running'
-  | 'failed'
-  | 'skipped'
-  | 'pending';
-
-export interface AgentWorkbenchPhaseItem {
-  id: string;
-  label: string;
-  status: AgentWorkbenchPhaseStatus;
-  selectable?: boolean;
-  selected?: boolean;
-  active?: boolean;
-}
-
-export interface AgentWorkbenchPhaseRailProps {
-  phases: AgentWorkbenchPhaseItem[];
-  onSelect?: (phaseId: string) => void;
-  trailing?: React.ReactNode;
-  className?: string;
-}
-
-export const AgentWorkbenchPhaseRail: React.FC<AgentWorkbenchPhaseRailProps> = ({
-  phases,
-  onSelect,
-  trailing,
-  className,
-}) => (
-  <div className={cn('ns-agent-phase-rail', className)}>
-    <div className="ns-agent-phase-rail__steps">
-      {phases.map((phase, index) => (
-        <React.Fragment key={phase.id}>
-          {index > 0 ? <span className="ns-agent-phase-rail__separator">/</span> : null}
-          <button
-            type="button"
-            disabled={phase.selectable === false}
-            className={cn(
-              'ns-agent-phase-rail__step',
-              `is-${phase.status}`,
-              phase.selected && 'is-selected',
-            )}
-            onClick={() => onSelect?.(phase.id)}
-            aria-label={phase.selectable === false
-              ? `${phase.label} phase unavailable`
-              : `Open ${phase.label} phase`}
-          >
-            {phase.status === 'running' ? <i aria-label="Live phase" /> : null}
-            <span>{phase.label}</span>
-          </button>
-        </React.Fragment>
-      ))}
-    </div>
-    {trailing ? <div className="ns-agent-phase-rail__trailing">{trailing}</div> : null}
-  </div>
-);

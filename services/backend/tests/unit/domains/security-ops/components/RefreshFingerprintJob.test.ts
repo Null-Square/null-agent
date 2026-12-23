@@ -8,6 +8,7 @@ const staleAsset = (over: Record<string, unknown> = {}) => ({
   assetId: 'asset-1',
   organizationId: 'org-1',
   assetValue: 'shop.example.com',
+  scopeIds: ['scope-1'],
   oldestConfirmedAt: new Date('2026-05-01T00:00:00.000Z'),
   ...over,
 });
@@ -30,11 +31,13 @@ const createJob = (
   rows: unknown[],
   collect: ReturnType<typeof vi.fn>,
   recordObservation = vi.fn().mockResolvedValue({ status: 'recorded' }),
+  isAssetInScope = vi.fn().mockResolvedValue(true),
 ) => {
   const db = createDb(rows);
   const job = new RefreshFingerprintJob(
     db as never,
     { recordObservation } as never,
+    { isAssetInScope },
     { collect: collect as never, createBudget: () => ({}) as never },
     () => NOW,
   );
@@ -80,6 +83,20 @@ describe('RefreshFingerprintJob', () => {
 
     expect(result).toMatchObject({ assetsRefreshed: 0, assetsUnreachable: 1 });
     expect(recordObservation).not.toHaveBeenCalled();
+  });
+
+  it('never asks a host that its scope excludes', async () => {
+    const collect = vi.fn().mockResolvedValue(okOutcome({ technologies: [] }));
+    const isAssetInScope = vi.fn(async (_scopeId: string, _kind: string, value: string) => value !== 'admin.example.com');
+    const { job } = createJob(
+      [staleAsset({ assetId: 'asset-2', assetValue: 'admin.example.com' }), staleAsset()],
+      collect,
+      undefined,
+      isAssetInScope,
+    );
+
+    await expect(job.refreshStaleAssets()).resolves.toMatchObject({ assetsNotAllowed: 1, assetsRefreshed: 1 });
+    expect(collect).toHaveBeenCalledOnce();
   });
 
   it('treats an empty observation set as a successful refresh', async () => {
