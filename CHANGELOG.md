@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 One lane, done properly: you test what you own, from your own computer. The Docker install of 3.2.2 accepted assessments but never ran them, so please update.
 
 ### License
-- **Null AI is now under the Functional Source License (FSL-1.1-ALv2).** You may use, change and share it, inside a company too. You may not sell it, or offer it or something that does the same to others as a commercial product or service. Each version becomes Apache-2.0 two years after its release. Versions up to 3.2.2 were released under Apache-2.0 and stay under it.
+- **Null AI is now under the Functional Source License (FSL-1.1-ALv2).** You may use, change and share it, inside a company too. You may not sell it, or offer it or something that does the same to others as a commercial product or service. Each version becomes Apache-2.0 two years after its release. The releases up to v3.2.2 were published under Apache-2.0 and stay under it; everything after them is under the new license, also before the next release.
 
 ### Added
 - **You can approve the plan first.** The start page asks whether an assessment starts by itself once its plan is written, as before, or waits until you have approved it, asked for changes or discarded it. In the API it is the field `approvePlan`.

@@ -245,7 +245,7 @@ Null AI is under the [Functional Source License](LICENSE) (FSL-1.1-ALv2). Everyb
 | Read, change and share it under the same license | Host it for others as a commercial service |
 | Use it for teaching and research | Take our names and notices off it and call it yours |
 
-Two years after its release, each version turns into plain Apache-2.0. Versions up to 3.2.2 already are. This is a summary; the [license](LICENSE) is what counts. You would like to do something it does not allow? Write to [null@nullsquare.net](mailto:null@nullsquare.net).
+Two years after its release, each version turns into plain Apache-2.0. The releases up to v3.2.2 already are. This is a summary; the [license](LICENSE) is what counts. You would like to do something it does not allow? Write to [null@nullsquare.net](mailto:null@nullsquare.net).
 
 <br />
 
