@@ -970,7 +970,7 @@ export class FindingReportService {
             type: 'state_changed',
             fromState: previousState,
             toState: nextState,
-            note: 'Auto-reopened on re-detection',
+            note: 'It was found again.',
             createdAt: now,
           });
         }
@@ -981,9 +981,7 @@ export class FindingReportService {
             userId: params.userId,
             findingId: existing.id,
             type: 'dedup_merged',
-            note: params.context.runId
-              ? `Re-reported by run ${params.context.runId}; evidence merged via ${dedupeMatchSource}.`
-              : `Re-reported by a later run; evidence merged via ${dedupeMatchSource}.`,
+            note: 'What was seen this time was added to its evidence.',
             createdAt: now,
           });
         }

@@ -1392,17 +1392,7 @@ export class SecurityOpsToolService {
           findingId,
           userId: params.userId,
           type: 'impact_disposition',
-          note: JSON.stringify({
-            schemaVersion: 1,
-            missionId: params.result.missionId,
-            status: params.result.status,
-            objectiveFamily: params.result.objectiveFamily,
-            proofClaim: params.result.proofClaim,
-            changedStateSummary: params.result.changedStateSummary,
-            cleanup: params.result.cleanup,
-            evidenceIds: params.result.evidenceIds,
-            limitations: params.result.limitations,
-          }),
+          note: params.result.proofClaim,
         });
       }
     });

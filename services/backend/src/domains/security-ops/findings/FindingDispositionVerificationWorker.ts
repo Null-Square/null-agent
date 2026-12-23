@@ -455,7 +455,6 @@ export class FindingDispositionVerificationWorker {
             userId: verification.requestedByUserId,
             findingId: verification.findingId,
             type: 'disposition_verification_started',
-            note: `Verification ${verification.id} started in Run ${run.id}`,
             createdAt: now,
           });
         },
@@ -564,7 +563,7 @@ export class FindingDispositionVerificationWorker {
         userId: verification.requestedByUserId,
         findingId: verification.findingId,
         type: 'disposition_verification_waiting',
-        note: `${waitReason}: ${failureReason}`.slice(0, 4_000),
+        note: failureReason.slice(0, 4_000),
         createdAt: now,
       });
       return true;
@@ -621,7 +620,7 @@ export class FindingDispositionVerificationWorker {
         userId: verification.requestedByUserId,
         findingId: verification.findingId,
         type: `disposition_verification_${status}`,
-        note: `${failureCode}: ${failureReason}`.slice(0, 4_000),
+        note: failureReason.slice(0, 4_000),
         createdAt: now,
       });
       return true;

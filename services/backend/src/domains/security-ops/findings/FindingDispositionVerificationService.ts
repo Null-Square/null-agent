@@ -108,6 +108,15 @@ export const isAllowedFindingDispositionOutcome = (
     ? outcome === 'fixed' || outcome === 'still_present' || outcome === 'inconclusive'
     : outcome === 'false_positive' || outcome === 'validated' || outcome === 'inconclusive';
 
+/** How the history of a risk tells what came out. */
+const OUTCOME_SENTENCES: Record<FindingDispositionVerificationOutcome, string> = {
+  fixed: 'It is fixed.',
+  still_present: 'It is still there.',
+  false_positive: 'It was a false alarm.',
+  validated: 'It is real.',
+  inconclusive: 'There is no clear answer.',
+};
+
 export const assertFindingDispositionProof = (params: {
   outcome: FindingDispositionVerificationOutcome;
   blockerCode?: string | null;
@@ -438,7 +447,7 @@ export class FindingDispositionVerificationService {
           userId: params.requestedByUserId,
           findingId: params.findingId,
           type: 'disposition_verification_superseded',
-          note: `Superseded ${active.requestedState} verification ${active.id}`,
+          note: 'Another one was requested in its place.',
           createdAt: now,
         });
       }
@@ -477,7 +486,7 @@ export class FindingDispositionVerificationService {
         userId: params.requestedByUserId,
         findingId: params.findingId,
         type: 'disposition_verification_requested',
-        note: `${params.requestedState} verification ${created.id} queued`,
+        note: params.requestedState === 'resolved' ? 'Is it fixed?' : 'Is it a false alarm?',
         createdAt: now,
       });
 
@@ -594,7 +603,7 @@ export class FindingDispositionVerificationService {
         userId: params.requestedByUserId,
         findingId: params.findingId,
         type: 'disposition_verification_requested',
-        note: `Retry attempt ${created.attemptNumber} queued from ${previous.id}`,
+        note: `Attempt ${created.attemptNumber}.`,
         createdAt: now,
       });
       return created;
@@ -645,7 +654,6 @@ export class FindingDispositionVerificationService {
         userId: params.cancelledByUserId,
         findingId: params.findingId,
         type: 'disposition_verification_cancelled',
-        note: `Verification ${row.id} cancelled`,
         createdAt: now,
       });
       return { verification: updated ?? row, runId: row.runId };
@@ -947,7 +955,7 @@ export class FindingDispositionVerificationService {
           type: 'state_changed',
           fromState: priorState,
           toState: canonicalState,
-          note: `Disposition verification ${verification.id}: ${acceptedOutcome}`,
+          note: 'After a verification.',
           createdAt: now,
         });
       }
@@ -958,7 +966,7 @@ export class FindingDispositionVerificationService {
         type: acceptedOutcome === 'inconclusive'
           ? 'disposition_verification_inconclusive'
           : 'disposition_verification_completed',
-        note: `${acceptedOutcome}: ${acceptedReason}`,
+        note: `${OUTCOME_SENTENCES[acceptedOutcome]} ${acceptedReason}`,
         createdAt: now,
       });
 

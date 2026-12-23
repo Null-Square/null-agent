@@ -1173,7 +1173,7 @@ describe('SecurityOpsToolService', () => {
             type: 'state_changed',
             fromState: 'resolved',
             toState: 'confirmed',
-            note: 'Auto-reopened on re-detection',
+            note: 'It was found again.',
           }),
         }),
         expect.objectContaining({
@@ -1808,14 +1808,16 @@ describe('SecurityOpsToolService', () => {
       ]),
     );
     expect(
-      mocks.insertCalls.some(
-        (call) =>
-          (call.table as { __table: string }).__table === 'finding_events' &&
-          (call.values as Record<string, unknown>).type === 'state_changed' &&
-          typeof (call.values as Record<string, unknown>).note === 'string' &&
-          ((call.values as Record<string, unknown>).note as string).includes('Validation requested'),
-      ),
-    ).toBe(true);
+      mocks.insertCalls
+        .filter((call) => (call.table as { __table: string }).__table === 'finding_events')
+        .map((call) => call.values),
+    ).toEqual([
+      expect.objectContaining({
+        type: 'state_changed',
+        toState: 'verifying',
+        note: 'Structured request and response prove the issue.',
+      }),
+    ]);
   });
 
   it('is idempotent when the finding is already reportable and durable evidence is present', async () => {

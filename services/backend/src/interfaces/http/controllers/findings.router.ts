@@ -773,7 +773,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           type: 'state_changed',
           fromState: findingRow.state,
           toState: 'verifying',
-          note: `Validation run ${runRef} moved Risk to verifying`,
           createdAt: now,
         });
       }
@@ -783,7 +782,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
         userId,
         findingId: findingRow.id,
         type: mode === 'validate' ? 'validation_run_started' : 'retest_run_started',
-        note: `${mode === 'validate' ? 'Validation' : 'Retest'} run ${runRef} started`,
+        note: `Assessment ${runRef}.`,
         createdAt: now,
       });
 
@@ -925,7 +924,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             type: 'state_changed',
             fromState: findingRow.state,
             toState: nextState,
-            note: 'Risk state updated by operator',
+            note: 'Changed by hand.',
             createdAt: now,
           });
 
@@ -976,7 +975,6 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
             userId,
             findingId: findingRow.id,
             type: 'metadata_updated',
-            note: 'Finding metadata updated',
             createdAt: now,
           });
         }
@@ -1054,7 +1052,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
           userId,
           findingId: findingRow.id,
           type: 'assigned',
-          note: assigneeUserId ? `Assigned to ${assigneeUserId}` : 'Assignment cleared',
+          note: assigneeUserId ? null : 'To nobody.',
           createdAt: now,
         });
 
@@ -1191,7 +1189,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
               userId,
               findingId: findingRow.id,
               type: 'assigned',
-              note: assignee ? `Assigned to ${assignee}` : 'Assignment cleared',
+              note: assignee ? null : 'To nobody.',
               createdAt: now,
             });
             updatedCount += 1;
@@ -1217,7 +1215,7 @@ export function createFindingsRouter(deps: FindingsRouterDeps = {}): Router {
               type: 'state_changed',
               fromState: findingRow.state,
               toState: stateToApply,
-              note: 'Risk state updated via bulk action',
+              note: 'Changed by hand, together with others.',
               createdAt: now,
             });
             stateChangeEvents.push({

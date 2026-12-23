@@ -95,28 +95,30 @@ function isRasterImageEvidence(ev: FindingEvidence): boolean {
   return isRasterImagePath(ev.displayPath ?? ev.path);
 }
 
-// Event types are internal enum values, so they get read out as sentences rather
-// than shouted back at the reader in SCREAMING_SNAKE.
+// The kinds of entries are internal names, so they are read out in words.
 const FINDING_EVENT_LABELS: Record<string, string> = {
-  created: 'Created',
-  validation_started: 'Validation started',
-  validation_run_started: 'Validation run started',
-  validation_state_changed: 'Validation changed',
-  status_changed: 'Status changed',
+  created: 'Found',
+  dedup_merged: 'Found again',
+  metadata_updated: 'Details changed',
   assigned: 'Assigned',
+  impact_disposition: 'Impact shown',
+  validation_run_started: 'Check started',
+  retest_run_started: 'Check started',
+  disposition_verification_requested: 'Verification requested',
+  disposition_verification_started: 'Verification started',
+  disposition_verification_waiting: 'Verification waits',
+  disposition_verification_completed: 'Verification done',
+  disposition_verification_inconclusive: 'Verification without a clear answer',
+  disposition_verification_failed: 'Verification failed',
+  disposition_verification_cancelled: 'Verification stopped',
+  disposition_verification_superseded: 'Verification replaced',
 };
 
-function findingEventLabel(type: string): string {
-  return FINDING_EVENT_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-}
-
-function findingEventDetail(event: FindingEvent): string | null {
-  if (event.detail) return event.detail;
-  if (event.note) return event.note;
-  if (event.type === 'status_changed' && event.fromStatus && event.toStatus) {
-    return `${event.fromStatus} → ${event.toStatus}`;
+function findingEventLabel({ type, fromState, toState }: FindingEvent): string {
+  if (type === 'state_changed' && toState) {
+    return fromState ? `${riskStateLabel(fromState)} → ${riskStateLabel(toState)}` : riskStateLabel(toState);
   }
-  return null;
+  return FINDING_EVENT_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
 
 function fallbackText(value: string | null | undefined, legacyFallback = 'Not provided.') {
@@ -1235,8 +1237,10 @@ export default function FindingDetailPage() {
                       rows={events ?? []}
                       getRowKey={(event) => event.id}
                       titleWidth="minmax(0,1.4fr)"
-                      title={(event) => findingEventLabel(event.type)}
-                      subtitle={(event) => findingEventDetail(event)}
+                      titleHeader="What happened"
+                      title={findingEventLabel}
+                      // The reason of the agent is what one comes to read here, so it is shown in full.
+                      subtitle={(event) => event.note && <span className="whitespace-normal leading-relaxed">{event.note}</span>}
                       columns={[
                         {
                           key: 'at',

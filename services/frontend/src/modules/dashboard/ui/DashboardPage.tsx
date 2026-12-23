@@ -462,7 +462,7 @@ export default function DashboardPage() {
                   span={12}
                   icon="activity"
                   title="Vulnerability trajectory"
-                  caption="Open and resolved backlog by day"
+                  caption="Open, newly found and resolved risks by day"
                   height={280}
                   action={
                     <SegmentedControl
@@ -495,7 +495,7 @@ export default function DashboardPage() {
                       },
                       {
                         key: 'created',
-                        label: 'Potential',
+                        label: 'Found that day',
                         stroke: 'dotted',
                         color: 'var(--ns-medium)',
                         values: trendData.map((point) => point.created),

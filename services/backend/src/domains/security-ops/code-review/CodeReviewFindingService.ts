@@ -292,12 +292,14 @@ export class CodeReviewFindingService {
     runId: string;
   }): Promise<{
     id: string;
+    userId: string;
     scopeId: string;
     codeReviewContext: CodeReviewContext;
   }> {
     const [run] = await this.db
       .select({
         id: runs.id,
+        userId: runs.userId,
         scopeId: runs.scopeId,
         workflowDiscipline: runs.workflowDiscipline,
         codeReviewContext: runs.codeReviewContext,
@@ -324,6 +326,7 @@ export class CodeReviewFindingService {
     }
     return {
       id: run.id,
+      userId: run.userId,
       scopeId: run.scopeId,
       codeReviewContext: run.codeReviewContext,
     };
@@ -735,6 +738,7 @@ export class CodeReviewFindingService {
       if (saved) {
         await new CodeReviewRiskPublisher(tx, () => now).publish({
           organizationId: params.organizationId,
+          userId: run.userId,
           scopeId: run.scopeId,
           context,
           reportCompleteness: completeness,

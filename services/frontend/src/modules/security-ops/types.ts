@@ -257,10 +257,9 @@ export interface FindingEvent {
   findingId: string;
   userId?: string | null;
   type: string;
-  fromStatus?: string | null;
-  toStatus?: string | null;
-  detail?: string;
-  note?: string;
+  fromState?: RiskState | null;
+  toState?: RiskState | null;
+  note?: string | null;
   createdAt: string;
 }
 

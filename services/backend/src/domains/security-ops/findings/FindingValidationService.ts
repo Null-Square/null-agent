@@ -656,9 +656,7 @@ export class FindingValidationService {
         type: 'state_changed',
         fromState: findingRow.state,
         toState: 'verifying',
-        note: parsed.rationale
-          ? `Validation requested via promote_finding: ${parsed.rationale.trim()}`
-          : 'Validation requested via promote_finding',
+        note: parsed.rationale?.trim() || null,
         createdAt: now,
       });
 
@@ -909,7 +907,7 @@ export class FindingValidationService {
             type: 'state_changed',
             fromState: findingRow.state,
             toState: nextState,
-            note: `Validator confirmed Risk (${durableEvidence.length} durable evidence ref(s)): ${this.options.normalizeToolText(parsed.reason)}`,
+            note: this.options.normalizeToolText(parsed.reason),
             createdAt: now,
           });
         }
@@ -954,10 +952,7 @@ export class FindingValidationService {
           type: 'state_changed',
           fromState: findingRow.state,
           toState: nextState,
-          note:
-            parsed.outcome === 'false_positive'
-              ? `Validator dismissed Risk as false_positive: ${this.options.normalizeToolText(parsed.reason)}`
-              : `Validator kept Risk in verification: ${this.options.normalizeToolText(parsed.reason)}`,
+          note: this.options.normalizeToolText(parsed.reason),
           createdAt: now,
         });
       }

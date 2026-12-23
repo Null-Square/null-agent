@@ -209,6 +209,30 @@ describe('FindingDetailPage validation workflow', () => {
     expect(screen.queryByText('Retest Finding')).toBeNull();
   });
 
+  it('tells in words how the state of the risk changed, and why', () => {
+    const entry = (id: string, event: Partial<FindingEvent>): FindingEvent => ({
+      id, findingId: baseFinding.id, type: 'state_changed', createdAt: '2026-03-23T08:30:00.000Z', ...event,
+    });
+    mockUseFindingEventsQuery.mockReturnValue({
+      data: [
+        entry('1', { type: 'created' }),
+        entry('2', { fromState: 'potential', toState: 'confirmed', note: 'The answer held the order of another customer.' }),
+        entry('3', { type: 'disposition_verification_requested', note: 'Is it fixed?' }),
+        entry('4', { fromState: 'confirmed', toState: 'not_reproduced', note: null }),
+      ],
+    } as never);
+
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: /History/i }));
+
+    expect(screen.getByText('Found')).toBeInTheDocument();
+    expect(screen.getByText('Potential → Confirmed')).toBeInTheDocument();
+    expect(screen.getByText('The answer held the order of another customer.')).toBeInTheDocument();
+    expect(screen.getByText('Verification requested')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed → Not reproduced')).toBeInTheDocument();
+    expect(screen.queryByText(/state changed/i)).toBeNull();
+  });
+
   it('shows rerun validation and false-positive action after failed validation', async () => {
     const finding = { ...baseFinding, state: 'not_reproduced' };
     const events: FindingEvent[] = [
