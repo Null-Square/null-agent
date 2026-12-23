@@ -33,7 +33,7 @@ One lane, done properly: you test what you own, from your own computer. The Dock
 - A private network range in a scope no longer lets unverified public targets of that scope be tested.
 - A range of public addresses can no longer be added, because nobody can show that they control all of it. Add its addresses one by one, or the domains on them.
 - Practice targets (`NULL_AI_LAB_TARGETS`) must have private names such as `juice-shop.lab`. They are verified as soon as they are added.
-- Assessments, recordings and conversations are kept until you delete them. The old limits (30 days for recordings, 14 for conversations) are off unless you set them.
+- Assessments, recordings and conversations are kept until you delete them. The old limits (14 days for recordings, 30 for conversations, and each conversation took its assessment with it) are off unless you set them.
 - An automation that could not start says why, on its page and once in the inbox, and when it tries again.
 - An automation waits for the assessment it started before. It answers only to events in its own scope, and never to an assessment that an event started.
 - Known services of an asset are read again only while its scope is in use and its target is verified.
