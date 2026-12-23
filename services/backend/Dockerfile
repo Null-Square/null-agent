@@ -8,14 +8,14 @@
 # =============================================================================
 
 # --- Pruner: only the backend workspace and what it depends on ---
-FROM node:22-slim AS pruner
+FROM node:22-bookworm-slim AS pruner
 RUN npm install -g turbo@2.10.2
 WORKDIR /app
 COPY . .
 RUN turbo prune backend-service --docker
 
 # --- Base ---
-FROM node:22-slim AS base
+FROM node:22-bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini \
     ca-certificates \

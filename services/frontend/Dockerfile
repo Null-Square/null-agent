@@ -6,14 +6,14 @@
 # =============================================================================
 
 # --- Pruner: only the app workspace and the packages it uses ---
-FROM node:22-slim AS pruner
+FROM node:22-bookworm-slim AS pruner
 RUN npm install -g turbo@2.10.2
 WORKDIR /app
 COPY . .
 RUN turbo prune frontend-service --docker
 
 # --- Builder ---
-FROM node:22-slim AS builder
+FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/package-lock.json ./package-lock.json
