@@ -1,5 +1,4 @@
 import pino, { type Logger, type LoggerOptions } from 'pino';
-import { traceContextMixin } from './logger/traceContext';
 
 const resolveLevel = (): string => process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug');
 const NULL_CHAR = String.fromCharCode(0);
@@ -46,8 +45,6 @@ const baseOptions: LoggerOptions = {
   base: {
     service: 'null-ai',
   },
-  // Inject traceId/spanId from OpenTelemetry when available
-  mixin: traceContextMixin,
   messageKey: 'msg',
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: {

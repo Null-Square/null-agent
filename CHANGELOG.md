@@ -90,7 +90,7 @@ One lane, done properly: you test what you own, from your own computer. The Dock
 
 ### Removed
 - **Private runners**, and with them the queue and the choice of where an assessment runs. Null AI already runs on your computer; for a private network, name it in `NULL_AI_PRIVATE_NETWORKS`. The update keeps all assessments and results. It cancels assessments that still waited for a runner, deletes automations that started when a runner went offline, and deletes the list of runners.
-- What was left of a hosted service: a monitoring stack, notification kinds and rights nobody could use, and packages and files that nothing needs.
+- What was left of a hosted service: a monitoring stack, the sending of traces to a collector (`OTEL_TRACES_ENABLED`, written down nowhere), notification kinds and rights nobody could use, and packages and files that nothing needs.
 - `POST /api/app/scopes/{id}/verify-auto`, a developer shortcut that verified a target without any proof.
 
 ### Security
@@ -104,6 +104,7 @@ One lane, done properly: you test what you own, from your own computer. The Dock
 - **Scanners are held to the scope.** The browser and the HTTP tools refused addresses outside of it, but `nmap` or `sqlmap` in the shell did not. What a script of the agent does by itself is still not checked; [SECURITY.md](SECURITY.md) names this and the other limits.
 - A website could send the server to addresses on your computer or in the containers beside it, by redirecting it while setup looked at its first page.
 - Every agent is told that what it reads on a target is data and never an order.
+- Packages with known vulnerabilities were updated. Three warnings remain in what ships: two of the lowest level in the diagram library, and one in zod about very large inputs, whose correction needs its next main version. The server reads no JSON above 10 MB.
 
 ## [3.2.2] - 2026-12-02
 
