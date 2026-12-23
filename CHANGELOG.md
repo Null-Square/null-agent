@@ -75,6 +75,7 @@ One lane, done properly: you test what you own, from your own computer. The Dock
 - Changing a saved bearer token or session cookie kept the old value, and the note of a saved sign-in could not be cleared.
 - The history of a risk said "State changed", but not from what to what, and showed internal ids. It now tells in words what happened and why. A risk that a later code review no longer finds is closed with an entry; before, it was closed without a trace, and the dashboard did not count it as resolved that day.
 - The dashboard called the risks found on a day "Potential", whatever their state.
+- Building the sandbox image failed when GitHub limited the requests of your address, because the templates of `nuclei` were then missing.
 - After a restart of the server, the workbench showed the steps of finished plans as "Not started".
 - An assessment that failed was shown as "Idle", and phases that never began as failed.
 - The Agents tab forgot the agents of a phase as soon as the next phase began, and showed only the first 100 messages of an agent.

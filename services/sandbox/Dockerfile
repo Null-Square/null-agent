@@ -254,10 +254,12 @@ RUN mkdir -p /usr/share/wordlists/nullai && \
     printf '%s\n' 'http://localhost/admin'; \
   } > /usr/share/wordlists/nullai/ssrf-payloads.txt
 
-# Pre-download nuclei templates as root.
+# The nuclei templates, straight from their repository. `nuclei -update-templates` asks GitHub's API, which
+# limits requests per address, and it reports success even when it got nothing.
 RUN set -eu; \
   for attempt in 1 2 3; do \
-    if nuclei -update-templates -silent; then \
+    rm -rf /root/nuclei-templates; \
+    if git clone -q --depth 1 https://github.com/projectdiscovery/nuclei-templates.git /root/nuclei-templates; then \
       break; \
     fi; \
     if [ "$attempt" = "3" ]; then \
@@ -265,7 +267,7 @@ RUN set -eu; \
     fi; \
     sleep 5; \
   done; \
-  test -d /root/nuclei-templates; \
+  rm -rf /root/nuclei-templates/.git; \
   test "$(find /root/nuclei-templates -mindepth 1 -maxdepth 1 | wc -l)" -gt 10
 
 COPY services/sandbox/proxy/mitm_capture.py /opt/nullai/mitm_capture.py
