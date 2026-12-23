@@ -3,7 +3,7 @@
   "info": {
     "title": "Null AI API",
     "version": "1.0.0",
-    "description": "The API the Null AI app uses: scopes, runs, findings, the agent and its sessions."
+    "description": "The main part of the API that the Null AI app uses: runs, findings, the agent and its sessions, models and code sources. The app uses further addresses that are not described here and can change with any version."
   },
   "servers": [
     {

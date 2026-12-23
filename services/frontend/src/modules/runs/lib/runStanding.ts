@@ -25,7 +25,7 @@ const isKnown = (session: ChatSessionSnapshot | undefined): session is ChatSessi
       || session.pause_reason || session.blocked_reason || session.interaction_type),
   );
 
-const noticeFor = (run: Run, presentation: SessionPresentation, reason: unknown): RunStanding['notice'] => {
+const noticeFor = (presentation: SessionPresentation, reason: unknown): RunStanding['notice'] => {
   if (presentation.needsUser) {
     return {
       title: 'The agent cannot go on by itself',
@@ -99,6 +99,6 @@ export const standingOf = (run: Run, session: ChatSessionSnapshot | undefined): 
     isPlanning,
     isAwaitingApproval,
     canBeSteered: !isTerminal && !isAwaitingApproval && !(isPlanning && Boolean(run.plan?.trim())),
-    notice: isTerminal || isAwaitingApproval ? null : noticeFor(run, presentation, session?.blocked_meta?.userMessage),
+    notice: isTerminal || isAwaitingApproval ? null : noticeFor(presentation, session?.blocked_meta?.userMessage),
   };
 };
