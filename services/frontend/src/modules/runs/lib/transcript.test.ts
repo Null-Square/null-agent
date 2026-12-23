@@ -66,6 +66,17 @@ describe('transcriptOf', () => {
       .toEqual([['Command', 'No room left.', 'Failed', 'No room left.\n\n{\n  "freeMb": 3\n}']]);
   });
 
+  it('names the tool when neither the question nor the answer has a line to show', () => {
+    expect(steps(
+      asked(call('1', 'report_finalizer_preflight', { intendedMode: 'final' })),
+      answer('1', { success: true, requiredMode: 'final' }),
+      answer('2', { success: false, error: 'proof.replayArtifact is missing' }, 'failed', 'submit_validation_outcome'),
+    )).toEqual([
+      ['Report', 'report_finalizer_preflight', null, '{\n  "requiredMode": "final"\n}'],
+      ['Risk', 'proof.replayArtifact is missing', 'Failed', 'proof.replayArtifact is missing'],
+    ]);
+  });
+
   it('copes with answers that are no JSON, and with tools it has no word for', () => {
     expect(steps(
       { id: '1', role: 'tool', content: '{ "cut off', timestamp: 1 },

@@ -109,11 +109,12 @@ export class SessionPersistenceService {
         try {
             const rows = await this.deps.sessions.listAll();
             // Initial application hydration restores only live runtime sessions.
-            // Completed rows remain available through hydrateSession() for history
+            // Completed and cancelled rows remain available through hydrateSession() for history
             // and trace/report reads, but must not be reactivated on every boot.
             const activeRows = rows.filter((row) => {
                 const metadata = (row.metadata ?? {}) as PersistedSessionMetadata;
                 return row.completed !== true
+                    && row.blockedReason !== 'aborted_by_user'
                     && !getSessionCompletionFlag({ flags: metadata.flags ?? {} });
             });
             // Prefer most recently active sessions first to cap load.

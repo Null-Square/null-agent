@@ -66,6 +66,15 @@ const subjectOf = (asked: Fields): string => {
   return subject.split('\n', 1)[0]!.slice(0, 240);
 };
 
+/** What a tool said about how it went. */
+const saidBy = (answer: Fields): string => words(answer.message) || words(answer.error);
+
+/** The first line of an answer, if there is something to read in it. */
+const firstLineOf = (output: string): string => {
+  const line = output.split('\n', 1)[0]!.slice(0, 240);
+  return /[\p{L}\p{N}]/u.test(line) ? line : '';
+};
+
 /** What a tool answered: what was printed or sent back, or else everything it said. */
 const outputOf = (content: string): string => {
   const answer = parse(content);
@@ -76,8 +85,9 @@ const outputOf = (content: string): string => {
     const headers = Object.entries(fields(data.interesting_headers)).map(([name, value]) => `${name}: ${words(value)}`);
     return [`HTTP ${words(data.status_code)}`, ...headers, '', words(data.body_preview) || words(data.curl_error)].join('\n').trim();
   }
-  const details = Object.entries(data).filter(([name]) => name !== 'ok' && name !== 'message');
-  return [words(answer.message), details.length > 0 ? JSON.stringify(Object.fromEntries(details), null, 2) : '']
+  const said = saidBy(answer);
+  const details = Object.entries(data).filter(([name, value]) => !['ok', 'success', 'message'].includes(name) && value !== said);
+  return [said, details.length > 0 ? JSON.stringify(Object.fromEntries(details), null, 2) : '']
     .filter(Boolean)
     .join('\n\n') || content;
 };
@@ -105,11 +115,12 @@ export const transcriptOf = (messages: TranscriptMessage[]): TranscriptEntry[] =
       const call = calls.get(message.toolCallId ?? '');
       const answer = parse(text);
       const output = outputOf(text);
+      const name = words(message.toolName) || words(receipt.toolName) || (call?.name ?? '');
       return [{
         ...entry,
         kind: 'step',
-        tool: toolWords(words(message.toolName) || words(receipt.toolName) || (call?.name ?? '')),
-        subject: subjectOf(call?.asked ?? {}) || subjectOf(fields(answer.data)) || subjectOf(answer) || output.split('\n', 1)[0]!.slice(0, 240),
+        tool: toolWords(name),
+        subject: subjectOf(call?.asked ?? {}) || subjectOf(fields(answer.data)) || subjectOf(answer) || firstLineOf(output) || name,
         outcome: OUTCOMES[words(receipt.outcome)] ?? null,
         output,
       }];

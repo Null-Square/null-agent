@@ -228,12 +228,13 @@ describe('SessionPersistenceService', () => {
     expect(fsMocks.mkdir).toHaveBeenCalledWith('/tmp/s-new', { recursive: true });
   });
 
-  it('does not restore completed historical sessions during initial hydration', async () => {
+  it('does not restore completed or cancelled sessions during initial hydration', async () => {
     const now = Date.now();
     const makeRow = (
       id: string,
       completed: boolean,
       metadata: Record<string, unknown> = {},
+      blockedReason: string | null = null,
     ) => ({
       id,
       userId: 'u1',
@@ -243,12 +244,14 @@ describe('SessionPersistenceService', () => {
       plan: [],
       summary: null,
       completed,
+      blockedReason,
       createdAt: new Date(now - 1000),
       updatedAt: new Date(now - 1000),
       lastActiveAt: new Date(now - 1000),
     });
     const rows = [
       makeRow('s-active', false),
+      makeRow('s-cancelled', false, {}, 'aborted_by_user'),
       makeRow('s-column-complete', true),
       makeRow('s-metadata-complete', false, {
         flags: { session: { completed: true } },
